@@ -43,9 +43,20 @@ jobs:
 
   build:
     needs: test
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            name: linux
+          - os: windows-2025
+            name: windows
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
@@ -65,8 +76,9 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: automedia-linux
+          name: automedia-${{ matrix.name }}
           path: |
-            out/make/**/*.AppImage
-            out/make/**/*.zip
+            out/make/*.AppImage
+            out/make/*.exe
+            out/make/zip/**/*.zip
           if-no-files-found: error
