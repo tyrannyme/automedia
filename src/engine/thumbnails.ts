@@ -325,6 +325,8 @@ export class ThumbnailService {
   }
 
   private async runFrameBatch(batch: FrameBatch): Promise<void> {
+    // Requests join the batch in whatever order their disk checks finish. Capture in timeline order.
+    batch.items.sort((a, b) => a.request.frame - b.request.frame);
     const temps = batch.items.map((item) => ({
       ...item.request,
       outputPath: `${item.request.outputPath}.${createId("frame")}.tmp.png`,
