@@ -205,10 +205,10 @@ export class ExportQueue {
     const media = await this.store.getMedia(job.compositionId);
     this.setPhase(job, "probing");
     this.assertActive(job);
-    if (isVideoExportFormat(job.format) && composition.background === "transparent") {
+    if (job.format === "mp4" && composition.background === "transparent") {
       throw new AppError(
         "opaque_background_required",
-        "video export requires an opaque background",
+        "MP4 requires an opaque background. Export WebM to keep transparency.",
       );
     }
     const exportsDir = path.join(this.store.compositionDir(job.compositionId), "exports");

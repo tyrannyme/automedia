@@ -1,12 +1,15 @@
 import {
   AV_PICTURE_TYPE_I,
   AV_PICTURE_TYPE_NONE,
+  AV_PIX_FMT_RGBA,
   AV_PIX_FMT_YUV420P,
+  Encoder,
+  FF_ENCODER_PNG,
   FFmpegError,
   Frame,
 } from "node-av";
 import { describe, expect, it } from "vitest";
-import { openFrameEncoder } from "./video-encoder.ts";
+import { openFrameConverter, openFrameEncoder } from "./video-encoder.ts";
 
 const width = 320;
 const height = 240;
@@ -51,6 +54,23 @@ async function encodedBytes(
 }
 
 describe("video encoder", () => {
+  it("decodes each PNG independently when one worker captures several frames", async () => {
+    using source = Frame.fromVideoBuffer(Buffer.alloc(width * height * 4, 85), {
+      width,
+      height,
+      format: AV_PIX_FMT_RGBA,
+    });
+    const png = await Encoder.encodeOne(FF_ENCODER_PNG, source);
+    const converter = await openFrameConverter(true);
+    try {
+      using first = await converter.convert(png);
+      using second = await converter.convert(png);
+      expect(second.toBuffer().equals(first.toBuffer())).toBe(true);
+    } finally {
+      converter.close();
+    }
+  });
+
   it.each(["mp4", "webm"] as const)("spends more bits at a higher %s quality", async (format) => {
     const low = await encodedBytes(format, 10);
     const high = await encodedBytes(format, 100);

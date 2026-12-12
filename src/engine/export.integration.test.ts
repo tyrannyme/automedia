@@ -16,6 +16,9 @@ import {
 import { startEngine, type RunningEngine } from "./engine.ts";
 import { CompositionStore } from "./store.ts";
 import { writeExample } from "./examples/index.ts";
+import { writeSpec } from "./examples/common.ts";
+import { spec as alphaStill } from "./examples/alpha-still.ts";
+import { pixel } from "./rgba.ts";
 
 const missing = existsSync(chromium.executablePath()) ? [] : ["Playwright Chromium"];
 const prerequisiteMessage = missing.length > 0 ? `missing ${missing.join(", ")}` : "";
@@ -28,17 +31,20 @@ describe("export integration prerequisites", () => {
 
 const integration = describe.skipIf(missing.length > 0);
 
-/** The centre pixel's red, green, and blue in every frame of a video. */
-async function centrePixels(filePath: string): Promise<[number, number, number][]> {
+/** Sample the picture and its background in every decoded frame. */
+async function videoPixels(filePath: string) {
   using input = new Input({ source: new FilePathSource(filePath), formats: ALL_FORMATS });
   const track = await input.getPrimaryVideoTrack();
   if (!track) throw new Error("no video track");
-  const pixels: [number, number, number][] = [];
+  const pixels: { centre: ReturnType<typeof pixel>; corner: ReturnType<typeof pixel> }[] = [];
   for await (const sample of new VideoSampleSink(track).samples()) {
-    const rgba = new Uint8Array(sample.allocationSize({ format: "RGBA" }));
+    const rgba = Buffer.alloc(sample.allocationSize({ format: "RGBA" }));
     await sample.copyTo(rgba, { format: "RGBA" });
-    const offset = ((sample.codedHeight >> 1) * sample.codedWidth + (sample.codedWidth >> 1)) * 4;
-    pixels.push([rgba[offset] ?? 0, rgba[offset + 1] ?? 0, rgba[offset + 2] ?? 0]);
+    const { codedWidth: width, codedHeight: height } = sample;
+    pixels.push({
+      centre: pixel(rgba, width, width >> 1, height >> 1),
+      corner: pixel(rgba, width, 0, 0),
+    });
     sample.close();
   }
   return pixels;
@@ -120,6 +126,46 @@ integration("export integration", () => {
     expect(completed.contentUrl).toContain(`/exports/${job.id}`);
   }, 90_000);
 
+  it("preserves changing transparency in WebM and rejects transparent MP4", async () => {
+    const composition = await writeSpec(store, {
+      ...alphaStill,
+      settings: { ...alphaStill.settings, fps: 4 },
+      js: `window.automedia.registerRenderer(({ frame }) => {
+        document.querySelector("#square").style.background = "rgba(255, 0, 0, " + frame / 3 + ")";
+      });`,
+    });
+    const compositionId = composition.id;
+    const mp4 = await queue.start({ compositionId, format: "mp4" });
+    const rejected = await waitForPhase(mp4.id, new Set(["completed", "failed"]));
+    expect(rejected.error?.code).toBe("opaque_background_required");
+
+    const webm = await queue.start({ compositionId, format: "webm" });
+    const completed = await waitForPhase(webm.id, new Set(["completed", "failed"]));
+    expect(completed.phase, completed.error?.message).toBe("completed");
+    const pixels = await videoPixels(completed.outputPath ?? "");
+    expect(pixels).toHaveLength(4);
+    for (const [frame, { centre, corner }] of pixels.entries()) {
+      expect(corner[3]).toBeLessThan(5);
+      const [red, , , alpha] = centre;
+      expect(Math.abs(alpha - frame * 85)).toBeLessThan(5);
+      if (frame > 0) expect(red).toBeGreaterThan(200);
+    }
+  }, 90_000);
+
+  it("keeps the repeated background frame transparent when only audio plays", async () => {
+    const { id: compositionId } = await writeExample(store, "media-pair");
+    for (const track of (await store.getMedia(compositionId)).tracks) {
+      if (track.kind !== "audio") await store.deleteTrack(compositionId, track.id);
+    }
+    await store.updateSettings({ compositionId, background: "transparent", fps: 4 });
+    const job = await queue.start({ compositionId, format: "webm" });
+    const completed = await waitForPhase(job.id, new Set(["completed", "failed"]));
+    expect(completed.phase, completed.error?.message).toBe("completed");
+    const pixels = await videoPixels(completed.outputPath ?? "");
+    expect(pixels).toHaveLength(8);
+    for (const { centre } of pixels) expect(centre[3]).toBeLessThan(5);
+  }, 90_000);
+
   it("exports video whose frames stop changing", async () => {
     // The clock animates for 2 seconds; the last second repeats one frame.
     const composition = await writeExample(store, "css-clock");
@@ -180,9 +226,9 @@ integration("export integration", () => {
     expect(completed.frames).toBe(45);
     expect(completed.frame).toBe(45);
 
-    const pixels = await centrePixels(completed.outputPath ?? "");
+    const pixels = await videoPixels(completed.outputPath ?? "");
     expect(pixels).toHaveLength(45);
-    const wrong = pixels.flatMap(([red, green, blue], frame) =>
+    const wrong = pixels.flatMap(({ centre: [red, green, blue] }, frame) =>
       [red, green, blue].every((channel) => Math.abs(channel - frame * 5) <= 3)
         ? []
         : [{ frame, pixel: [red, green, blue] }],

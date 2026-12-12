@@ -126,7 +126,7 @@ export function farmWorkers(cores = os.availableParallelism(), memory = os.total
 }
 
 export type FarmPage = {
-  /** Seeks to `frame` and returns the frame Chromium draws, as a JPEG. */
+  /** Seeks to `frame` and captures a JPEG, or a PNG for a transparent background. */
   capture(frame: number): Promise<Buffer>;
   close(): Promise<void>;
 };
@@ -171,6 +171,12 @@ export async function openFarmPage(composition: Composition, url: string): Promi
       deviceScaleFactor: 1,
       mobile: false,
     });
+    const transparent = composition.background === "transparent";
+    if (transparent) {
+      await page.send("Emulation.setDefaultBackgroundColorOverride", {
+        color: { r: 0, g: 0, b: 0, a: 0 },
+      });
+    }
     await page.send("Page.addScriptToEvaluateOnNewDocument", { source: watchVideos });
     await page.send("Page.navigate", { url });
     await page.whileDrawing(page.loaded(), "the composition did not load");
@@ -205,7 +211,9 @@ export async function openFarmPage(composition: Composition, url: string): Promi
             "HeadlessExperimental.beginFrame",
             {
               interval: frameInterval,
-              screenshot: { format: "jpeg", quality: jpegQuality, optimizeForSpeed: true },
+              screenshot: transparent
+                ? { format: "png", optimizeForSpeed: true }
+                : { format: "jpeg", quality: jpegQuality, optimizeForSpeed: true },
             },
             beginFrameSchema,
           );

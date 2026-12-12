@@ -522,7 +522,11 @@ export function createMcpServer(engineFor: EngineFor): McpServer {
         "Queue a PNG, GIF, WebP, MP4, WebM, MP3, WAV, or OGG export. Validate must pass. Jobs from all agents share a few export slots, taken from each agent in turn. A successful job includes contentUrl and outputPath. Pass path to also save the finished file there. Audio formats need an unmuted audio, video, or music track.",
       inputSchema: z.object({
         compositionId: zId,
-        format: z.enum(exportFormats),
+        format: z
+          .enum(exportFormats)
+          .describe(
+            "MP4 and WebM need even dimensions. WebM keeps transparency. MP4 needs an opaque background.",
+          ),
         quality: z
           .number()
           .int()

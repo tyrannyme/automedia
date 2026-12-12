@@ -145,7 +145,7 @@ export function ExportDialog({
   const [timings, setTimings] = useState<Record<string, ExportTiming>>({});
   const view = exportDialogView(job, followId);
   const blocks = exportBlocks(composition, tracks);
-  const blockKey = `${Boolean(blocks.video)}-${Boolean(blocks.webp)}-${Boolean(blocks.audio)}`;
+  const blockKey = Object.values(blocks).map(Boolean).join("-");
 
   // Timing is the studio's own record of when it saw each phase, kept while closed too.
   useEffect(() => {
@@ -551,7 +551,11 @@ function SetupView({
       <div className="min-w-0 pb-4" role="radiogroup" aria-label="Export format">
         {exportFormatGroups.map((group) => {
           const groupBlock =
-            group.id === "video" ? blocks.video : group.id === "audio" ? blocks.audio : null;
+            group.id === "video"
+              ? (blocks.webm ?? blocks.mp4)
+              : group.id === "audio"
+                ? blocks.audio
+                : null;
           const note = exportGroupNote(group.id, { transparent, audible });
           return (
             <section key={group.id} className="not-first:mt-2.5">
@@ -1165,8 +1169,8 @@ function failureSentence(code: string | undefined, composition: Composition): Fa
   }
   if (code === "opaque_background_required") {
     return {
-      title: "Video needs an opaque background",
-      body: `${composition.name} is transparent. Set a background, or export a still that keeps the alpha.`,
+      title: "MP4 needs an opaque background",
+      body: "Set a background or export WebM to keep transparency.",
     };
   }
   if (code === "odd_dimensions") {

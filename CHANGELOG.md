@@ -2,6 +2,12 @@
 
 Notable changes to Automedia. Releases also list every merged pull request.
 
+## Unreleased
+
+### Fixed
+
+- WebM exports keep transparent backgrounds and translucent pixels, even with sound. The studio offers WebM when a transparent project can't export as MP4.
+
 ## 0.6.1 (13 Nov 2026)
 
 ### Fixed

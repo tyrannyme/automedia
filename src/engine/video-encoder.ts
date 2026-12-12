@@ -7,12 +7,15 @@ import {
   AVERROR_EAGAIN,
   AVERROR_EOF,
   AV_PICTURE_TYPE_NONE,
+  AV_PKT_DATA_MATROSKA_BLOCKADDITIONAL,
   AV_PIX_FMT_YUV420P,
+  AV_PIX_FMT_YUVA420P,
   AV_PIX_FMT_YUVJ420P,
   Codec,
   CodecContext,
   Dictionary,
   FF_DECODER_MJPEG,
+  FF_DECODER_PNG,
   FF_ENCODER_H264_NVENC,
   FF_ENCODER_LIBVPX_VP9,
   FF_ENCODER_LIBX264,
@@ -27,6 +30,7 @@ import { AppError } from "@shared/errors.ts";
 
 export type EncodedFrame = {
   data: Uint8Array;
+  alpha?: Uint8Array;
   key: boolean;
   /** Presentation frame number. */
   frame: number;
@@ -130,6 +134,7 @@ async function openEncoder(
   width: number,
   height: number,
   fps: number,
+  transparent: boolean,
 ): Promise<{ context: CodecContext }> {
   for (const choice of encoderChoices(format, quality, width, height, fps)) {
     if (missingEncoders.has(choice.name)) continue;
@@ -139,7 +144,7 @@ async function openEncoder(
     context.allocContext3(codec);
     context.width = width;
     context.height = height;
-    context.pixelFormat = AV_PIX_FMT_YUV420P;
+    context.pixelFormat = transparent ? AV_PIX_FMT_YUVA420P : AV_PIX_FMT_YUV420P;
     context.timeBase = new Rational(1, fps);
     context.framerate = new Rational(fps, 1);
     context.gopSize = fps * 2;
@@ -151,7 +156,7 @@ async function openEncoder(
     const opened = await context.open2(codec, Dictionary.fromObject(choice.options));
     if (opened >= 0) return { context };
     context.freeContext();
-    missingEncoders.add(choice.name);
+    if (!transparent) missingEncoders.add(choice.name);
   }
   throw new AppError("encode_failed", `no ${format === "mp4" ? "H.264" : "VP9"} encoder opened`);
 }
@@ -169,30 +174,32 @@ function avcCodecString(data: Uint8Array): string | undefined {
   return undefined;
 }
 
-/** Turns captured JPEGs into the frames the encoder takes. */
+/** Turns captured screenshots into the frames the encoder takes. */
 export type FrameConverter = {
-  convert(jpeg: Uint8Array): Promise<Frame>;
+  convert(bytes: Uint8Array): Promise<Frame>;
   close(): void;
 };
 
 /**
- * Decodes captured JPEGs, which are BT.601 full range, into BT.709 limited
- * range, as players expect of HD video. Each capture worker has its own, so
- * frames decode in parallel ahead of the one encoder.
+ * Converts full-range JPEG (BT.601) or transparent PNG (RGBA) to BT.709
+ * limited range. Each capture worker decodes ahead of the one encoder.
  */
-export async function openFrameConverter(): Promise<FrameConverter> {
-  const decoderCodec = Codec.findDecoderByName(FF_DECODER_MJPEG);
-  if (!decoderCodec) throw new AppError("encode_failed", "no JPEG decoder");
+export async function openFrameConverter(transparent = false): Promise<FrameConverter> {
+  const name = transparent ? FF_DECODER_PNG : FF_DECODER_MJPEG;
+  const decoderCodec = Codec.findDecoderByName(name);
+  if (!decoderCodec) throw new AppError("encode_failed", `no ${name} decoder`);
   const decoder = new CodecContext();
   decoder.allocContext3(decoderCodec);
   decoder.threadCount = 1;
-  FFmpegError.throwIfError(await decoder.open2(decoderCodec, null), "open the JPEG decoder");
+  FFmpegError.throwIfError(await decoder.open2(decoderCodec, null), `open the ${name} decoder`);
   // Only the matrix and range change: Chromium's pixels already have BT.709
   // primaries and transfer, and its JPEGs encode them with BT.601 weights.
   // Converting in YUV is many times cheaper than through RGB, and a farm runs
   // one converter per browser, so each keeps to one thread.
   const toVideo = FilterAPI.create(
-    "colorspace=ispace=bt470bg:irange=pc:iprimaries=bt709:itrc=bt709:space=bt709:range=tv:primaries=bt709:trc=bt709:format=yuv420p",
+    transparent
+      ? "scale=out_color_matrix=bt709:out_range=tv,format=yuva420p"
+      : "colorspace=ispace=bt470bg:irange=pc:iprimaries=bt709:itrc=bt709:space=bt709:range=tv:primaries=bt709:trc=bt709:format=yuv420p",
     { graph: { nbThreads: 1 } },
   );
   const packet = new Packet();
@@ -202,11 +209,14 @@ export async function openFrameConverter(): Promise<FrameConverter> {
   // The filter graph only needs some time base; the encoder sets the real one.
   const timeBase = new Rational(1, 1);
   return {
-    async convert(jpeg) {
-      packet.data = Buffer.from(jpeg.buffer, jpeg.byteOffset, jpeg.byteLength);
-      FFmpegError.throwIfError(await decoder.sendPacket(packet), "read a JPEG frame");
+    async convert(bytes) {
+      packet.data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      // Every screenshot is complete. Otherwise the PNG decoder adds the
+      // previous picture's channels to this one as if it were a delta frame.
+      packet.isKeyframe = true;
+      FFmpegError.throwIfError(await decoder.sendPacket(packet), `read a ${name} frame`);
       packet.unref();
-      FFmpegError.throwIfError(await decoder.receiveFrame(decoded), "decode a JPEG frame");
+      FFmpegError.throwIfError(await decoder.receiveFrame(decoded), `decode a ${name} frame`);
       // Same planes as yuvj420p, said the current way.
       if (decoded.format === AV_PIX_FMT_YUVJ420P) decoded.format = AV_PIX_FMT_YUV420P;
       decoded.colorRange = AVCOL_RANGE_JPEG;
@@ -233,8 +243,9 @@ export async function openFrameEncoder(
   width: number,
   height: number,
   fps: number,
+  transparent = false,
 ): Promise<FrameEncoder> {
-  const { context: encoder } = await openEncoder(format, quality, width, height, fps);
+  const { context: encoder } = await openEncoder(format, quality, width, height, fps, transparent);
   const output = new Packet();
   output.alloc();
   // H.264 names its profile and level in the SPS of the first keyframe.
@@ -249,7 +260,17 @@ export async function openFrameEncoder(
       FFmpegError.throwIfError(received, "encode a frame");
       const data = new Uint8Array(output.data ?? new Uint8Array());
       if (codec === "") codec = avcCodecString(data) ?? "avc1.640028";
-      packets.push({ data, key: output.isKeyframe, frame: Number(output.pts) });
+      const packet: EncodedFrame = { data, key: output.isKeyframe, frame: Number(output.pts) };
+      if (transparent) {
+        // libvpx prefixes the VP9 alpha frame with an eight-byte BlockAddID.
+        // The WebM muxer writes that ID itself. Copy the payload before unref.
+        const block = output.getSideData(AV_PKT_DATA_MATROSKA_BLOCKADDITIONAL);
+        if (!block || block.length <= 8 || block.readBigUInt64BE() !== 1n) {
+          throw new AppError("encode_failed", "VP9 frame is missing its alpha channel");
+        }
+        packet.alpha = new Uint8Array(block.subarray(8));
+      }
+      packets.push(packet);
       output.unref();
     }
   };

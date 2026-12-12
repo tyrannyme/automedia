@@ -13,7 +13,6 @@ import {
   exportBlocks,
   exportChecks,
   exportFormatBlock,
-  exportFormatDisabled,
   exportFormatGroups,
   exportFormatLabel,
   exportFormatLine,
@@ -23,8 +22,6 @@ import {
   formatBytes,
   maxAnimatedWebpFrameBytes,
   nearestEvenSize,
-  videoBlock,
-  videoExportBlock,
   webpBlock,
 } from "./export-format.ts";
 
@@ -62,33 +59,35 @@ describe("export formats", () => {
       "ogg",
     ]);
   });
-
-  it("blocks MP4 and WebM only", () => {
-    expect(exportFormatDisabled("mp4", { videoBlocked: true })).toBe(true);
-    expect(exportFormatDisabled("png", { videoBlocked: true })).toBe(false);
-    expect(exportFormatDisabled("mp4", { videoBlocked: false })).toBe(false);
-  });
 });
 
 describe("blocked formats", () => {
-  it("offers a background for a transparent piece", () => {
-    const block = videoBlock({ ...fourChords, name: "Sticker", background: "transparent" });
-    expect(block?.title).toBe("Video needs an opaque background.");
-    expect(block?.detail).toContain("Sticker is transparent");
-    expect(block?.fix).toEqual({ kind: "background" });
-    expect(videoExportBlock({ ...fourChords, background: "transparent" })).toContain("opaque");
+  it("offers WebM for transparency and a background fix for MP4 only", () => {
+    const blocks = exportBlocks({ ...fourChords, background: "transparent" }, chords);
+    const mp4 = exportFormatBlock("mp4", blocks);
+    expect(mp4?.title).toBe("MP4 needs an opaque background.");
+    expect(mp4?.detail).toContain("WebM");
+    expect(mp4?.fix).toEqual({ kind: "background" });
+    expect(exportFormatBlock("webm", blocks)).toBeNull();
   });
 
   it("offers the nearest even size for an odd one", () => {
     expect(nearestEvenSize(721, 1280)).toEqual({ width: 720, height: 1280 });
     expect(nearestEvenSize(1, 3)).toEqual({ width: 2, height: 2 });
-    expect(videoBlock({ ...fourChords, width: 721, height: 1280 })?.fix).toEqual({
-      kind: "size",
-      width: 720,
-      height: 1280,
-    });
-    expect(videoBlock(fourChords)).toBeNull();
-    expect(videoBlock(null)).toBeNull();
+    const odd = exportBlocks(
+      { ...fourChords, width: 721, height: 1280, background: "transparent" },
+      [],
+    );
+    for (const format of ["mp4", "webm"] as const) {
+      expect(exportFormatBlock(format, odd)?.fix).toEqual({
+        kind: "size",
+        width: 720,
+        height: 1280,
+      });
+      expect(exportFormatBlock(format, exportBlocks(fourChords, []))).toBeNull();
+      expect(exportFormatBlock(format, exportBlocks(null, null))).toBeNull();
+    }
+    expect(defaultExportFormat("webm", odd)).toBe("webp");
   });
 
   it("blocks audio without an unmuted sound track", () => {
@@ -107,7 +106,7 @@ describe("blocked formats", () => {
 
   it("maps each format to its block", () => {
     const blocks = exportBlocks({ ...fourChords, background: "transparent" }, [chords[0]!]);
-    expect(exportFormatBlock("mp4", blocks)).toBe(blocks.video);
+    expect(exportFormatBlock("mp4", blocks)).toBe(blocks.mp4);
     expect(exportFormatBlock("wav", blocks)).toBe(blocks.audio);
     expect(exportFormatBlock("png", blocks)).toBeNull();
   });
@@ -116,7 +115,8 @@ describe("blocked formats", () => {
     const open = exportBlocks(fourChords, chords);
     expect(defaultExportFormat("webm", open)).toBe("webm");
     const sticker = exportBlocks({ ...fourChords, background: "transparent" }, []);
-    expect(defaultExportFormat("mp4", sticker)).toBe("webp");
+    expect(defaultExportFormat("mp4", sticker)).toBe("webm");
+    expect(defaultExportFormat("webm", sticker)).toBe("webm");
     expect(defaultExportFormat("gif", sticker)).toBe("gif");
     expect(defaultExportFormat("wav", exportBlocks(fourChords, []))).toBe("mp4");
   });
@@ -141,6 +141,14 @@ describe("format copy", () => {
     );
     expect(exportSpecLine("webp", context)).toContain("effort 80");
     expect(exportSpecLine("wav", context)).toBe("PCM 16-bit · 48 kHz stereo · 8.0 s");
+  });
+
+  it("labels alpha only for transparent WebM", () => {
+    const sticker = { ...context, composition: { ...fourChords, background: "transparent" } };
+    expect(exportFormatLine("webm", sticker)).toBe("VP9 + Opus · alpha");
+    expect(exportSpecLine("webm", sticker)).toContain("VP9 + Opus · alpha");
+    expect(exportFormatLine("webm", context)).toBe("VP9 + Opus · for the web");
+    expect(exportSpecLine("webm", context)).not.toContain("alpha");
   });
 
   it("labels WebP's slider as effort", () => {

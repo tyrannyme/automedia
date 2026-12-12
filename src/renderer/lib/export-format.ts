@@ -73,16 +73,9 @@ export function nearestEvenSize(width: number, height: number) {
   return { width: evenSide(width), height: evenSide(height) };
 }
 
-/** Why MP4 and WebM cannot export this composition, or null when they can. */
-export function videoBlock(composition: ExportSubject | null): ExportBlock | null {
+/** Both video formats need even dimensions. Only MP4 needs a solid background. */
+function videoBlock(composition: ExportSubject | null, format: "mp4" | "webm"): ExportBlock | null {
   if (!composition) return null;
-  if (composition.background === "transparent") {
-    return {
-      title: "Video needs an opaque background.",
-      detail: `${composition.name} is transparent. A still keeps the alpha.`,
-      fix: { kind: "background" },
-    };
-  }
   if (composition.width % 2 !== 0 || composition.height % 2 !== 0) {
     const size = nearestEvenSize(composition.width, composition.height);
     return {
@@ -91,13 +84,14 @@ export function videoBlock(composition: ExportSubject | null): ExportBlock | nul
       fix: { kind: "size", ...size },
     };
   }
+  if (format === "mp4" && composition.background === "transparent") {
+    return {
+      title: "MP4 needs an opaque background.",
+      detail: "WebM keeps transparency.",
+      fix: { kind: "background" },
+    };
+  }
   return null;
-}
-
-/** The old one-line reason, kept for callers that only need a sentence. */
-export function videoExportBlock(composition: ExportSubject | null): string | null {
-  const block = videoBlock(composition);
-  return block ? `${block.title} ${block.detail}` : null;
 }
 
 /** Why animated WebP cannot hold this composition, or null when it can. */
@@ -123,7 +117,8 @@ export function audioBlock(tracks: ExportTracks | null): ExportBlock | null {
 }
 
 export type ExportBlocks = {
-  video: ExportBlock | null;
+  mp4: ExportBlock | null;
+  webm: ExportBlock | null;
   webp: ExportBlock | null;
   audio: ExportBlock | null;
 };
@@ -133,31 +128,25 @@ export function exportBlocks(
   tracks: ExportTracks | null,
 ): ExportBlocks {
   return {
-    video: videoBlock(composition),
+    mp4: videoBlock(composition, "mp4"),
+    webm: videoBlock(composition, "webm"),
     webp: webpBlock(composition),
     audio: audioBlock(tracks),
   };
 }
 
 export function exportFormatBlock(format: ExportFormat, blocks: ExportBlocks): ExportBlock | null {
-  if (isVideoExportFormat(format)) return blocks.video;
+  if (isVideoExportFormat(format) || format === "webp") return blocks[format];
   if (isAudioExportFormat(format)) return blocks.audio;
-  if (format === "webp") return blocks.webp;
   return null;
-}
-
-export function exportFormatDisabled(
-  format: ExportFormat,
-  options: { videoBlocked: boolean },
-): boolean {
-  return options.videoBlocked && isVideoExportFormat(format);
 }
 
 /** The format the sheet opens on: the last one used, or the best one that works. */
 export function defaultExportFormat(last: ExportFormat, blocks: ExportBlocks): ExportFormat {
   if (!exportFormatBlock(last, blocks)) return last;
-  if (blocks.video) return blocks.webp ? "png" : "webp";
-  return "mp4";
+  if (!blocks.mp4) return "mp4";
+  if (!blocks.webm) return "webm";
+  return blocks.webp ? "png" : "webp";
 }
 
 /** Slider label: WebP is lossless, so its number is encoder effort, not quality. */
@@ -201,7 +190,8 @@ export function exportFormatLine(format: ExportFormat, context: ExportSpecContex
   const frames = frameCount(composition.durationSeconds, composition.fps);
   const transparent = composition.background === "transparent";
   if (format === "mp4") return hasSound ? "H.264 + AAC · plays anywhere" : "H.264 · plays anywhere";
-  if (format === "webm") return hasSound ? "VP9 + Opus · for the web" : "VP9 · for the web";
+  if (format === "webm")
+    return `${hasSound ? "VP9 + Opus" : "VP9"} · ${transparent ? "alpha" : "for the web"}`;
   if (format === "png") {
     const frame = frameFromTime(
       context.playheadSeconds,
@@ -228,7 +218,14 @@ export function exportSpecLine(format: ExportFormat, context: ExportSpecContext)
   const transparent = composition.background === "transparent";
   const parts: string[] = [];
   if (format === "mp4") parts.push(hasSound ? "H.264 + AAC" : "H.264", size, fps, length);
-  else if (format === "webm") parts.push(hasSound ? "VP9 + Opus" : "VP9", size, fps, length);
+  else if (format === "webm")
+    parts.push(
+      hasSound ? "VP9 + Opus" : "VP9",
+      ...(transparent ? ["alpha"] : []),
+      size,
+      fps,
+      length,
+    );
   else if (format === "png")
     parts.push(
       ...(transparent ? ["alpha"] : []),

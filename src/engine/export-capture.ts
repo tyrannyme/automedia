@@ -46,7 +46,12 @@ import type { RenderPool } from "./render-pool.ts";
 import { prepareSeekProxies } from "./seek-proxies.ts";
 import type { CompositionStore } from "./store.ts";
 import type { Frame } from "node-av";
-import { openFrameConverter, openFrameEncoder, type EncodedFrame } from "./video-encoder.ts";
+import {
+  openFrameConverter,
+  openFrameEncoder,
+  type EncodedFrame,
+  type FrameConverter,
+} from "./video-encoder.ts";
 import {
   encodeAnimatedWebp,
   encodeGif,
@@ -283,7 +288,7 @@ export type VideoWriter = {
 export async function openVideoWriter(
   outputPath: string,
   format: "mp4" | "webm",
-  composition: Pick<Composition, "width" | "height" | "fps" | "durationSeconds">,
+  composition: Pick<Composition, "width" | "height" | "fps" | "durationSeconds" | "background">,
   quality = 80,
   pcm?: Pcm,
 ): Promise<VideoWriter> {
@@ -293,6 +298,7 @@ export async function openVideoWriter(
     composition.width,
     composition.height,
     composition.fps,
+    composition.background === "transparent",
   );
   const output = new Output({
     format: outputFormat(format),
@@ -321,6 +327,9 @@ export async function openVideoWriter(
         packet.key ? "key" : "delta",
         packet.frame / composition.fps,
         1 / composition.fps,
+        undefined,
+        undefined,
+        packet.alpha ? { alpha: packet.alpha } : undefined,
       );
       await video.add(
         encoded,
@@ -381,6 +390,7 @@ export async function captureVideo(
     throw new AppError("invalid_export", `${job.format} is not a video export`);
   }
   const format = job.format;
+  const transparent = composition.background === "transparent";
   const assetsDir = path.join(store.compositionDir(composition.id), "assets");
   const hasVisualTracks = tracks.some(
     (track) => track.kind === "block" || track.kind === "image" || track.kind === "video",
@@ -418,8 +428,9 @@ export async function captureVideo(
       const results = await Promise.allSettled(
         Array.from({ length: Math.min(workers, totalFrames) }, async () => {
           const page = await openFarmPage(composition, url);
-          const converter = await openFrameConverter();
+          let converter: FrameConverter | undefined;
           try {
+            converter = await openFrameConverter(transparent);
             // Each page takes the next frame nobody has yet, so a slow page
             // never holds the others to its pace.
             for (let frame = claimed++; frame < totalFrames; frame = claimed++) {
@@ -428,7 +439,7 @@ export async function captureVideo(
               frames.put(frame, await converter.convert(await page.capture(frame)));
             }
           } finally {
-            converter.close();
+            converter?.close();
             await page.close();
           }
         }).map((work) =>
@@ -444,11 +455,11 @@ export async function captureVideo(
     } else {
       // Nothing on the timeline moves: the background is every frame.
       const page = await openFarmPage(composition, url);
-      const jpeg = await page.capture(0).finally(() => page.close());
-      const converter = await openFrameConverter();
+      const capture = await page.capture(0).finally(() => page.close());
       const writer = await writerReady;
+      const converter = await openFrameConverter(transparent);
       try {
-        const image = await converter.convert(jpeg);
+        using image = await converter.convert(capture);
         for (let frame = 0; frame < totalFrames; frame += 1) {
           throwIfCanceled(isCanceled);
           const copy = image.clone();
@@ -456,7 +467,6 @@ export async function captureVideo(
           await writer.addFrame(frame, copy);
           onProgress(frame + 1, totalFrames);
         }
-        image.free();
       } finally {
         converter.close();
       }
