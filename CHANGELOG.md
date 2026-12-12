@@ -2,7 +2,7 @@
 
 Notable changes to Automedia. Releases also list every merged pull request.
 
-## Unreleased
+## 0.6.2 (11 Dec 2026)
 
 ### Fixed
 
