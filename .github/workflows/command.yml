@@ -16,18 +16,13 @@ env:
   BLOOD_NO_RELR: 1
 
 jobs:
-  unix:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            name: linux-x64
-          - os: macos-15
-            name: darwin-arm64
-    runs-on: ${{ matrix.os }}
+  # Not one job with a matrix: Windows waits for Linux, and shouldn't wait for a Mac too.
+  linux:
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
-    steps:
+    env:
+      SYSTEM: linux-x64
+    steps: &steps
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
@@ -52,7 +47,7 @@ jobs:
       - name: Build
         run: |
           pnpm build:cli
-          cd command && blood build --release -o "../cli/automedia-${{ matrix.name }}"
+          cd command && blood build --release -o "../cli/automedia-${{ env.SYSTEM }}"
 
       - name: Test
         run: pnpm exec vitest run src/cli
@@ -63,8 +58,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: command-${{ matrix.name }}
-          path: cli/automedia-${{ matrix.name }}
+          name: command-${{ env.SYSTEM }}
+          path: cli/automedia-${{ env.SYSTEM }}
           if-no-files-found: error
 
       - name: Write the code for Windows
@@ -79,8 +74,15 @@ jobs:
           path: command/ir
           if-no-files-found: error
 
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      SYSTEM: darwin-arm64
+    steps: *steps
+
   windows:
-    needs: unix
+    needs: linux
     runs-on: windows-2025
     timeout-minutes: 15
     defaults:
