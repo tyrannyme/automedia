@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium } from "playwright";
+import { nativeCommand, startAgent, type StdioAgent } from "../cli/stdio-agent.ts";
 import { startEngine, type RunningEngine } from "./engine.ts";
 import type { ExportJob } from "./export.ts";
 import type { ValidationReport } from "./validate.ts";
@@ -23,9 +24,23 @@ let engine: RunningEngine;
 let root: string;
 let scratch: string;
 let requestId = 0;
+/** Set while the tests go through the native `automedia mcp` instead of HTTP. */
+let agent: StdioAgent | undefined;
 
-/** Calls one MCP tool over the engine's HTTP endpoint, like a connected agent. */
+/** Calls one MCP tool like a connected agent. */
 async function call<T>(name: string, args: ToolArgs = {}): Promise<{ isError: boolean; data: T }> {
+  const message = agent
+    ? await agent.ask("tools/call", { name, arguments: args })
+    : await post(name, args);
+  const text = message.result?.content?.[0]?.text;
+  if (text === undefined) throw new Error(`${name} returned no result: ${JSON.stringify(message)}`);
+  // SAFETY: a tool's text is JSON.stringify of its result (or of its error
+  // object), including the arrays some tools return; callers name that type.
+  return { isError: message.result.isError === true, data: JSON.parse(text) as T };
+}
+
+/** Sends the call to the engine's HTTP endpoint. */
+async function post(name: string, args: ToolArgs) {
   const response = await fetch(`${engine.server.url}/mcp`, {
     method: "POST",
     headers: { accept: "application/json, text/event-stream", "content-type": "application/json" },
@@ -41,12 +56,7 @@ async function call<T>(name: string, args: ToolArgs = {}): Promise<{ isError: bo
     .split("\n")
     .filter((entry) => entry.startsWith("data:"))
     .at(-1);
-  const message = JSON.parse(line ? line.slice("data:".length) : raw);
-  const text = message.result?.content?.[0]?.text;
-  if (text === undefined) throw new Error(`${name} returned no result: ${raw}`);
-  // SAFETY: a tool's text is JSON.stringify of its result (or of its error
-  // object), including the arrays some tools return; callers name that type.
-  return { isError: message.result.isError === true, data: JSON.parse(text) as T };
+  return JSON.parse(line ? line.slice("data:".length) : raw);
 }
 
 async function ok<T>(name: string, args: ToolArgs = {}): Promise<T> {
@@ -86,14 +96,21 @@ async function finished(jobId: string) {
 const html = (body: string) =>
   `<!doctype html><html><head><link rel="stylesheet" href="style.css" /></head><body>${body}<script type="module" src="script.js"></script></body></html>`;
 
-describe.skipIf(missing.length > 0)("MCP tools agents use for game UI art", () => {
+const routes = existsSync(nativeCommand) ? ["HTTP", "the native command"] : ["HTTP"];
+
+describe.skipIf(missing.length > 0).each(routes)("MCP tools for game UI art, over %s", (route) => {
   beforeAll(async () => {
     root = await mkdtemp(path.join(os.tmpdir(), "automedia-mcp-"));
     scratch = await mkdtemp(path.join(os.tmpdir(), "automedia-mcp-files-"));
     engine = await startEngine(root, { port: 0 });
+    if (route === "HTTP") return;
+    const port = String(engine.server.port);
+    agent = startAgent(nativeCommand, ["mcp", "--port", port, "--library", root]);
   });
 
   afterAll(async () => {
+    agent?.process.kill();
+    agent = undefined;
     await engine?.close();
     await rm(root, { recursive: true, force: true });
     await rm(scratch, { recursive: true, force: true });
