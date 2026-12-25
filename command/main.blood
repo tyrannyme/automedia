@@ -19,7 +19,7 @@ fn complain(message: str) -> u8 needs { std.sys.Stdio } {
     1
 }
 
-fn run(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.tasks.Tasks }
+fn run(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks }
     fails { automedia.options.Wrong, automedia.engine.Failed, std.sys.IoError, std.os.Errno, std.json.Bad, std.Malformed } {
     let options = automedia.options.parse(args)?
     // The engine and what it knows about itself are installed beside the command.

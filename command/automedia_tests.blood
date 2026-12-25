@@ -38,3 +38,17 @@ test "an answer is passed on as it is" {
     assert answer("<html>") == "bad"
     assert answer("{}").contains("the engine answered 200")
 }
+
+fn length(answer: str) -> Option<u64> {
+    let got = std.bytes.Bytes.new()
+    got.push_str(answer)
+    automedia.engine.length_of(got)
+}
+
+test "an answer ends where it says, or else when the connection closes" {
+    let head = "HTTP/1.1 200 OK\r\nconnection: keep-alive\r\nContent-Length: 12\r\n\r\n"
+    assert length(head) == .Some(head.len() + 12)
+    assert length("$head{\"é\"") == .Some(head.len() + 12)
+    assert length("HTTP/1.1 200 OK\r\nContent-Length: 12\r\n") == .None
+    assert length("HTTP/1.1 200 OK\r\nconnection: close\r\n\r\ncontent-length: 3") == .Some(std.u64.MAX)
+}

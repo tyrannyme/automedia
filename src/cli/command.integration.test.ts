@@ -129,6 +129,9 @@ describe.each(commands)("the $name command", ({ file, first, ready }) => {
     expect((await ask("ping")).result).toEqual({});
     expect((await ask("nope")).error).toEqual({ code: -32601, message: "Method not found" });
     expect(await readHealth(port)).toBeUndefined();
+    const none = { status: 0, stdout: `no engine on port ${port}\n`, stderr: "" };
+    expect(run("status", "--port", String(port))).toEqual(none);
+    expect(run("stop", "--port", String(port))).toEqual(none);
 
     const closed = new Promise((resolve) => agent.once("exit", resolve));
     agent.stdin.end();

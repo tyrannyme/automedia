@@ -22,7 +22,7 @@ struct Shared {
 
 /// Speaks MCP over stdio until the agent closes stdin, which is the only way it is sure to say goodbye.
 pub fn serve(move target: automedia.engine.Target, move install: automedia.engine.Install, manifest: str, cwd: str)
-    needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     let headers = "Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\nx-automedia-owner: mcp-${std.sys.Process.pid()}\r\nx-automedia-cwd: "
     std.enc.push_percent(mut headers, cwd, .Component)
     headers.push("\r\n")
@@ -103,7 +103,7 @@ fn raw(c: std.json.Cursor, key: str) -> Option<str> fails { std.json.Bad } {
 
 /// Has the engine answer a tool call. If the engine has gone, which it does when idle, this starts it again and sends
 /// the call once more: a refused connection means the first one never arrived.
-fn call(shared: Shared) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+fn call(shared: Shared) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     let Call { id, line } = shared.calls.recv() ?? { return }
     let (kind, answer) = try {
         connect(shared, false)?
@@ -126,7 +126,7 @@ fn call(shared: Shared) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sy
 }
 
 fn connect(shared: Shared, again: bool)
-    needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { automedia.engine.Failed } {
+    needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } fails { automedia.engine.Failed } {
     shared.connected.with { mut connected =>
         if again || !connected {
             automedia.engine.connect(shared.target, shared.install)?

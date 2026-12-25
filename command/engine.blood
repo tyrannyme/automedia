@@ -28,18 +28,45 @@ pub struct Health { version: str, pid: u64, library: str, busy: bool, bundle: st
 
 pub struct Reply { status: str, body: str }
 
-/// Sends one request and reads the whole answer. It asks in HTTP 1.0, so the engine closes the connection when it is
-/// done and never splits the answer into chunks.
+/// Sends one request and reads the whole answer. It asks in HTTP 1.0, so the engine never splits the answer into chunks.
 pub fn request(port: u16, start: str, headers: str, body: str) -> Reply needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
-    let fd = std.sys.Net.connect(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f000001 }, port }, .None)?
+    let fd = dial(port)?
     defer std.sys.Net.close_quiet(move fd)
     std.sys.Net.send(fd, "$start HTTP/1.0\r\nHost: 127.0.0.1:$port\r\n${headers}Content-Length: ${body.len()}\r\n\r\n")?
     std.sys.Net.send(fd, body)?
     let got = std.bytes.Bytes.new()
-    while std.sys.Net.recv(fd, mut got)? > 0 { }
+    let length: Option<u64> = .None
+    while got.len() < (length ?? std.u64.MAX) && std.sys.Net.recv(fd, mut got)? > 0 {
+        if length.is_none() { length = length_of(got) }
+    }
     let text = got.to_str()?
     let end = text.find("\r\n\r\n") ?? { fail std.Malformed { at: text.len() } }
     Reply { status: text[9..12].clone(), body: text[end + 4..text.len()].clone() }
+}
+
+/// How long the whole answer is, once its headers are in. One that says how long it is can leave the connection open
+/// for seconds. One that doesn't, and so counts as endless, ends when the connection does.
+pub fn length_of(got: std.bytes.Bytes) -> Option<u64> {
+    let text = std.text.from_utf8_lossy(got.view_of())
+    let end = text.find("\r\n\r\n") ?? { return .None }
+    for line in std.text.ascii_lower_str(text[0..end].clone()).lines() {
+        if line.starts_with("content-length:") {
+            let size: str = line[15..line.len()].clone()
+            let n = std.num.parse_u64(size.trim()) ?? { continue }
+            return .Some(end + 4 + n)
+        }
+    }
+    .Some(std.u64.MAX)
+}
+
+/// Connects to this computer. The system itself accepts that at once, however busy the engine is, so no connection
+/// within half a second means nothing listens. Windows would try a closed port for two seconds before saying so.
+fn dial(port: u16) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+    let here = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f000001 }, port }
+    try { std.sys.Net.connect(here, .Some(std.os.Timespec { sec: 0, nsec: 500000000 }))? } catch {
+        std.sys.IoError { kind: .TimedOut, path } => fail std.sys.IoError { kind: .Other { code: std.os.ECONNREFUSED }, path }
+        _ => ?
+    }
 }
 
 /// Nothing listens there, or it went away while answering.
@@ -67,7 +94,7 @@ fn parse(body: str) -> Health fails { std.json.Bad } { std.json.decode<Health>(b
 /// The engine for `target`, started if none is running. An idle engine that is out of date is replaced. A busy one is
 /// used as it is, so an upgrade never cuts off another agent's export.
 pub fn connect(target: Target, install: Install)
-    needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Failed } {
+    needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } fails { Failed } {
     let found = find(target.port)?
     if found is .Some(h) && outdated(h, install) {
         if h.busy {
@@ -79,7 +106,8 @@ pub fn connect(target: Target, install: Install)
     }
     if found.is_none() {
         launch(target, install)?
-        for _ in 0..300 {
+        let end = std.sys.Clock.now() + 30000000000
+        while std.sys.Clock.now() < end {
             found = find(target.port)?
             if found.is_some() { break }
             pause()
@@ -110,9 +138,10 @@ fn outdated(h: Health, install: Install) -> bool needs { std.sys.Fs } {
     apart > 1.0 || apart < -1.0
 }
 
-pub fn stop(h: Health, port: u16) needs { std.sys.Net, std.sys.Process, std.tasks.Tasks } fails { Failed } {
+pub fn stop(h: Health, port: u16) needs { std.sys.Net, std.sys.Process, std.sys.Clock, std.tasks.Tasks } fails { Failed } {
     std.sys.Process.kill(h.pid, 15) ?? () // It may be gone already.
-    for _ in 0..150 {
+    let end = std.sys.Clock.now() + 15000000000
+    while std.sys.Clock.now() < end {
         if (health(port) ?? .None).is_none() { return }
         pause()
     }
