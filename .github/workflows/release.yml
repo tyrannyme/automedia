@@ -90,8 +90,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Only the apps. The commands need the package around them, which the cli branch has.
       - uses: actions/download-artifact@v4
         with:
+          pattern: automedia-*
           path: artifacts
           merge-multiple: true
 
