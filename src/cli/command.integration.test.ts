@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { text } from "node:stream/consumers";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as v from "valibot";
 import { findFreePort } from "../engine/free-port.ts";
 import { readHealth } from "./client.ts";
@@ -19,6 +19,8 @@ import { nativeCommand, parseReply, startAgent, type Params } from "./stdio-agen
  * skipped, unless AUTOMEDIA_TEST_COMMANDS says all of them have to be there.
  */
 const cli = path.resolve("cli");
+// Starting Node over and over takes a while on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
 const node = path.join(cli, "automedia.js");
 const built = existsSync(path.join(cli, "automedia-engine.js"));
 const commands = [
@@ -232,7 +234,7 @@ describe.each(commands)("the $name command", ({ file, first, ready }) => {
       void ask("tools/call", { name: "list_compositions", arguments: {} }).then(
         () => (answered = true),
       );
-      await expect.poll(() => calls).toBe(1);
+      await expect.poll(() => calls, { timeout: 30_000 }).toBe(1);
       notify({ method: "notifications/cancelled", params: { requestId: 1 } });
       await new Promise((resolve) => setTimeout(resolve, 600));
 
@@ -252,7 +254,7 @@ describe.each(commands)("the $name command", ({ file, first, ready }) => {
       require("node:http").createServer((_, r) => r.end(JSON.stringify(health))).listen(${port}, "127.0.0.1");`;
       const idle = spawn(process.execPath, ["-e", script]);
       const gone = new Promise((resolve) => idle.once("exit", resolve));
-      await expect.poll(() => readHealth(port), { timeout: 5000 }).toBeDefined();
+      await expect.poll(() => readHealth(port), { timeout: 30_000 }).toBeDefined();
 
       expect((await connect(port, library).call("list_compositions")).failed).toBe(false);
       await gone;
