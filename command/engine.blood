@@ -1,0 +1,143 @@
+/// The shared engine, as the command sees it: a server on localhost, started when a call needs it.
+namespace automedia.engine
+
+/// Where an engine listens and which library it serves.
+pub struct Target {
+    port: u16
+    library: str
+    /// The caller named the library, so an engine with another one is an error.
+    explicit: bool
+}
+
+/// The files the command is installed with. They sit beside it.
+pub struct Install {
+    /// The engine, which runs on Node.
+    bundle: str
+    version: str
+    /// The Node to run it on.
+    node: str
+}
+
+/// What an agent or a person is told when something goes wrong.
+@derive(std.Json)
+pub struct Failed { code: str, message: str }
+
+/// What `/health` reports.
+@derive(std.Json)
+pub struct Health { version: str, pid: u64, library: str, busy: bool, bundle: str = "", builtAt: f64 = 0.0 }
+
+pub struct Reply { status: str, body: str }
+
+/// Sends one request and reads the whole answer. It asks in HTTP 1.0, so the engine closes the connection when it is
+/// done and never splits the answer into chunks.
+pub fn request(port: u16, start: str, headers: str, body: str) -> Reply needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f000001 }, port }, .None)?
+    defer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.send(fd, "$start HTTP/1.0\r\nHost: 127.0.0.1:$port\r\n${headers}Content-Length: ${body.len()}\r\n\r\n")?
+    std.sys.Net.send(fd, body)?
+    let got = std.bytes.Bytes.new()
+    while std.sys.Net.recv(fd, mut got)? > 0 { }
+    let text = got.to_str()?
+    let end = text.find("\r\n\r\n") ?? { fail std.Malformed { at: text.len() } }
+    Reply { status: text[9..12].clone(), body: text[end + 4..text.len()].clone() }
+}
+
+/// Nothing listens there, or it went away while answering.
+pub fn is_gone(kind: std.sys.IoKind) -> bool {
+    kind == std.sys.IoKind.Other { code: std.os.ECONNREFUSED } || kind == std.sys.IoKind.Other { code: std.os.ECONNRESET }
+}
+
+/// The running engine's own words about itself, or nothing if there is none. Fails if something else has the port.
+pub fn health(port: u16) -> Option<str> needs { std.sys.Net, std.tasks.Tasks } fails { Failed } {
+    let body = try { with_timeout(std.time.Duration { ns: 2000000000 }) { request(port, "GET /health", "", "")?.body } } catch {
+        std.sys.IoError { kind, .. } => {
+            if is_gone(kind) { return .None }
+            fail Failed { code: "internal", message: kind.message() }
+        }
+        std.tasks.Timeout { .. } => fail Failed { code: "internal", message: "the engine on port $port did not answer in time" }
+        std.Malformed { .. } => "not an answer"
+    }
+    let ours = try { std.json.Cursor.new(body).field("name")?.as_str()? == "automedia" && !parse(body)?.version.is_empty() } catch { std.json.Bad { .. } => false }
+    if !ours { fail Failed { code: "port_in_use", message: "port $port is in use by something other than Automedia" } }
+    .Some(body)
+}
+
+fn parse(body: str) -> Health fails { std.json.Bad } { std.json.decode<Health>(body)? }
+
+/// The engine for `target`, started if none is running. An idle engine that is out of date is replaced. A busy one is
+/// used as it is, so an upgrade never cuts off another agent's export.
+pub fn connect(target: Target, install: Install)
+    needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Failed } {
+    let found = find(target.port)?
+    if found is .Some(h) && outdated(h, install) {
+        if h.busy {
+            std.sys.Stdio.eprintln("automedia: engine ${h.version} is out of date but busy, so this client is using it")
+        } else {
+            stop(h, target.port)?
+            found = .None
+        }
+    }
+    if found.is_none() {
+        launch(target, install)?
+        for _ in 0..300 {
+            found = find(target.port)?
+            if found.is_some() { break }
+            pause()
+        }
+    }
+    let .Some(h) = found else { fail Failed { code: "engine_unavailable", message: "the engine did not start on port ${target.port}" } }
+    if target.explicit && h.library != target.library {
+        fail Failed {
+            code: "library_mismatch"
+            message: "the engine on port ${target.port} serves ${h.library}, not ${target.library}; pass another --port to run a second engine"
+        }
+    }
+}
+
+pub fn find(port: u16) -> Option<Health> needs { std.sys.Net, std.tasks.Tasks } fails { Failed } {
+    let .Some(body) = health(port)? else { return .None }
+    try { .Some(parse(body)?) } catch { std.json.Bad { .. } => .None }
+}
+
+/// Another version is out of date. So is an older build of this install's engine, as after a rebuild in a checkout. A
+/// different install of the same version is not: the two would stop each other's engines in turn.
+fn outdated(h: Health, install: Install) -> bool needs { std.sys.Fs } {
+    if h.version != install.version { return true }
+    if h.bundle != install.bundle { return false }
+    let built = try { std.sys.Fs.stat(install.bundle)?.modified.ns } catch { std.sys.IoError { .. } => return false }
+    // Node reports milliseconds with a fraction, which can't hold every nanosecond.
+    let apart = built.to_f64() / 1000000.0 - h.builtAt
+    apart > 1.0 || apart < -1.0
+}
+
+pub fn stop(h: Health, port: u16) needs { std.sys.Net, std.sys.Process, std.tasks.Tasks } fails { Failed } {
+    std.sys.Process.kill(h.pid, 15) ?? () // It may be gone already.
+    for _ in 0..150 {
+        if (health(port) ?? .None).is_none() { return }
+        pause()
+    }
+    fail Failed { code: "engine_stuck", message: "the engine on port $port did not stop" }
+}
+
+fn pause() needs { std.tasks.Tasks } {
+    std.tasks.sleep(std.time.Duration { ns: 100000000 }) ?? ()
+}
+
+/// Starts the engine so that it outlives the agent that needed it. It writes to `engine.log` in the library, which
+/// starts afresh past 5 MB.
+fn launch(target: Target, install: Install) needs { std.sys.Fs, std.sys.Process } fails { Failed } {
+    try {
+        std.sys.Fs.make_dir_all(target.library)?
+        let log = std.path.join(target.library, "engine.log")
+        let small = try { std.sys.Fs.stat(log)?.len <= 5242880 } catch { std.sys.IoError { .. } => true }
+        let cmd = std.sys.command(install.node)
+        for a in [install.bundle.clone(), "--library", target.library.clone(), "--port", "${target.port}"] { std.sys.arg(mut cmd, a) }
+        let options = std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: log, append: small }, stderr: .MergeStdout, detached: true, ..std.sys.SpawnOptions.piped() }
+        match std.sys.spawn_io(cmd, options)?.detach() {
+            .Ok(_) => ()
+            .Err(e) => { let std.sys.IoDetachError { child, .. } = move e; child.abort() }
+        }
+    } catch {
+        std.sys.IoError { kind, path } => fail Failed { code: "engine_unavailable", message: "can't start the engine: $path: ${kind.message()}" }
+    }
+}

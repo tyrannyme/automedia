@@ -1,0 +1,161 @@
+/// One agent's MCP server. It holds no state and renders nothing: the engine answers every tool call.
+namespace automedia.relay
+
+/// A tool call: its id as it was written, and the whole message.
+struct Call { id: str, line: str }
+
+/// What the calls in progress share.
+struct Shared {
+    target: automedia.engine.Target
+    install: automedia.engine.Install
+    /// Sent with every call.
+    headers: str
+    /// Whether an engine has been found or started. Held while that happens, so calls that come at once start one.
+    connected: std.sync.Mutex<bool>
+    /// Hands each call to the task that sends it.
+    calls: std.sync.Channel<Call>
+    /// The ids of calls that still want an answer, as they were written.
+    waiting: std.sync.Mutex<Set<str>>
+    /// Held while a line is written, so that answers never mix.
+    output: std.sync.Mutex<bool>
+}
+
+/// Speaks MCP over stdio until the agent closes stdin, which is the only way it is sure to say goodbye.
+pub fn serve(move target: automedia.engine.Target, move install: automedia.engine.Install, manifest: str, cwd: str)
+    needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    let headers = "Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\nx-automedia-owner: mcp-${std.sys.Process.pid()}\r\nx-automedia-cwd: "
+    std.enc.push_percent(mut headers, cwd, .Component)
+    headers.push("\r\n")
+    let shared = Shared {
+        target: move target, install: move install, headers
+        connected: std.sync.Mutex.new(false), calls: std.sync.Channel.new(0), waiting: std.sync.Mutex.new(Set.new<str>()), output: std.sync.Mutex.new(false)
+    }
+    let input = std.bytes.Bytes.new()
+    let seen: u64 = 0
+    scope {
+        let tasks: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
+        while (std.sys.Stdio.read_in(mut input) ?? 0) > 0 {
+            let start: u64 = 0
+            for i in seen..input.len() {
+                if input.byte(i) != '\n' { continue }
+                let line = std.text.from_utf8_lossy(input.view_range(start, i))
+                start = i + 1
+                if line.trim().is_empty() { continue }
+                try {
+                    if take(line, shared, manifest)? is .Some(id) {
+                        shared.calls.send(Call { id: move id, line: move line })
+                        let task = fork { call(shared) }
+                        tasks.push(move task)
+                    }
+                } catch { std.json.Bad { .. } => std.sys.Stdio.eprintln("automedia: that line is not an MCP message") }
+            }
+            input.consume(start)
+            seen = input.len()
+        }
+        // Not waiting for calls still running: nobody reads their answers.
+        std.sys.Process.exit(0)
+        for t in move tasks { t.cancel() }
+    }
+    // Never reached, but Blood wants every lock put away.
+    let Shared { connected, calls, waiting, output, .. } = move shared
+    std.sync.Mutex.into_inner(move connected)
+    std.sync.Mutex.into_inner(move waiting)
+    std.sync.Mutex.into_inner(move output)
+    std.sync.Channel.release(move calls)
+}
+
+/// Answers a message, or gives back the id of a tool call, which takes longer.
+fn take(line: str, shared: Shared, manifest: str) -> Option<str> needs { std.sys.Stdio } fails { std.json.Bad } {
+    let message = std.json.Cursor.new(line)
+    let .Some(method) = message.opt_str("method")? else { return .None }
+    let .Some(id) = raw(message, "id")? else {
+        if method == "notifications/cancelled" && raw(message.field("params")?, "requestId")? is .Some(call) {
+            shared.waiting.with { mut w => w.remove(call) }
+        }
+        return .None
+    }
+    let facts = std.json.Cursor.new(manifest)
+    match method {
+        "tools/call" => {
+            shared.waiting.with { mut w => w.insert(id.clone()) }
+            return .Some(id)
+        }
+        "tools/list" => reply(id, "result", text(facts.field("tools")?)?, shared)
+        "ping" => reply(id, "result", "{}", shared)
+        "initialize" => {
+            let asked = message.field("params")?.str_or("protocolVersion", "")?
+            let versions: Vec<str> = facts.field("protocolVersions")?.decode<Vec<str>>()?
+            let version: str = if versions.contains(asked) { asked } else { versions[0].clone() }
+            reply(id, "result", "{\"protocolVersion\":${std.json.encode(version)},\"capabilities\":${text(facts.field("capabilities")?)?},\"serverInfo\":${text(facts.field("serverInfo")?)?}}", shared)
+        }
+        _ => reply(id, "error", "{\"code\":-32601,\"message\":\"Method not found\"}", shared)
+    }
+    .None
+}
+
+fn text(c: std.json.Cursor) -> str fails { std.json.Bad } { std.text.from_utf8_lossy(c.raw()?) }
+
+fn raw(c: std.json.Cursor, key: str) -> Option<str> fails { std.json.Bad } {
+    if c.get_field(key)? is .Some(v) { .Some(text(v)?) } else { .None }
+}
+
+/// Has the engine answer a tool call. If the engine has gone, which it does when idle, this starts it again and sends
+/// the call once more: a refused connection means the first one never arrived.
+fn call(shared: Shared) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    let Call { id, line } = shared.calls.recv() ?? { return }
+    let (kind, answer) = try {
+        connect(shared, false)?
+        let got = try { post(line, shared)? } catch {
+            std.sys.IoError { kind, .. } if kind == std.sys.IoKind.Other { code: std.os.ECONNREFUSED } => {
+                connect(shared, true)?
+                post(line, shared)?
+            }
+            _ => ?
+        }
+        result_of(got)?
+    } catch {
+        automedia.engine.Failed { code, message } => failed(code, message)
+        std.sys.IoError { kind, .. } => failed("internal", "the engine went away: ${kind.message()}")
+        std.Malformed { .. } | std.json.Bad { .. } => failed("internal", "the engine's answer makes no sense")
+    }
+    // A cancelled call gets no answer.
+    let wanted = shared.waiting.with { mut w => w.remove(id) }
+    if wanted { reply(id, kind, answer, shared) }
+}
+
+fn connect(shared: Shared, again: bool)
+    needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { automedia.engine.Failed } {
+    shared.connected.with { mut connected =>
+        if again || !connected {
+            automedia.engine.connect(shared.target, shared.install)?
+            connected = true
+        }
+    }
+}
+
+fn post(line: str, shared: Shared) -> automedia.engine.Reply needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
+    automedia.engine.request(shared.target.port, "POST /mcp", shared.headers, line)?
+}
+
+/// The result or error in the engine's answer, which comes as one server-sent event.
+fn result_of(got: automedia.engine.Reply) -> (str, str) fails { std.json.Bad } {
+    let from = if got.body.starts_with("data: ") { 6 } else { (try { got.body.find("\ndata: ")? + 7 } catch { std.NotFound { .. } => 0 }) }
+    let answer = std.json.Cursor.new(got.body[from..got.body.len()])
+    if raw(answer, "result")? is .Some(r) { return ("result", r) }
+    if raw(answer, "error")? is .Some(e) { return ("error", e) }
+    failed("internal", "the engine answered ${got.status}")
+}
+
+/// A tool's own way of failing, which the agent gets to read.
+fn failed(code: str, message: str) -> (str, str) {
+    let error = std.json.encode(automedia.engine.Failed { code: code.clone(), message: message.clone() })
+    ("result", "{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(error)}}],\"structuredContent\":$error}")
+}
+
+fn reply(id: str, kind: str, answer: str, shared: Shared) needs { std.sys.Stdio } {
+    let line = "{\"jsonrpc\":\"2.0\",\"id\":$id,\"$kind\":$answer}\n"
+    shared.output.with { mut _held =>
+        // An agent that stopped reading is about to close stdin too.
+        std.sys.Stdio.write_out_no_sigpipe(line) ?? ()
+    }
+}

@@ -1,0 +1,40 @@
+namespace automedia.tests
+
+fn parsed(args: Vec<str>) -> str {
+    try {
+        let o = automedia.options.parse(args)?
+        "${o.command} ${automedia.options.port(automedia.options.given(o, "--port", .Some("5000")))} ${o.values.get_cloned("--library") ?? "-"}"
+    } catch { automedia.options.Wrong { message } => message }
+}
+
+test "the command line" {
+    assert parsed(["mcp"]) == "mcp 5000 -"
+    assert parsed(["--port", "81", "mcp", "--library=a b"]) == "mcp 81 a b"
+    assert parsed(["mcp", "--port=99999"]) == "mcp 47821 -"
+    assert parsed(["mcp", "--", "--port"]) == "mcp 5000 -"
+    assert parsed(["mcp", "--nope"]) == "Unknown option '--nope'"
+    assert parsed(["mcp", "--port", "--library", "x"]) == "Option '--port <value>' argument missing"
+    assert parsed(["daemon", "--idle-minutes=-1"]) == "--idle-minutes must be 0 or more"
+    assert parsed(["daemon", "--render-slots", "0"]) == "--render-slots must be a whole number of at least 1"
+}
+
+test "a relative library starts where the command runs" {
+    if std.os.target() is .Windows { return }
+    assert automedia.options.absolute("../b/", "/home/a") == "/home/b"
+    assert automedia.options.absolute("/c", "/home/a") == "/c"
+}
+
+fn answer(body: str) -> str {
+    try {
+        let (kind, answer) = automedia.relay.result_of(automedia.engine.Reply { status: "200", body: body.clone() })?
+        "$kind $answer"
+    } catch { std.json.Bad { .. } => "bad" }
+}
+
+test "an answer is passed on as it is" {
+    let image = r#"{"content":[{"type":"image","data":"iVBORw0KGgo=","mimeType":"image/png"}]}"#
+    assert answer("event: message\ndata: {\"result\":$image,\"jsonrpc\":\"2.0\",\"id\":1}\n\n") == "result $image"
+    assert answer("data: {\"id\":1,\"error\":{\"code\":-32602,\"message\":\"no\"}}\n\n") == "error {\"code\":-32602,\"message\":\"no\"}"
+    assert answer("<html>") == "bad"
+    assert answer("{}").contains("the engine answered 200")
+}

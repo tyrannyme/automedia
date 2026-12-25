@@ -46,3 +46,7 @@ site/.wrangler/
 
 # Local notes
 ISSUES.md
+
+# Blood
+command/.blood/
+command/ir/

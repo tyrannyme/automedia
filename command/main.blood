@@ -1,0 +1,91 @@
+/// The `automedia` command. An agent runs one `automedia mcp` for as long as it lives, so this stays small. The engine
+/// that does the work is a Node program they all share.
+namespace automedia
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.ProcSys, std.tasks.PoolTasks } {
+        try { run(std.os.args())? } catch {
+            automedia.options.Wrong { message } => complain(message)
+            automedia.engine.Failed { message, .. } => complain(message)
+            std.sys.IoError { kind, path } => complain("$path: ${kind.message()}")
+            std.os.Errno { code } => complain("can't start the engine: ${std.os.Errno { code }.message()}")
+            std.json.Bad { .. } | std.Malformed { .. } => complain("automedia.json is damaged; install Automedia again")
+        }
+    }
+}
+
+fn complain(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("automedia: $message")
+    1
+}
+
+fn run(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.tasks.Tasks }
+    fails { automedia.options.Wrong, automedia.engine.Failed, std.sys.IoError, std.os.Errno, std.json.Bad, std.Malformed } {
+    let options = automedia.options.parse(args)?
+    // The engine and what it knows about itself are installed beside the command.
+    let here = std.path.parent_in(std.path.host_flavor(), std.sys.Fs.resolve(std.sys.Process.self_path()?)?) ?? "."
+    let manifest = std.sys.Fs.read_text(std.path.join(here, "automedia.json"))?
+    let facts = std.json.Cursor.new(manifest)
+    let version = facts.field("version")?.as_str()?
+    let usage = facts.field("usage")?.as_str()?
+    if options.version {
+        std.sys.Stdio.write_out("$version\n")?
+        return 0
+    }
+    if options.help || options.command.is_empty() {
+        std.sys.Stdio.write_out("$usage\n")?
+        return 0
+    }
+
+    let cwd = std.sys.Fs.resolve(".")?
+    let library = automedia.options.given(options, "--library", std.sys.Env.var("AUTOMEDIA_LIBRARY"))
+    let port = automedia.options.port(automedia.options.given(options, "--port", std.sys.Env.var("AUTOMEDIA_LOOPBACK_PORT")))
+    // The launcher names the Node it ran on. Without it, the first on the PATH has to do.
+    let node = std.sys.Env.var("AUTOMEDIA_NODE") ?? "node"
+    let bundle = std.path.join_in(std.path.host_flavor(), here, "automedia-engine.js")
+    match options.command {
+        "mcp" => {
+            let target = automedia.engine.Target {
+                port, explicit: library.is_some()
+                library: automedia.options.absolute(library ?? automedia.options.default_library(), cwd)
+            }
+            automedia.relay.serve(move target, automedia.engine.Install { bundle, version, node }, manifest, cwd)
+            0
+        }
+        "daemon" => daemon(node, bundle, args)?
+        "status" => {
+            let said = if automedia.engine.health(port)? is .Some(body) { std.json.format_pretty(body)? } else { "no engine on port $port" }
+            std.sys.Stdio.write_out("$said\n")?
+            0
+        }
+        "stop" => {
+            let said = if automedia.engine.find(port)? is .Some(h) {
+                automedia.engine.stop(h, port)?
+                "stopped engine ${h.version} (pid ${h.pid})"
+            } else { "no engine on port $port" }
+            std.sys.Stdio.write_out("$said\n")?
+            0
+        }
+        other => {
+            std.sys.Stdio.eprintln("unknown command $other\n\n$usage")
+            2
+        }
+    }
+}
+
+/// Becomes the engine, which reads the same options. Windows can't swap one program for another, so there it runs the
+/// engine and waits.
+fn daemon(node: str, bundle: str, args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.ProcSys } fails { std.sys.IoError, std.os.Errno } {
+    if std.os.target() is .Windows {
+        let cmd = std.sys.command(node)
+        std.sys.arg(mut cmd, bundle)
+        for a in args { std.sys.arg(mut cmd, a) }
+        cmd.stdout = .Inherit
+        cmd.stderr = .Inherit
+        return if std.sys.Process.run_status(cmd)?.status is .Code(code) { code } else { 1 }
+    }
+    let words: Vec<str> = ["env", node.clone(), bundle.clone()]
+    for a in args { words.push(a.clone()) }
+    std.sys.exec_replace("/usr/bin/env", words, std.sys.Env.snapshot())?
+    0
+}

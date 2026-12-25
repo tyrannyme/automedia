@@ -1,0 +1,6 @@
+Package {
+    name: "automedia"
+    entry: "automedia.main"
+    // `automedia daemon` becomes the engine.
+    ffi: Ffi { symbols: ["execve"] }
+}

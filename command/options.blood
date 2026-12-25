@@ -1,0 +1,81 @@
+/// The command line. The engine reads the same options in src/cli/options.ts, so the two have to agree.
+namespace automedia.options
+
+pub struct Options {
+    command: str = ""
+    help: bool = false
+    version: bool = false
+    /// Every option that takes a value, by name.
+    values: Map<str, str>
+}
+
+/// The command line doesn't make sense.
+pub struct Wrong { message: str }
+
+const VALUES: str = " --library --port --idle-minutes --export-slots --render-slots "
+
+pub fn parse(args: Vec<str>) -> Options fails { Wrong } {
+    let o = Options { values: Map.new<str, str>() }
+    let only_words = false
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if only_words || !a.starts_with("-") || a == "-" {
+            if o.command.is_empty() { o.command = a }
+            continue
+        }
+        if a == "--" { only_words = true; continue }
+        if a == "-h" || a == "--help" { o.help = true; continue }
+        if a == "-v" || a == "--version" { o.version = true; continue }
+        let equals = a.find("=") ?? a.len()
+        let name: str = a[0..equals].clone()
+        if !VALUES.contains(" $name ") {
+            fail Wrong { message: "Unknown option '$name'" }
+        }
+        if equals < a.len() {
+            o.values.insert(name, a[equals + 1..a.len()].clone())
+        } else {
+            if i == args.len() || args[i].starts_with("-") { fail Wrong { message: "Option '$name <value>' argument missing" } }
+            o.values.insert(name, args[i].clone())
+            i += 1
+        }
+    }
+    if o.values.get_view("--idle-minutes") is .Some(v) && !(number(v) >= 0.0) { fail Wrong { message: "--idle-minutes must be 0 or more" } }
+    for name in ["--export-slots", "--render-slots"] {
+        if o.values.get_view(name) is .Some(v) && (!(number(v) >= 1.0) || v.contains(".")) {
+            fail Wrong { message: "$name must be a whole number of at least 1" }
+        }
+    }
+    o
+}
+
+fn number(s: str) -> f64 { std.num.parse_f64(s) ?? -1.0 }
+
+/// An option's value, or else the environment's.
+pub fn given(o: Options, name: str, environment: Option<str>) -> Option<str> {
+    if o.values.get_cloned(name) is .Some(v) { .Some(v) } else { environment.clone() }
+}
+
+/// The port that was asked for. What isn't a port counts as not asked.
+pub fn port(asked: Option<str>) -> u16 {
+    let n = if asked is .Some(v) { std.num.parse_u64(v) ?? 0 } else { 0 }
+    if n >= 1 && n <= 65535 { n.to_u16() } else { 47821 }
+}
+
+/// The library the studio has always used, so agents' work shows up there.
+pub fn default_library() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var(if std.os.target() is .Windows { "USERPROFILE" } else { "HOME" }) ?? "/"
+    let folder = match std.os.target() {
+        .MacOs => "$home/Library/Application Support"
+        .Windows => std.sys.Env.var("APPDATA") ?? "$home\\AppData\\Roaming"
+        _ => std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"
+    }
+    std.path.join(folder, "Automedia")
+}
+
+/// `path` in full, starting at `cwd` if it doesn't say where.
+pub fn absolute(path: str, cwd: str) -> str {
+    let flavor = std.path.host_flavor()
+    std.path.normalize_in(flavor, if std.path.is_abs_in(flavor, path) { path.clone() } else { std.path.join_in(flavor, cwd, path) })
+}
