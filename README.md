@@ -42,7 +42,7 @@ Install the `automedia` command. You need Node.js 22.18 or newer:
 npm install -g github:tyrannyme/automedia#cli
 ```
 
-Then add it to your agent's MCP servers:
+`pnpm add -g` works too, and doesn't need `sudo` where npm does. Then add it to your agent's MCP servers:
 
 ```json
 {

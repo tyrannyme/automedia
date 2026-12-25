@@ -50,6 +50,8 @@ pub fn serve(move target: automedia.engine.Target, move install: automedia.engin
                 } catch { std.json.Bad { .. } => std.sys.Stdio.eprintln("automedia: that line is not an MCP message") }
             }
             input.consume(start)
+            // A big file came in: don't keep room for another.
+            if input.is_empty() && input.cap() > 65536 { input = std.bytes.Bytes.new() }
             seen = input.len()
         }
         // Not waiting for calls still running: nobody reads their answers.
