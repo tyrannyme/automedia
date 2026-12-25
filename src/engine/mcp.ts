@@ -13,6 +13,7 @@ import type {
   WriteFileInput,
 } from "@shared/schemas.ts";
 import type { Engine } from "./operations.ts";
+import { cwdHeader } from "./protocol.ts";
 import { engineVersion } from "./version.ts";
 
 const zId = z.string().regex(compositionIdPattern);
@@ -104,16 +105,28 @@ type ToolContext = { http?: { req?: Request | undefined } | undefined };
 /** Tools whose input schema is an empty object. */
 type NoArgs = Record<string, never>;
 
+/**
+ * Relative paths start at the caller's directory. A relay in this process
+ * shares its directory; the Blood command names its own in a header.
+ */
+function pathResolver(request: Request | undefined): (raw: string) => string {
+  const cwd = decodeURIComponent(request?.headers.get(cwdHeader) ?? "");
+  return (raw) => path.resolve(cwd, raw);
+}
+
 /** Picks the engine for one tool call; over HTTP the request names its owner. */
 export type EngineFor = (request: Request | undefined) => Engine;
 
 export function createMcpServer(engineFor: EngineFor): McpServer {
   const server = new McpServer({ name: "automedia", version: engineVersion });
 
-  function tool<TArgs, TResult>(run: (args: TArgs, engine: Engine) => Promise<TResult>) {
+  function tool<TArgs, TResult>(
+    run: (args: TArgs, engine: Engine, resolvePath: (raw: string) => string) => Promise<TResult>,
+  ) {
     return async (args: TArgs, context: ToolContext) => {
       try {
-        return toolResult(await run(args, engineFor(context.http?.req)));
+        const request = context.http?.req;
+        return toolResult(await run(args, engineFor(request), pathResolver(request)));
       } catch (error) {
         return toolError(error instanceof Error ? error : new Error("Unexpected error"));
       }
@@ -278,10 +291,8 @@ export function createMcpServer(engineFor: EngineFor): McpServer {
         "Write a shareable .automedia snapshot of a composition to a filesystem path. Authored files and the thumbnail go in; exports and activity logs do not. Always a copy, not the live project.",
       inputSchema: z.object({ compositionId: zId, path: z.string().min(1) }),
     },
-    // Relative paths resolve against the caller's directory, which for a
-    // stdio agent is this process, not the engine.
-    tool((args: { compositionId: string; path: string }, engine) =>
-      engine.call("saveProject", { ...args, path: path.resolve(args.path) }),
+    tool((args: { compositionId: string; path: string }, engine, resolvePath) =>
+      engine.call("saveProject", { ...args, path: resolvePath(args.path) }),
     ),
   );
 
@@ -292,8 +303,8 @@ export function createMcpServer(engineFor: EngineFor): McpServer {
         "Import a .automedia snapshot as a new composition in the library. Always creates a copy with a new id.",
       inputSchema: z.object({ path: z.string().min(1) }),
     },
-    tool(async (args: { path: string }, engine) => {
-      const imported = await engine.call("importProject", { path: path.resolve(args.path) });
+    tool(async (args: { path: string }, engine, resolvePath) => {
+      const imported = await engine.call("importProject", { path: resolvePath(args.path) });
       return { ...imported, composition: agentComposition(imported.composition) };
     }),
   );
@@ -305,10 +316,10 @@ export function createMcpServer(engineFor: EngineFor): McpServer {
         "Copy an image, font, text (.txt, such as a font licence), audio, or video file from a filesystem path into the composition's assets/. Returns the asset name, renamed if one already exists. Blocks reference it as ../../assets/<asset>.",
       inputSchema: z.object({ compositionId: zId, path: z.string().min(1) }),
     },
-    tool((args: { compositionId: string; path: string }, engine) =>
+    tool((args: { compositionId: string; path: string }, engine, resolvePath) =>
       engine.call("importAsset", {
         compositionId: args.compositionId,
-        source: path.resolve(args.path),
+        source: resolvePath(args.path),
       }),
     ),
   );
@@ -542,10 +553,9 @@ export function createMcpServer(engineFor: EngineFor): McpServer {
           .describe("A file path to save the finished export to, as well as exports/."),
       }),
     },
-    // Relative paths resolve against the caller's directory, like save_project.
-    tool(async (args: StartExportInput, engine) => {
+    tool(async (args: StartExportInput, engine, resolvePath) => {
       const input = { ...args };
-      if (args.path !== undefined) input.path = path.resolve(args.path);
+      if (args.path !== undefined) input.path = resolvePath(args.path);
       return agentJob(await engine.call("startExport", input));
     }),
   );

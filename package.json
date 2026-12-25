@@ -25,7 +25,7 @@
     "fmt:check": "oxfmt --check .",
     "check": "oxlint . && oxfmt --check . && pnpm typecheck",
     "test": "vitest run",
-    "build:cli": "vite build -c vite.cli.config.mts --mode automedia && vite build -c vite.cli.config.mts --mode automedia-engine && vite build -c vite.cli.config.mts --mode codec-worker"
+    "build:cli": "vite build -c vite.cli.config.mts --mode automedia && vite build -c vite.cli.config.mts --mode automedia-engine && vite build -c vite.cli.config.mts --mode codec-worker && vite build -c vite.cli.config.mts --mode manifest && node .vite/build/manifest.js cli/automedia.json"
   },
   "dependencies": {
     "@strudel/web": "1.2.8",

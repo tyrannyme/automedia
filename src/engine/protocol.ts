@@ -8,6 +8,9 @@ import * as v from "valibot";
 /** Names the agent or app behind a request, for fair scheduling. */
 export const ownerHeader = "x-automedia-owner";
 
+/** The directory a client runs in, percent-encoded. Relative paths in its tool calls start there. */
+export const cwdHeader = "x-automedia-cwd";
+
 /** What /health reports, so clients can tell an Automedia engine from anything else on the port. */
 export const engineHealthSchema = v.object({
   ok: v.literal(true),

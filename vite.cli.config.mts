@@ -11,6 +11,8 @@ const bundles = {
   automedia: "src/cli/automedia.ts",
   "automedia-engine": "src/cli/automedia-engine.ts",
   "codec-worker": "src/engine/codec-worker.ts",
+  // Run once by `pnpm build:cli` to write cli/automedia.json, so not shipped.
+  manifest: "src/cli/manifest.ts",
 } as const;
 
 export default defineConfig(({ mode }) => {
@@ -18,7 +20,7 @@ export default defineConfig(({ mode }) => {
   if (!entry) throw new Error(`--mode must be one of ${Object.keys(bundles).join(", ")}`);
   return mergeConfig(main, {
     build: {
-      outDir: "cli",
+      outDir: mode === "manifest" ? ".vite/build" : "cli",
       emptyOutDir: false,
       minify: true,
       lib: { entry, fileName: () => `${mode}.js`, formats: ["cjs"] },
