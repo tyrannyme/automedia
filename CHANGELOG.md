@@ -2,6 +2,15 @@
 
 Notable changes to Automedia. Releases also list every merged pull request.
 
+## 0.7.0 (25 Dec 2026)
+
+### Changed
+
+- The `automedia` command is now a small native program, written in [Blood](https://github.com/anomalyco/blood). Every agent keeps an `automedia mcp` running, and 15 of them now take 3.8 MB of memory instead of 684 MB. It answers in 4 ms instead of 238 ms.
+- This applies to Linux on x64 and Macs with Apple silicon. Other systems run the same command on Node, as before. On Windows, the README shows how to point an agent at the native program.
+- Existing MCP settings keep working. Restart your agents to get the new command.
+- The engine and the studio still need Node 22.18 or newer.
+
 ## 0.6.2 (11 Dec 2026)
 
 ### Fixed
