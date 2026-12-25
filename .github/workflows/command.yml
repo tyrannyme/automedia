@@ -1,0 +1,124 @@
+# Builds and tests the automedia command on every system. CI and releases both use this.
+name: Command
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+  # Every command has to be there and pass, instead of skipping what isn't built.
+  AUTOMEDIA_TEST_COMMANDS: all
+  # The first keeps it working on older processors, the second on glibc older than 2.36.
+  BLOOD_CPU: generic
+  BLOOD_NO_RELR: 1
+
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            name: linux-x64
+          - os: macos-15
+            name: darwin-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.15.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Blood
+        run: .github/install-blood.sh
+
+      - name: Check
+        working-directory: command
+        run: blood check && blood lint && blood test
+
+      - name: Build
+        run: |
+          pnpm build:cli
+          cd command && blood build --release -o "../cli/automedia-${{ matrix.name }}"
+
+      - name: Test
+        run: pnpm exec vitest run src/cli
+
+      - name: Check it starts with glibc 2.34
+        if: runner.os == 'Linux'
+        run: docker run --rm -v "$PWD/cli:/cli:ro" rockylinux:9 /cli/automedia-linux-x64 --version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: command-${{ matrix.name }}
+          path: cli/automedia-${{ matrix.name }}
+          if-no-files-found: error
+
+      - name: Write the code for Windows
+        if: runner.os == 'Linux'
+        working-directory: command
+        run: blood build --release --emit ir --target x86_64-pc-windows-msvc -o ir
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: windows-ir
+          path: command/ir
+          if-no-files-found: error
+
+  windows:
+    needs: unix
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.15.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-ir
+          path: ir
+
+      - name: Build
+        run: |
+          pnpm build:cli
+          .github/build-windows.sh ir cli/automedia-win32-x64.exe
+
+      - name: Test
+        run: pnpm exec vitest run src/cli
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: command-win32-x64
+          path: cli/automedia-win32-x64.exe
+          if-no-files-found: error

@@ -98,7 +98,7 @@ The default is the official Strudel getting-started showcase, rewritten onto bui
 
 ## Engine and CLI
 
-`pnpx github:tyrannyme/automedia#cli` runs the `automedia` command from the `cli` branch, which holds the latest release with its bundles built into `cli/`, so it needs no build step. `main` never carries built bundles. Run `pnpm build:cli` to rebuild it from a checkout, and `node bin/automedia.cjs` to run that build.
+`npm install -g github:tyrannyme/automedia#cli` installs the `automedia` command from the `cli` branch, which holds the latest release with everything built into `cli/`, so it needs no build step. `main` never carries built files. The command is a small native program from `command/`, one per system. `bin/automedia.cjs` starts it, and falls back to the same command on Node from `src/cli` where there is none. Run `pnpm build:cli` to rebuild the engine and the Node command from a checkout, `blood build` in `command/` for the native one, and `node bin/automedia.cjs` to run them. What the native command tells an agent about the tools is in `cli/automedia.json`, which `pnpm build:cli` writes from `src/engine/mcp.ts`.
 
 `automedia mcp` is a small relay. It holds no state and renders nothing. On its first tool call it finds the engine for the library, or starts one in the background, and forwards every call to it. All agents share that engine and one headless Chromium, in which each validation, export, and thumbnail gets its own browser context. Exports run a few at a time, taken from each agent in turn, so one agent's batch cannot starve another's. The engine exits after 30 idle minutes, and the next call starts it again.
 
@@ -119,8 +119,8 @@ Thumbnails are for people, so the engine renders them only while a studio is ope
 
 The engine listens on `127.0.0.1:47821`:
 
-- `POST /mcp` for Streamable HTTP MCP, for clients that prefer it to stdio
-- `POST /api/<operation>` for the studio and the stdio relays
+- `POST /mcp` for Streamable HTTP MCP, for clients that prefer it to stdio and for the native command's relays
+- `POST /api/<operation>` for the studio and the Node command's relays
 - `GET /health` for the engine's version, library, and process, and whether it is busy
 - `GET /events` for server-sent studio and export events
 - `GET /compositions/<id>/content/<path>` for rendered project files
@@ -165,16 +165,17 @@ README_BANNER=1 pnpm exec vitest run src/engine/write-readme-banner.test.ts
 
 ## Releases
 
-Pushing a `vX.Y.Z` tag on `main` builds and publishes a GitHub release. The tag sets the version, so `package.json` is not bumped per release. The AppImage and the Windows installer check for a newer release hourly and offer it from the titlebar. The zips do not self-update. A last job builds `cli/` at the release version and force-pushes the release with it to the `cli` branch, which is what `pnpx github:tyrannyme/automedia#cli` runs.
+Pushing a `vX.Y.Z` tag on `main` builds and publishes a GitHub release. The tag sets the version, so `package.json` is not bumped per release. The AppImage and the Windows installer check for a newer release hourly and offer it from the titlebar. The zips do not self-update. A last job builds `cli/` at the release version, adds the native commands for Linux, macOS, and Windows, and force-pushes the release with them to the `cli` branch, which is what `npm install -g github:tyrannyme/automedia#cli` installs.
 
 ## Repository layout
 
 ```text
 bin            The automedia command's entry point
 docs           README banner and studio screenshots
-cli            The agent command's prebuilt bundles, refreshed by each release
+cli            The built command and engine, refreshed by each release
+command        The automedia command in Blood
 src/engine     Library store, loopback server, MCP, operations, render pool, validation, export
-src/cli        The automedia command: stdio MCP relay, engine daemon, status and stop
+src/cli        The same command on Node, the engine daemon, and automedia.json
 src/main       Electron studio: window, dialogs, settings, updates; a client of the engine
 src/preload    Isolated contextBridge API
 src/renderer   React studio UI and state

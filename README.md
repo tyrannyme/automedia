@@ -36,20 +36,28 @@ Open the app and click **New** to start from a blank project or one of the examp
 
 ## Use it with an agent
 
-Add Automedia to your agent's MCP servers:
+Install the `automedia` command. You need Node.js 22.18 or newer:
+
+```bash
+npm install -g github:tyrannyme/automedia#cli
+```
+
+Then add it to your agent's MCP servers:
 
 ```json
 {
   "mcpServers": {
     "automedia": {
-      "command": "pnpx",
-      "args": ["github:tyrannyme/automedia#cli", "mcp"]
+      "command": "automedia",
+      "args": ["mcp"]
     }
   }
 }
 ```
 
-You need Node.js 22.18 or newer. The first run takes a minute: it installs Automedia, and the first render downloads a headless Chromium.
+The first render downloads a headless Chromium, which takes a minute. To update, run the install command again.
+
+Each agent runs its own `automedia mcp`, which takes about 1 MB on Linux (x86-64, glibc 2.34 or newer) and Macs with Apple silicon. Elsewhere it runs on Node and takes about 45 MB. On Windows, you can get the small one by using the full path of `automedia-win32-x64.exe` as the command. It is in `automedia/cli` in the folder `npm root -g` prints.
 
 The agent's compositions show up in the studio as it works, but it doesn't need the studio open.
 
@@ -88,8 +96,14 @@ pnpm dev
 | `pnpm dev`       | Start the studio                        |
 | `pnpm check`     | Lint, check formatting, and type-check  |
 | `pnpm test`      | Run the tests                           |
-| `pnpm build:cli` | Rebuild the agent command in `cli/`     |
+| `pnpm build:cli` | Rebuild the engine for agents in `cli/` |
 | `pnpm make`      | Build the AppImage or Windows installer |
+
+The `automedia` command itself is written in [Blood](https://blood-lang.org), in `command/`. Without it, `node bin/automedia.cjs` runs the same command on Node. To build it, you need Blood 0.0.23 and Clang 16 or newer. Run `pnpm build:cli` first, then this in `command/`:
+
+```bash
+blood build --release -o "../cli/automedia-$(node -p 'process.platform + "-" + process.arch')"
+```
 
 ## Learn more
 

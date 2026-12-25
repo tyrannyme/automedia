@@ -80,8 +80,11 @@ jobs:
             out/make/zip/**/*.zip
           if-no-files-found: error
 
+  command:
+    uses: ./.github/workflows/command.yml
+
   publish:
-    needs: build
+    needs: [build, command]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -106,8 +109,9 @@ jobs:
               --verify-tag \
               ${prerelease}
 
-  # `pnpx github:tyrannyme/automedia#cli` runs this release with its bundles
-  # built into cli/. They live only on the cli branch, never on main.
+  # `npm install -g github:tyrannyme/automedia#cli` installs this release with
+  # its bundles and native commands built into cli/. They live only on the cli
+  # branch, never on main.
   cli:
     needs: publish
     runs-on: ubuntu-24.04
@@ -132,8 +136,18 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Build the command
+      - name: Build the bundles
         run: pnpm build:cli
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: command-*
+          path: cli
+          merge-multiple: true
+
+      # Artifacts lose this, and git keeps it.
+      - name: Make the native commands executable
+        run: chmod 755 cli/automedia-linux-x64 cli/automedia-darwin-arm64
 
       - name: Publish it to the cli branch
         run: |

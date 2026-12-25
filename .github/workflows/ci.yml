@@ -85,6 +85,9 @@ jobs:
             out/make/zip/**/*.zip
           if-no-files-found: error
 
+  command:
+    uses: ./.github/workflows/command.yml
+
   cloud-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
