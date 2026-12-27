@@ -99,7 +99,7 @@ pnpm dev
 | `pnpm build:cli` | Rebuild the engine for agents in `cli/` |
 | `pnpm make`      | Build the AppImage or Windows installer |
 
-The `automedia` command itself is written in [Blood](https://blood-lang.org), in `command/`. Without it, `node bin/automedia.cjs` runs the same command on Node. To build it, you need Blood 0.0.23 and Clang 16 or newer. Run `pnpm build:cli` first, then this in `command/`:
+The `automedia` command itself is written in [Blood](https://blood-lang.org), in `command/`. Without it, `node bin/automedia.cjs` runs the same command on Node. To build it, you need Blood 0.0.25 and Clang 16 or newer. Run `pnpm build:cli` first, then this in `command/`:
 
 ```bash
 blood build --release -o "../cli/automedia-$(node -p 'process.platform + "-" + process.arch')"
