@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Build on x86-64 Linux with GCC, GNU make, pkg-config and NASM. The windows
 # target also needs the x86_64-w64-mingw32 GCC and binutils toolchain.
+# For a Linux build that runs from glibc 2.35 on: make the older files with window/tools/linux/sysroot out/jammy, then
+# AUTO_SYSROOT=$PWD/out/jammy PATH=$PWD/window/tools/linux:$PATH command/build-codecs linux
 set -euo pipefail
 target=${1:?linux or windows}
 base=$(realpath -m "${2:-out/codecs}")
@@ -94,6 +96,16 @@ build() (
   make install
   touch .done
 )
+# The assembler runs here, so it is made for this computer.
+if ! command -v nasm >/dev/null; then
+  tool=$base/nasm
+  if [[ ! -x $tool/nasm ]]; then
+    mkdir -p "$tool"
+    tar xf "${archives[nasm]}" -C "$tool" --strip-components=1
+    (cd "$tool" && env -u CPPFLAGS -u LDFLAGS CC=/usr/bin/gcc CFLAGS="-O2 -std=gnu17" ./configure && make -j"$jobs" nasm)
+  fi
+  export PATH=$tool:$PATH
+fi
 for dep in zlib libogg libvorbis opus lame libwebp x264 libvpx ffmpeg; do build "$dep"; done
 # Keep the exact, unmodified inputs and the recipe together beside the binary.
 tar czf "$dist/codec-source.tar.gz" -C "$here" build-codecs codecs.sha256 parts/tools/publish parts/NOTICE.md -C "$base" "${inputs[@]}"

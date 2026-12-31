@@ -1,0 +1,4 @@
+#!/bin/bash
+# The system's gcc with the older Linux's headers and libraries, for command/build-codecs: put this folder first on the PATH.
+s=$(realpath "${AUTO_SYSROOT:?Set AUTO_SYSROOT to the Ubuntu x86-64 sysroot}"); a=x86_64-linux-gnu
+exec /usr/bin/gcc --sysroot="$s" -B"$s/usr/lib/$a/" -isystem "$s/usr/include/$a" -L"$s/usr/lib/$a" -L"$s/lib/$a" -static-libgcc "$@"
