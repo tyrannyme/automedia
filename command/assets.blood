@@ -1,0 +1,139 @@
+namespace automedia.library
+
+fn extension(path:str) -> str {
+    let suffix=path.rsplit_once(".") ?? {return ""}
+    std.text.ascii_lower_str(suffix.after)
+}
+
+fn image_format(ext:str) -> bool {
+    match ext { "png"|"jpeg"|"jpg"|"gif"|"svg"|"webp" => true, _ => false }
+}
+
+fn container(ext:str) -> str {
+    match ext {
+        "aac" => "ADTS"
+        "ogg" | "opus" => "Ogg"
+        "m4a" | "mp4" => "MP4"
+        "webm" => "WebM"
+        "mov" => "QuickTime"
+        "mkv" => "Matroska"
+        "wav" => "WAVE"
+        "mp3" => "MP3"
+        "flac" => "FLAC"
+        _ => ""
+    }
+}
+
+fn import_asset(mut store:Store,doc:Composition,req:std.json.Cursor) -> str
+    needs {std.sys.Fs,std.sys.Clock,std.sys.Random}
+    fails {std.sys.IoError,std.json.Bad,std.Malformed,std.os.Errno,automedia.engine.Failed} {
+    let source=absolute(req,"source")?
+    let ext=extension(source)
+    let extras:Vec<str>=["ttf","otf","woff","woff2","txt"]
+    if container(ext).is_empty() && !image_format(ext) && !extras.contains(ext) {
+        fail automedia.engine.Failed {code:"invalid_asset",message:"unsupported asset extension: $ext"}
+    }
+    let asset=std.text.ascii_lower_str(std.path.file_name_in(std.path.host_flavor(),source) ?? "")
+    if std.sys.Fs.exists(safe(store.root,"${doc.id}/assets/$asset")?)? {asset="a${std.enc.hex_str(std.sys.Random.bytes(6)?)}-$asset"}
+    let edit=begin(store.root)?
+    let updated=doc.clone()
+    updated.updatedAt=now()
+    let path="assets/$asset"
+    stage(mut edit,"${doc.id}/$path",std.sys.Fs.read(source)?)?
+    publish(mut store,edit,updated,"write_file","{\"path\":${std.json.encode(path)}}")?
+    "{\"asset\":${std.json.encode(asset)}}"
+}
+
+fn audio_duration(path:str,ext:str) -> f64 needs {auto.formats.Reader,std.sys.Fs} {
+    let codec:auto.formats.Audio=match ext {
+        "wav" => .Wav
+        "ogg" => .Vorbis
+        "mp3" => .Mp3
+        "flac" => .Flac
+        _ => return 0.0
+    }
+    let bytes=std.sys.Fs.read(path) ?? {return 0.0}
+    {
+        let info=auto.formats.probe(codec,bytes) ?? {return 0.0}
+        if info.sample_rate>0 { info.frames.to_f64()/info.sample_rate.to_f64() } else {0.0}
+    }
+}
+
+fn clock_time(label:str) -> f64 {
+    let pieces=label.trim().split(":")
+    if pieces.len()!=3 {return 0.0}
+    (std.num.parse_f64(pieces[0]) ?? 0.0)*3600.0+(std.num.parse_f64(pieces[1]) ?? 0.0)*60.0+(std.num.parse_f64(pieces[2]) ?? 0.0)
+}
+
+// Read the input description produced by the pinned executable. FFmpeg
+// exits nonzero with no output file. A usable input must have streams.
+fn probe(store:Store,id:str,asset:str) -> str needs {auto.formats.Reader,std.sys.Fs,std.sys.Process}
+    fails {std.sys.IoError,automedia.engine.Failed} {
+    let file=safe(store.root,"$id/assets/$asset")?
+    let exe=if std.os.target() is .Windows {"ffmpeg.exe"} else {"ffmpeg"}
+    let cmd=std.sys.command("${store.queue.here}/$exe")
+    for s in ["-nostdin","-hide_banner","-protocol_whitelist","file","-i",file.clone()] { std.sys.arg(mut cmd,s) }
+    cmd.timeout_ns=30000000000
+    let text=std.sys.Process.run_status(cmd)?.stderr
+    let ext=extension(asset)
+    let format=container(ext)
+    let duration=audio_duration(file,ext)
+    let rows:Vec<str>=[]
+    for raw in text.lines() {
+        let line=raw.trim().clone()
+        if line.starts_with("Duration: ") && duration==0.0 {
+            let time=line[10..line.len()].clone().split(",")[0].clone()
+            duration=clock_time(time)
+        }
+        if !line.starts_with("Stream #0:") {continue}
+        for k in ["Audio","Video","Subtitle"] {
+            let parts=line.split_once(": $k: ") ?? {continue}
+            let fields=parts.after.split(" ")
+            let codec=match fields[0] {
+                "h264" => "avc"
+                "pcm_s16le" => "pcm-s16"
+                "pcm_f32le" => "pcm-f32"
+                other => other.replace(",","")
+            }
+            let extra=""
+            if k=="Video" {
+                for i in 0..fields.len() {
+                    let word=fields[i].replace(",","")
+                    if word=="fps" && i>0 {
+                        let fps=std.num.parse_f64(fields[i-1]) ?? {continue}
+                        extra.push(",\"fps\":$fps")
+                    }
+                    if (try word.split_once("x")) is .Ok(size) {
+                        let w=std.num.parse_u64(size.before) ?? {continue}
+                        let h=std.num.parse_u64(size.after) ?? {continue}
+                        extra.push(",\"width\":$w,\"height\":$h")
+                    }
+                }
+            }
+            rows.push("{\"codecType\":\"${std.text.ascii_lower_str(k)}\",\"codecName\":${std.json.encode(codec)},\"durationSeconds\":$duration$extra}")
+        }
+    }
+    if rows.is_empty() {fail automedia.engine.Failed {code:"probe_failed",message:"media probe failed"}}
+    "{\"formatName\":${std.json.encode(format)},\"durationSeconds\":$duration,\"streams\":[${std.text.join(rows,",")}]}"
+}
+
+fn source_check(store:Store,id:str,track:std.json.Value)
+    needs {auto.formats.Reader,std.sys.Process,std.sys.Fs} fails {std.sys.IoError,std.json.Bad,automedia.engine.Failed} {
+    let kind=string(track,"kind")
+    let asset=string(track,"asset")
+    let ext=extension(asset)
+    if (kind=="image" && !image_format(ext)) || (kind!="image" && container(ext).is_empty()) {
+        fail automedia.engine.Failed {code:"invalid_asset",message:"unsupported container .$ext"}
+    }
+    if kind=="image" {return}
+    let info=std.json.Value.parse(probe(store,id,asset)?)?
+    let result=std.json.encode(info)
+    let audio=result.contains("\"codecType\":\"audio\"")
+    let video=result.contains("\"codecType\":\"video\"")
+    let reason=if kind=="video" && !video {"video track requires a video stream"}
+        else if kind=="audio" && !audio {"audio track requires an audio stream"}
+        else if kind=="video" && !audio && !flag(track,"mute") {"a video track with no audio stream must be muted"}
+        else if num(track,"trimStart")+num(track,"duration")*num(track,"rate")>num(info,"durationSeconds")+0.000001 {"trim, duration, and rate run past the source"}
+        else {""}
+    if !reason.is_empty() { fail automedia.engine.Failed {code:"invalid_track",message:reason} }
+}

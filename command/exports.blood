@@ -1,0 +1,67 @@
+namespace automedia.library
+
+@derive(std.Json)
+struct ExportFile {
+    jobId:str
+    format:str
+    fileName:str
+    mtimeMs:f64
+    bytes:u64
+}
+
+fn exports(store:Store,id:str,name:str,req:std.json.Cursor) -> str
+    needs {std.sys.Fs} fails {std.sys.IoError,std.json.Bad,std.Malformed,automedia.engine.Failed} {
+    let dir=safe(store.root,"$id/exports")?
+    if name=="copyExport" {
+        let dest=absolute(req,"destination")?
+        let file=safe(dir,req.field("fileName")?.as_str()?)?
+        let _=std.sys.Fs.copy_file(file,dest)?
+        return "{\"path\":${std.json.encode(dest)}}"
+    }
+    let entries:Vec<ExportFile>=[]
+    if std.sys.Fs.exists(dir)? {
+        let index=std.json.decode<Map<str,str>>(std.sys.Fs.read_text(safe(dir,".exports.json")?) ?? "{}") ?? Map.new<str,str>()
+        let types:Vec<str>=["png","gif","webp","mp4","webm","mp3","wav","ogg"]
+        for f in std.sys.Fs.list(dir)? {
+            if !(f.kind is .File) {continue}
+            let file=f.name.rsplit_once(".") ?? {continue}
+            if !types.contains(file.after) || !valid(file.before) {continue}
+            let st=std.sys.Fs.stat("$dir/${f.name}")?
+            entries.push(ExportFile {jobId:index.get(f.name) ?? file.before.clone(),format:file.after.clone(),fileName:f.name.clone(),mtimeMs:st.modified.ns.to_f64()/1000000.0,bytes:st.len})
+        }
+    }
+    entries.sort_by {a,b=> if a.mtimeMs>b.mtimeMs {.Less} else if a.mtimeMs<b.mtimeMs {.Greater} else {.Equal}}
+    if name=="listExports" {return std.json.encode(entries)}
+    if entries.is_empty() {fail automedia.engine.Failed {code:"not_found",message:"no exports exist"}}
+    let newest=std.json.encode(entries[0])
+    let path=std.path.normalize_in(std.path.host_flavor(),"$dir/${entries[0].fileName}")
+    "${newest[0..newest.len()-1]},\"path\":${std.json.encode(path)}}"
+}
+
+// Publish the actual bytes and their public ID in a single replayable edit.
+pub fn publish_export(root:str,id:str,file:str,source:str,token:str) -> str
+    needs {std.sys.Fs} fails {std.sys.IoError,std.json.Bad,std.Malformed,automedia.engine.Failed} {
+    let _=get(root,id)?
+    let path="$id/exports/$file"
+    let dest=safe(root,path)?
+    if std.sys.Fs.exists(dest)? {fail invalid("export already exists")}
+    let index="$id/exports/.exports.json"
+    let entries=std.json.decode<Map<str,str>>(std.sys.Fs.read_text(safe(root,index)?) ?? "{}") ?? Map.new<str,str>()
+    entries.insert(file.clone(),token.clone())
+    let edit=begin(root)?
+    std.sys.Fs.rename(source,"$root/.edit/0")?
+    edit.changes.push(Change {kind:"write",path})
+    stage(mut edit,index,"${std.json.encode_pretty(entries)}\n")?
+    commit(edit)?
+    dest
+}
+
+pub fn record(mut store:Store,id:str,op:str,detail:str)
+    needs {std.sys.Fs,std.sys.Clock} fails {std.sys.IoError,std.json.Bad,std.Malformed,automedia.engine.Failed} {
+    let _=get(store.root,id)?
+    let log=safe(store.root,"$id/.agent-activity.jsonl")?
+    let history=std.sys.Fs.read_text(log) ?? ""
+    let newline=if history.is_empty() || history.ends_with("\n") {""} else {"\n"}
+    std.sys.Fs.write_atomic(log,"$history$newline{\"at\":\"${now()}\",\"operation\":\"$op\",\"compositionId\":\"$id\",\"detail\":$detail}\n")?
+    announce(mut store,id,op,detail)
+}

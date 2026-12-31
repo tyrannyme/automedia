@@ -1,0 +1,205 @@
+namespace automedia.library
+
+fn bad(message:str) -> automedia.engine.Failed {
+    automedia.engine.Failed {code:"invalid_input",message:message.clone()}
+}
+
+fn update(mut items:Vec<std.json.Value>,key:str,id:str,value:std.json.Value,remove:bool,max:u64)
+    fails {automedia.engine.Failed} {
+    for i in 0..items.len() {
+        if string(items[i],"id")==id {
+            if remove { let _=items.remove(i) ?? .Null }
+            else { items[i]=value.clone() }
+            return
+        }
+    }
+    if remove { fail automedia.engine.Failed {code:"not_found",message:"$key $id does not exist"} }
+    if items.len()>=max { fail bad("too many ${key}s") }
+    items.push(value.clone())
+}
+
+fn swatch(tracks:Vec<std.json.Value>) -> str {
+    let colors=["#3B82F6","#22C55E","#EAB308","#A855F7","#F43F5E","#06B6D4","#F97316","#64748B"]
+    let used:Vec<str>=[]
+    let docs:u64=0
+    for t in tracks {
+        used.push(std.text.ascii_upper_str(string(t,"color")))
+        if string(t,"kind")=="block" || string(t,"kind")=="music" { docs+=1 }
+    }
+    for c in colors { if !used.contains(c) { return c.clone() } }
+    colors[docs%8].clone()
+}
+
+fn placement(tracks:Vec<std.json.Value>,kind:str,requested:Option<u64>,at:f64) -> (u64,f64) {
+    let next:u64=0
+    let first=std.u64.MAX
+    let lane=requested.clone()
+    for t in tracks {
+        let n=num(t,"lane").to_u64()
+        if n>=next { next=n+1 }
+        if string(t,"kind")==kind { if n<first { first=n } }
+        else if lane==.Some(n) { lane=.None }
+    }
+    let selected=lane ?? if first==std.u64.MAX { next } else { first }
+    let start=at
+    for _ in 0..tracks.len() {
+        let changed=false
+        for t in tracks {
+            let a=num(t,"start")
+            let b=a+num(t,"duration")
+            if num(t,"lane").to_u64()==selected && start+0.000001<b && a+0.000001<start+3.0 {
+                start=b
+                changed=true
+            }
+        }
+        if !changed { break }
+    }
+    (selected,start)
+}
+
+fn compact(mut tracks:Vec<std.json.Value>) fails {std.json.Bad} {
+    let lanes:Vec<u64>=[]
+    for t in tracks {
+        let lane=num(t,"lane").to_u64()
+        if !lanes.contains(lane) { lanes.push(lane) }
+    }
+    lanes.sort()
+    for t in mut tracks {
+        let old=num(t,"lane").to_u64()
+        for i in 0..lanes.len() {
+            if old==lanes[i] && old!=i {
+                let row=std.json.decode<Map<str,std.json.Value>>(std.json.encode(t))?
+                row.insert("lane",std.json.Value.parse("$i")?)
+                t=std.json.Value.parse(std.json.encode(row))?
+            }
+        }
+    }
+}
+
+fn create_clip(mut edit:Edit,store:Store,doc:Composition,tracks:Vec<std.json.Value>,music:bool,req:std.json.Cursor) -> std.json.Value
+    needs {std.sys.Fs,std.sys.Random} fails {std.json.Bad,std.Malformed,std.sys.IoError,std.os.Errno,automedia.engine.Failed} {
+    let kind=if music {"music"} else {"block"}
+    let prefix=if music {"Music"} else {"Block"}
+    let index:u64=1
+    for t in tracks { if string(t,"kind")==kind {index+=1} }
+    let name=req.str_or("name","$prefix $index")?
+    let at=req.f64_or("start",0.0)?
+    if at<0.0 || name.is_empty() { fail bad("invalid placement") }
+    let (lane,start)=placement(tracks,kind,req.opt_u64("lane")?,at)
+    let asset="${if music {"s"} else {"b"}}${std.enc.hex_str(std.sys.Random.bytes(6)?)}"
+    let id="t${std.enc.hex_str(std.sys.Random.bytes(6)?)}"
+    if music {
+        stage(mut edit,"${doc.id}/music/$asset/pattern.js",std.sys.Fs.read("${store.runtime}/pattern.js")?)?
+    } else {
+        let dir="${doc.id}/blocks/$asset"
+        let template=std.sys.Fs.read_text("${store.runtime}/block.html")?
+        stage(mut edit,"$dir/index.html",template.replace("Untitled",name))?
+        stage(mut edit,"$dir/style.css","html, body { margin: 0; }\n")?
+        stage(mut edit,"$dir/script.js","\n")?
+    }
+    std.json.Value.parse("{\"id\":\"$id\",\"kind\":\"$kind\",\"asset\":\"$asset\",\"name\":${std.json.encode(name)},\"color\":\"${swatch(tracks)}\",\"start\":$start,\"duration\":3,\"trimStart\":0,\"rate\":1,\"volume\":1,\"mute\":${!music},\"lane\":$lane}")?
+}
+
+fn color(text:str) -> bool {
+    (text.len()==7 || text.len()==9) && text.starts_with("#") && (try std.enc.hex_decode_vec(text[1..text.len()].clone())).is_ok()
+}
+
+fn check_control(req:std.json.Cursor,id:str) fails {std.json.Bad,automedia.engine.Failed} {
+    if id.is_empty() || id.byte(0)<'a' || id.byte(0)>'z' { fail bad("invalid control id") }
+    for c in 0..id.len() {
+        let b=id.byte(c)
+        if !(b>='a' && b<='z' || b>='0' && b<='9' || b=='-') { fail bad("invalid control id") }
+    }
+    let _=req.field("label")?.as_str()?
+    let value=req.field("value")?
+    match req.field("type")?.as_str()? {
+        "toggle" => { let _=value.decode<bool>()? }
+        "range" => { for field in ["value","min","max","step"] { let _=req.field(field)?.decode<f64>()? } }
+        "color" => { if !color(value.as_str()?) { fail bad("invalid color") } }
+        "select" => {
+            let _=value.as_str()?
+            let options=req.field("options")?.decode<Vec<Map<str,str>>>()?
+            if options.is_empty() || options.len()>20 { fail bad("invalid select options") }
+            for o in options { if !o.contains("label") || !o.contains("value") { fail bad("invalid select option") } }
+        }
+        _ => fail bad("invalid control type")
+    }
+}
+
+fn check_track(store:Store,doc:Composition,tracks:Vec<std.json.Value>,t:std.json.Value)
+    needs {auto.formats.Reader,std.sys.Process,std.sys.Fs} fails {std.sys.IoError,automedia.engine.Failed,std.json.Bad} {
+    let k=string(t,"kind")
+    let asset=string(t,"asset")
+    let data=std.json.encode(t)
+    let req=std.json.Cursor.new(data)
+    for field in ["start","duration","rate","volume","trimStart"] { let _=req.field(field)?.decode<f64>()? }
+    let _=req.field("lane")?.decode<u64>()?
+    let muted=req.field("mute")?.decode<bool>()?
+    let kinds:Vec<str>=["audio","video","image","block","music"]
+    if !kinds.contains(k) || asset.is_empty() || num(t,"duration")<=0.0 || num(t,"start")<0.0 || num(t,"trimStart")<0.0 || num(t,"rate")<0.25 || num(t,"rate")>4.0 || num(t,"volume")<0.0 || num(t,"volume")>1.0 { fail bad("invalid track") }
+    if req.opt_str("color")? is .Some(c) && !color(c) { fail bad("invalid track color") }
+    let path=if k=="block" {"blocks/$asset/index.html"} else if k=="music" {"music/$asset/pattern.js"} else {"assets/$asset"}
+    if !std.sys.Fs.exists(safe(store.root,"${doc.id}/$path")?)? {
+        let label=if k=="block" || k=="music" { k.clone() } else { "asset" }
+        fail automedia.engine.Failed {code:"not_found",message:"$label $asset does not exist"}
+    }
+    if k!="block" && k!="music" {source_check(store,doc.id,t)?}
+    if k=="image" && !muted { fail automedia.engine.Failed {code:"invalid_track",message:"an image track must be muted"} }
+    for old in tracks {
+        if string(old,"id")==string(t,"id") || num(old,"lane")!=num(t,"lane") { continue }
+        if string(old,"kind")!=k { fail automedia.engine.Failed {code:"invalid_track",message:"a lane cannot mix clip kinds"} }
+        if num(old,"start")+0.000001<num(t,"start")+num(t,"duration") && num(t,"start")+0.000001<num(old,"start")+num(old,"duration") {
+            fail automedia.engine.Failed {code:"invalid_track",message:"clips on the same lane must not overlap"}
+        }
+    }
+}
+
+fn author(mut store:Store,doc:Composition,name:str,req:std.json.Cursor) -> str
+    needs {auto.formats.Reader,std.sys.Process,std.sys.Fs,std.sys.Random,std.sys.Clock}
+    fails {std.sys.IoError,automedia.engine.Failed,std.json.Bad,std.Malformed,std.os.Errno} {
+    let create=name=="createBlock" || name=="createMusicBlock"
+    let key=if name.ends_with("Control") {"control"} else if name.ends_with("Marker") {"marker"} else {"track"}
+    let remove=name.starts_with("delete")
+    let op="${if remove {"delete"} else {"put"}}_$key"
+    let edit=begin(store.root)?
+    let item=if remove || create { std.json.Value.Null } else { req.field(key)?.decode<std.json.Value>()? }
+    let id=if remove {req.field("${key}Id")?.as_str()?} else {string(item,"id")}
+    if !create && key!="control" && !valid(id) { fail bad("invalid $key id") }
+    let changed=doc.clone()
+    let result=""
+    if key=="control" {
+        let values=controls(store.root,doc.id)?
+        if !remove { check_control(req.field(key)?,id)? }
+        update(mut values.controls,key,id,item,remove,24)?
+        result=std.json.encode(values)
+        stage(mut edit,"${doc.id}/controls.json","${std.json.encode_pretty(values)}\n")?
+    } else {
+        let m=media(store.root,doc.id)?
+        if key=="marker" {
+            if !remove {
+                let _=req.field(key)?.field("label")?.as_str()?
+                let time=req.field(key)?.field("timeSeconds")?.decode<f64>()?
+                if time<0.0 || time>doc.durationSeconds { fail automedia.engine.Failed {code:"invalid_marker",message:"marker is outside the composition"} }
+            }
+            update(mut m.markers,key,id,item,remove,256)?
+        } else {
+            if create {
+                item=create_clip(mut edit,store,doc,m.tracks,name=="createMusicBlock",req)?
+                id=string(item,"id")
+            } else if !remove { check_track(store,doc,m.tracks,item)? }
+            update(mut m.tracks,key,id,item,remove,64)?
+            if remove { compact(mut m.tracks)? }
+            let duration=if m.tracks.is_empty() {3.0} else {0.0}
+            for t in m.tracks {
+                let end=num(t,"start")+num(t,"duration")
+                if end>duration {duration=end}
+            }
+            changed.durationSeconds=duration.clamp(0.0,3600.0)
+        }
+        result=if create {std.json.encode(item)} else {std.json.encode(m)}
+        stage(mut edit,"${doc.id}/media.json","${std.json.encode_pretty(m)}\n")?
+    }
+    changed.updatedAt=now()
+    publish(mut store,edit,changed,op,"{\"${key}Id\":${std.json.encode(id)}}")?
+    result
+}

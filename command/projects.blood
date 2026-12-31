@@ -1,0 +1,194 @@
+namespace automedia.library
+
+fn managed(path:str) -> bool {
+    let parts=path.split("/")
+    parts.len()==3 && parts[0]=="music" && (parts[2]=="index.html" || parts[2]=="style.css" || parts[2]=="script.js")
+}
+
+fn allowed(path:str) -> bool {
+    if path==".automedia/thumbnail.png" { return true }
+    if path.starts_with("exports/") || path=="exports" || managed(path) { return false }
+    for part in path.split("/") {
+        if part.is_empty() || part.starts_with(".") || part.contains("\\") || part.contains(":") { return false }
+    }
+    true
+}
+
+fn absolute(req:std.json.Cursor,key:str) -> str fails {std.json.Bad,automedia.engine.Failed} {
+    let path=req.field(key)?.as_str()?
+    if !std.path.is_abs_in(std.path.host_flavor(),path) { fail bad("path must be absolute") }
+    path
+}
+
+fn snapshot(store:Store,doc:Composition,req:std.json.Cursor) -> str needs {std.sys.Fs}
+    fails {std.sys.IoError,automedia.engine.Failed,std.json.Bad,std.Malformed,zip.Error} {
+    let out=absolute(req,"path")?
+    if !out.ends_with(".automedia") { out.push(".automedia") }
+    let folder="${store.root}/${doc.id}"
+    let zipfile=zip.Archive.new()
+    let catalog=std.sys.Fs.read_text("${store.runtime}/catalog.json")?
+    let manifest=std.sys.Fs.read_text("${store.queue.here}/automedia.json")?
+    let version=std.json.Cursor.new(manifest).field("version")?.as_str()?
+    zipfile.put("automedia.json","{\"kind\":\"automedia.composition\",\"format\":1,\"appVersion\":${std.json.encode(version)},\"catalog\":$catalog}\n",.Deflated)?
+    let names:Vec<str>=[]
+    files(folder,"",mut names,0)?
+    if std.sys.Fs.exists(safe(folder,".automedia/thumbnail.png")?)? { names.push(".automedia/thumbnail.png") }
+    for path in names {
+        if !allowed(path) || path=="automedia.json" { continue }
+        let data=std.sys.Fs.read(safe(folder,path)?)?
+        let method:zip.Method=if path.ends_with(".js") || path.ends_with(".css") || path.ends_with(".html") || path.ends_with(".json") { .Deflated } else { .Stored }
+        zipfile.put(path,data,method)?
+    }
+    std.sys.Fs.make_dir_all(std.path.parent_in(std.path.host_flavor(),out) ?? ".")?
+    std.sys.Fs.write_atomic(out,zipfile.to_bytes())?
+    "{\"path\":${std.json.encode(out)}}"
+}
+
+fn trash(mut edit:Edit,id:str) -> str needs {std.sys.Clock,std.sys.Random}
+    fails {std.os.Errno} {
+    let dest=".trash/$id-${std.sys.Clock.wall().ns/1000000}-b${std.enc.hex_str(std.sys.Random.bytes(6)?)}"
+    edit.changes.push(Change {path:id.clone(),kind:"trash",dest:dest.clone()})
+    "${edit.root}/$dest"
+}
+
+fn ordering(mut store:Store,req:std.json.Cursor) -> str needs {std.sys.Fs}
+    fails {std.sys.IoError,std.json.Bad,std.Malformed,automedia.engine.Failed} {
+    let preferred=req.field("ids")?.decode<Vec<str>>()?
+    let previous=order(store.root)?
+    let ids:Vec<str>=[]
+    let docs:Vec<Composition>=[]
+    for list in [preferred.clone(),previous.ids.clone()] {
+        for id in list {
+            if ids.contains(id) || !previous.ids.contains(id) {continue}
+            let doc=get(store.root,id) ?? {continue}
+            ids.push(id.clone())
+            docs.push(doc.clone())
+        }
+    }
+    let edit=begin(store.root)?
+    stage(mut edit,".order.json",std.json.encode_pretty(Order {ids}))?
+    commit(edit)?
+    std.json.encode(docs)
+}
+
+fn delete_project(mut store:Store,doc:Composition) -> str needs {std.sys.Fs,std.sys.Clock,std.sys.Random}
+    fails {std.sys.IoError,std.json.Bad,std.Malformed,automedia.engine.Failed,std.os.Errno} {
+    let edit=begin(store.root)?
+    let ids:Vec<str>=[]
+    for id in order(store.root)?.ids { if id!=doc.id {ids.push(id.clone())} }
+    stage(mut edit,".order.json",std.json.encode_pretty(Order {ids}))?
+    let _=trash(mut edit,doc.id)?
+    commit(edit)?
+    store.claims.remove(doc.id)
+    announce(mut store,doc.id,"delete_composition","{}")
+    "{\"ok\":true,\"compositionId\":\"${doc.id}\"}"
+}
+
+fn invalid_project(message:str) -> automedia.engine.Failed {
+    automedia.engine.Failed {code:"invalid_project",message:message.clone()}
+}
+
+fn unpack(store:Store,req:std.json.Cursor,folder:str) -> (Composition,bool) needs {std.sys.Fs}
+    fails {std.sys.IoError,automedia.engine.Failed,std.json.Bad,std.Malformed,zip.Error} {
+    let input=absolute(req,"path")?
+    let limit=8589934592u64
+    if std.sys.Fs.stat(input)?.len>limit { fail invalid_project("project archive is too large") }
+    let opts=zip.Options {max_entries:10000,max_archive_bytes:limit,max_entry_bytes:limit,max_inflate_bytes:limit,max_inflated_bytes:limit}
+    let archive=zip.Archive.from_bytes_with(std.sys.Fs.read(input)?,opts)?
+    let raw=archive.bytes("automedia.json",opts)?
+    let manifest=std.json.Cursor.new(raw)
+    if manifest.str_or("kind","")?!="automedia.composition" {fail invalid_project("not an Automedia project archive")}
+    if manifest.u64_or("format",0)?!=1 { fail invalid_project("unsupported project archive format") }
+    let saved=manifest.field("catalog")?.decode<Map<str,str>>()?
+    let current=std.json.decode<Map<str,str>>(std.sys.Fs.read_text("${store.runtime}/catalog.json")?)?
+    let mismatch=false
+    for field in ["three","tailwindBrowser","motion","strudel","vgpu"] {
+        if (saved.get(field) ?? "")!=(current.get(field) ?? "") { mismatch=true }
+    }
+    let names:Vec<str>=[]
+    for entry in archive.entries() {
+        let path=entry.path.clone()
+        if path.ends_with("/") || path=="automedia.json" {continue}
+        if !allowed(path) || names.contains(path) || ((entry.external_attrs>>16)&61440)==40960 { fail invalid_project("invalid path in project archive: $path") }
+        names.push(path.clone())
+        let dest=safe(folder,path)?
+        std.sys.Fs.make_dir_all(std.path.parent_in(std.path.host_flavor(),dest) ?? folder.clone())?
+        std.sys.Fs.write_atomic(dest,archive.bytes(path,opts)?)?
+    }
+    for key in ["composition.json","media.json","controls.json"] {
+        if !names.contains(key) { fail invalid_project("project archive is missing $key") }
+    }
+    let doc=std.json.decode<Composition>(std.sys.Fs.read_text("$folder/composition.json")?)?
+    if doc.version!=3 { fail invalid_project("unsupported composition version") }
+    settings(mut doc,std.json.Cursor.new("{}"))?
+    let tracks=std.json.decode<Media>(std.sys.Fs.read_text("$folder/media.json")?)?
+    let ctrls=std.json.decode<Controls>(std.sys.Fs.read_text("$folder/controls.json")?)?
+    if tracks.tracks.len()>64 || tracks.markers.len()>256 || ctrls.controls.len()>24 {fail invalid_project("too many entries")}
+    for track in tracks.tracks {
+        let asset=string(track,"asset")
+        let k=string(track,"kind")
+        let src=if k=="music" { "music/$asset/pattern.js" } else if k=="block" { "blocks/$asset/index.html" } else { "assets/$asset" }
+        if !names.contains(src) {fail invalid_project("$k $asset does not exist")}
+    }
+    (doc,mismatch)
+}
+
+fn install(mut store:Store,req:std.json.Cursor,duplicate:bool) -> str
+    needs {std.sys.Fs,std.sys.Clock,std.sys.Random}
+    fails {std.sys.IoError,automedia.engine.Failed,std.json.Bad,std.Malformed,std.os.Errno} {
+    let root=store.root.clone()
+    let old=req.str_or("compositionId","")?
+    let replace=!duplicate && !old.is_empty()
+    let id=if replace {old.clone()} else {"c${std.enc.hex_str(std.sys.Random.bytes(6)?)}"}
+    let created=if replace {get(root,old)?.createdAt} else {now()}
+    if replace && automedia.server.busy(store.queue,id) {
+        fail automedia.engine.Failed {code:"composition_busy",message:"Wait for this project's exports to finish before replacing it."}
+    }
+    let edit=begin(root)?
+    let folder="$root/.edit/tree"
+    std.sys.Fs.create_dir_mode(folder,448)?
+    let (doc,mismatch)=if duplicate {
+        let source=get(root,old)?
+        source.name.push(" copy")
+        let names:Vec<str>=[]
+        files("$root/$old","",mut names,0)?
+        for part in [".automedia/thumbnail.png","exports/.exports.json",".agent-activity.jsonl"] {
+            if std.sys.Fs.exists(safe(root,"$old/$part")?)? { names.push(part.clone()) }
+        }
+        for path in names {
+            let target=safe(folder,path)?
+            std.sys.Fs.make_dir_all(std.path.parent_in(std.path.host_flavor(),target) ?? folder.clone())?
+            let _=std.sys.Fs.copy_file(safe(root,"$old/$path")?,target)?
+        }
+        (source,false)
+    } else {
+        try {unpack(store,req,folder)?} catch {
+            automedia.engine.Failed {code,message} => fail automedia.engine.Failed {code,message}
+            std.json.Bad {..} | std.Malformed {..} => fail invalid_project("invalid project documents")
+            _ => fail invalid_project("not an Automedia project archive")
+        }
+    }
+    for part in ["blocks","assets","music","exports"] {std.sys.Fs.make_dir_all("$folder/$part")?}
+    doc.id=id.clone()
+    doc.createdAt=created
+    doc.updatedAt=now()
+    let backup=""
+    if replace {
+        let path=trash(mut edit,id)?
+        backup=",\"backupPath\":${std.json.encode(path)}"
+    } else {
+        let list=order(root)?
+        list.ids.insert(0,id.clone()) ?? ()
+        stage(mut edit,".order.json",std.json.encode_pretty(list))?
+    }
+    let op=if replace {"replace_composition"} else {"create_composition"}
+    let detail="{\"name\":${std.json.encode(doc.name)}}"
+    std.sys.Fs.write_atomic("$folder/composition.json","${std.json.encode_pretty(doc)}\n")?
+    let log="$folder/.agent-activity.jsonl"
+    let history=std.sys.Fs.read_text(log) ?? ""
+    std.sys.Fs.write_atomic(log,"$history{\"at\":\"${doc.updatedAt}\",\"operation\":\"$op\",\"compositionId\":\"$id\",\"detail\":$detail}\n")?
+    edit.changes.push(Change {path:id.clone(),kind:"install"})
+    commit(edit)?
+    announce(mut store,id,op,detail)
+    if duplicate {std.json.encode(doc)} else {"{\"composition\":${std.json.encode(doc)},\"catalogMismatch\":$mismatch$backup}"}
+}

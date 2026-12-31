@@ -55,7 +55,7 @@ fn response(mut client: Client,status: str,body: str,headers: str) {
 }
 
 fn api(mut store: automedia.library.Store,mut client: Client,req: Request)
-    needs { std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    needs {auto.formats.Reader, std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random } {
     if req.method!="POST" {
         response(mut client,"405 Method Not Allowed",r#"{"ok":false,"error":{"code":"method_not_allowed","message":"POST"}}"#,"")
         return
@@ -71,6 +71,8 @@ fn api(mut store: automedia.library.Store,mut client: Client,req: Request)
             let k=lookup(store.queue,args.field("jobId")?.as_str()?)?
             if name=="cancelExport" {
                 if store.queue.items[k].state=="completed" { fail automedia.engine.Failed {code:"invalid_export",message:"completed export cannot be canceled"} }
+                let job=store.queue.items[k].clone()
+                automedia.library.record(mut store,job.work.id,"cancel_export","{\"jobId\":\"${job.id}\"}")?
                 store.queue.items[k].state="canceled"
                 let event=Vec.new<str>()
                 changed(store,mut event,k)
@@ -91,7 +93,7 @@ fn api(mut store: automedia.library.Store,mut client: Client,req: Request)
 }
 
 fn route(mut store: automedia.library.Store,mut client: Client,req: Request,health: str)
-    needs { std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    needs {auto.formats.Reader, std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random } {
     let events = req.path=="/events"
     let origin = req.headers.get("origin") ?? ""
     let host = req.headers.get("host") ?? ""
@@ -119,7 +121,7 @@ fn route(mut store: automedia.library.Store,mut client: Client,req: Request,heal
 }
 
 fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
-    needs { std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Net } fails { std.sys.IoError,std.Malformed } {
+    needs {auto.formats.Reader, std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Net } fails { std.sys.IoError,std.Malformed } {
     if !c.waiting.is_empty() {
         let k = lookup(store.queue,c.waiting) ?? { return false }
         let job = store.queue.items[k].clone()
@@ -128,10 +130,23 @@ fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
             let error = std.json.encode(automedia.engine.Failed {code:"validate_failed",message:job.error.clone()})
             answer(mut c,"400 Bad Request",error,true)
         } else {
-            let data=if job.work.format=="validate" { job.report.clone() } else { job_json(store.queue,job) }
+            let data=if job.work.format=="validate" {
+                let ok=std.json.Cursor.new(job.report).bool_or("ok",false) ?? false
+                automedia.library.record(mut store,job.work.id,"validate","{\"ok\":$ok}") ?? ()
+                job.report.clone()
+            } else {
+                automedia.library.record(mut store,job.work.id,"start_export","{\"jobId\":\"${job.id}\",\"format\":\"${job.work.format}\"}") ?? ()
+                let initial=job.clone()
+                initial.name=""
+                initial.state="queued"
+                initial.frame=0
+                initial.error=""
+                job_json(store.queue,initial)
+            }
             answer(mut c,"200 OK",data,false)
         }
         c.waiting=""
+        c.started=std.sys.Clock.now()
     }
     if !c.stream && std.sys.Clock.now()-c.started>60000000000 { return false }
     if c.output.is_empty() {
@@ -157,7 +172,7 @@ fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
 }
 
 pub fn serve(library: str,port: u16,version: str,idle: u64,slots:u64,light:u64,width:u64)
-    needs { std.sys.Fs,std.sys.Net,std.sys.Process,std.sys.Stdio,std.sys.Clock,std.sys.Random }
+    needs {auto.formats.Reader, std.sys.Fs,std.sys.Net,std.sys.Process,std.sys.Stdio,std.sys.Clock,std.sys.Random }
     fails { std.sys.IoError,automedia.engine.Failed,std.json.Bad,std.Malformed } {
     let root = std.path.join(library,"compositions")
     std.sys.Fs.make_dir_all(root)?
@@ -175,7 +190,9 @@ pub fn serve(library: str,port: u16,version: str,idle: u64,slots:u64,light:u64,w
     let here = std.path.parent_in(std.path.host_flavor(),std.sys.Process.self_path()?) ?? "."
     store.queue=Queue {items:[],library:library.clone(),here,base:"http://127.0.0.1:$actual",slots,light,width}
     let pid = std.sys.Process.pid()
-    let health = "{\"ok\":true,\"name\":\"automedia\",\"version\":${std.json.encode(version)},\"pid\":$pid,\"library\":${std.json.encode(library)},\"busy\":false}"
+    let bundle=std.sys.Process.self_path()?
+    let builtAt=std.sys.Fs.stat(bundle)?.modified.ns.to_f64()/1000000.0
+    let health = "{\"ok\":true,\"name\":\"automedia\",\"version\":${std.json.encode(version)},\"pid\":$pid,\"library\":${std.json.encode(library)},\"bundle\":${std.json.encode(bundle)},\"builtAt\":$builtAt,\"busy\":false}"
     std.sys.Stdio.eprintln("automedia: engine $version serving $library at http://127.0.0.1:$actual")
     let clients = Vec.new_linear<Client>()
     defer { Vec.drain_with(move clients) { move c => close(move c) } }
@@ -215,7 +232,7 @@ pub fn serve(library: str,port: u16,version: str,idle: u64,slots:u64,light:u64,w
 namespace automedia.server_probe
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { auto.formats.Reader,std.sys.Host } {
         let args = std.os.args()
         if args.len()!=1 { return 2 }
         try {

@@ -52,7 +52,7 @@ fn answer(mut c:Client,status:str,data:str,failed:bool) {
 }
 
 fn mcp(mut store:automedia.library.Store,mut c:Client,req:Request)
-    needs {std.sys.Fs,std.sys.Clock,std.sys.Random} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
+    needs {auto.formats.Reader,std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
     let message=std.json.Cursor.new(req.body)
     let method=message.field("method")?.as_str()?
     if message.get_field("id")?.is_none() { response(mut c,"202 Accepted","",""); return }
@@ -77,7 +77,7 @@ fn mcp(mut store:automedia.library.Store,mut c:Client,req:Request)
     for t in facts.field("tools")?.field("tools")?.decode<Vec<std.json.Value>>()? {
         if automedia.library.string(t,"name")==name { allowed=true; break }
     }
-    if !allowed { event_reply(mut c,"error",r#"{"code":-32602,"message":"Unknown tool"}"#); return }
+    if !allowed { event_reply(mut c,"error","{\"code\":-32602,\"message\":${std.json.encode("Tool $name not found")}}"); return }
     let pieces=name.split("_")
     let op=pieces[0].clone()
     for i in 1..pieces.len() {

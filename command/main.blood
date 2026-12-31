@@ -3,12 +3,12 @@
 namespace automedia
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.sys.ProcSys, std.tasks.PoolTasks } {
+    provide { auto.formats.Reader,std.sys.Host, std.sys.ProcSys, std.tasks.PoolTasks } {
         entry(std.os.args(),false)
     }
 }
 
-pub fn entry(args:Vec<str>,native:bool) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+pub fn entry(args:Vec<str>,native:bool) -> u8 needs {auto.formats.Reader, std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
         try { run(args,native)? } catch {
             automedia.options.Wrong { message } => complain(message)
             automedia.engine.Failed { message, .. } => complain(message)
@@ -23,7 +23,7 @@ fn complain(message: str) -> u8 needs { std.sys.Stdio } {
     1
 }
 
-fn run(args: Vec<str>,native:bool) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks }
+fn run(args: Vec<str>,native:bool) -> u8 needs {auto.formats.Reader, std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks }
     fails { automedia.options.Wrong, automedia.engine.Failed, std.sys.IoError, std.os.Errno, std.json.Bad, std.Malformed } {
     let options = automedia.options.parse(args)?
     // The engine and what it knows about itself are installed beside the command.
@@ -66,7 +66,24 @@ fn run(args: Vec<str>,native:bool) -> u8 needs { std.sys.Net, std.sys.Fs, std.sy
             automedia.server.serve(lib,port,version,(idle*60000000000.0).to_u64(),slots,light,width)?
             0
         }
-        "import" => run_node(node, std.path.join(here, "automedia.js"), args)?
+        "import" => {
+            if !native { return run_node(node,std.path.join(here,"automedia.js"),args)? }
+            if options.archive.is_empty() { return complain("import requires a .automedia file") }
+            let target=automedia.engine.Target {port,explicit:library.is_some(),library:automedia.options.absolute(library ?? automedia.options.default_library(),cwd)}
+            automedia.engine.connect(target,automedia.engine.Install {bundle,version:version.clone(),node})?
+            let path=automedia.options.absolute(options.archive,cwd)
+            let extra=""
+            if options.values.get_view("--id") is .Some(id) {
+                if automedia.engine.find(port)? is .Some(h) && h.version!=version {return complain("Wait for the older engine to finish before replacing a composition")}
+                extra=",\"compositionId\":${std.json.encode(id.to_owned())}"
+            }
+            let response=automedia.engine.request(port,"POST /api/importProject","Content-Type: application/json\r\n","{\"path\":${std.json.encode(path)}$extra}")?
+            let answer=std.json.Cursor.new(response.body)
+            if answer.get_field("error")? is .Some(err) { return complain(err.str_or("message","import failed")?) }
+            let result=std.text.from_utf8_lossy(answer.field("data")?.raw()?)
+            std.sys.Stdio.write_out("${std.json.format_pretty(result)?}\n")?
+            0
+        }
         "status" => {
             let said = if automedia.engine.health(port)? is .Some(body) { std.json.format_pretty(body)? } else { "no engine on port $port" }
             std.sys.Stdio.write_out("$said\n")?
@@ -106,7 +123,7 @@ fn run_node(node: str, bundle: str, args: Vec<str>) -> u8 needs { std.sys.Env, s
 namespace automedia.native
 
 pub fn main() -> u8 {
-    provide { std.sys.Host,std.sys.ProcSys,std.tasks.PoolTasks,automedia.devtools.Pipe } {
+    provide { auto.formats.Reader,std.sys.Host,std.sys.ProcSys,std.tasks.PoolTasks,automedia.devtools.Pipe } {
         let args=std.os.args()
         if args.len()==2 && args[0]=="--render-worker" { return automedia.render.worker(args[1]) }
         automedia.entry(args,true)

@@ -51,7 +51,7 @@ fn job_json(queue: Queue,j: Job) -> str {
     let json = "{\"id\":\"${j.id}\",\"compositionId\":\"${w.id}\",\"format\":\"${w.format}\",\"phase\":\"${j.state}\"${j.extra}"
     if j.frame>0 { json.push(",\"frame\":${j.frame},\"frames\":${j.frames}") }
     if !j.name.is_empty() {
-        let path = std.path.join_in(std.path.host_flavor(),queue.library,"compositions/${w.id}/exports/${j.name}")
+        let path = std.path.normalize_in(std.path.host_flavor(),"${queue.library}/compositions/${w.id}/exports/${j.name}")
         json.push(",\"outputPath\":${std.json.encode(path)}")
     }
     if j.state=="completed" { json.push(",\"contentUrl\":\"${queue.base}/compositions/${w.id}/exports/${j.id}\"") }
@@ -180,16 +180,9 @@ fn prepare(mut queue: Queue,index: u64,check: bool) -> Worker
     Worker {id:j.id.clone(),child:move child}
 }
 
-fn publish(j: Job) needs { std.sys.Fs } fails { std.sys.IoError,std.Malformed,automedia.engine.Failed } {
+fn publish(j: Job) needs { std.sys.Fs } fails { std.sys.IoError,std.json.Bad,std.Malformed,automedia.engine.Failed } {
     let root = "${j.work.library}/compositions"
-    let dir = automedia.library.safe(root,"${j.work.id}/exports")?
-    std.sys.Fs.make_dir_all(dir)?
-    let index = "$dir/.exports.json"
-    let entries = std.json.decode<Map<str,str>>(std.sys.Fs.read_text(index) ?? "{}") ?? Map.new<str,str>()
-    entries.insert(j.name.clone(),j.id.clone())
-    let path = "$dir/${j.name}"
-    std.sys.Fs.rename(j.work.output,path)?
-    std.sys.Fs.write_atomic(index,std.json.encode_pretty(entries))?
+    let path=automedia.library.publish_export(root,j.work.id,j.name,j.work.output,j.id)?
     if !j.destination.is_empty() {
         std.sys.Fs.make_dir_all(std.path.parent_in(std.path.host_flavor(),j.destination) ?? ".")?
         let _ = std.sys.Fs.copy_file(path,j.destination)?
@@ -265,4 +258,11 @@ fn tick(mut store: automedia.library.Store,mut active: Vec<Worker>) needs { std.
         }
     }
     for event in move events { store.events.push(move event) }
+}
+
+pub fn busy(q:Queue,id:str) -> bool {
+    for job in q.items {
+        if job.work.id==id && (job.state=="waiting" || job.state=="checking" || job.state=="queued" || job.state=="capturing") {return true}
+    }
+    false
 }

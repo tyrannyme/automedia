@@ -31,6 +31,10 @@ try {
   await save("examples.json", JSON.stringify(api.listExamples()));
   await save("head.html",'<script type="importmap">'+api.importMapJson()+'</script><style>'+api.baseStyleSource+'</style><script src="/runtime/assets/@tailwindcss/browser/dist/index.global.js"></script><script>'+api.controllerSource+'</script>');
   await save("page.html",api.compositorHtml({width:"%WIDTH%",height:"%HEIGHT%",background:"%BACKGROUND%"},{tracks:[]}).replace('id="stack"></div>','id="stack">%LAYERS%</div>'));
+  const storeSource = await readFile("src/engine/store.ts","utf8");
+  const block = storeSource.match(/const defaultHtml = `([\s\S]*?)`;/);
+  if (!block) throw Error("Missing block template");
+  await save("block.html",block[1]);
   await save("music.html",api.musicRuntimeHtml("%TITLE%"));
   await save("music.css",api.musicRuntimeCss);
   await save("music.js",api.musicRuntimeJs);

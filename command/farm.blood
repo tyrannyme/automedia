@@ -28,6 +28,11 @@ fn launch(browser: str, url: str, doc: automedia.library.Composition) -> automed
     page
 }
 
+fn error_core(message:str) -> str {
+    let line=message.split("\n")[0].replace("Uncaught ","")
+    if (try line.split_once("Error: ")) is .Ok(parts) {parts.after.clone()} else {line}
+}
+
 fn validate(mut page: automedia.devtools.Page,doc: automedia.library.Composition,media: automedia.library.Media) -> str
     needs { automedia.devtools.Pipe,std.sys.Clock } fails { automedia.devtools.Error,std.json.Bad } {
     let times: Vec<f64> = [0.0]
@@ -38,18 +43,26 @@ fn validate(mut page: automedia.devtools.Page,doc: automedia.library.Composition
     }
     times.sort_by { a,b => if a<b { .Less } else if a>b { .Greater } else { .Equal } }
     let issues: Vec<str> = []
+    let seen: Vec<str>=[]
     for time in times {
         let frame = (time*doc.fps.to_f64()).round().to_u64()
         try {
             let _ = automedia.devtools.evaluate(mut page,"automedia.seek($time,$frame)",true)?
         } catch {
-            automedia.devtools.Error {message} => issues.push("{\"code\":\"script_error\",\"message\":${std.json.encode(message)}}")
+            automedia.devtools.Error {message} => {
+                seen.push(error_core(message))
+                let seconds=if time==time.floor() {"${time.to_u64()}"} else {"$time"}
+                let brief="${message.split("\n")[0]} (seeking to ${seconds}s)"
+                issues.push("{\"code\":\"script_error\",\"message\":${std.json.encode(brief)}}")
+            }
             _ => ?
         }
     }
     let diag = automedia.devtools.evaluate(mut page,"new Promise(resolve=>setTimeout(()=>resolve({...automedia.getDiagnostics(),...automedia.getMediaDiagnostics()}),250))",true)?
     let errors = std.json.Cursor.new(diag).field("scriptErrors")?.decode<Vec<str>>()?
     for message in errors {
+        if seen.contains(error_core(message)) {continue}
+        seen.push(error_core(message))
         let issue = "{\"code\":\"script_error\",\"message\":${std.json.encode(message)}}"
         if !issues.contains(issue) { issues.push(issue) }
     }

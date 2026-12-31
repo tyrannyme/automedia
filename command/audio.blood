@@ -57,6 +57,43 @@ fn music(work:Work,browser:str,doc:automedia.library.Composition,asset:str,durat
     file
 }
 
+// Keep the input rate during decode. The existing timeline samples at
+// fractional source positions using linear interpolation and zero padding.
+fn resample(input:[u8]) -> Vec<f32> fails {automedia.devtools.Error} {
+    let at:u64=12
+    let rate:u64=0
+    while at+8<=input.len() {
+        let size=std.bytes.load_u32_le(input,at+4).to_u64()
+        if at+8+size>input.len() {break}
+        if std.bytes.starts_with(input[at..],"fmt ") && size>=16 {rate=std.bytes.load_u32_le(input,at+12).to_u64()}
+        if std.bytes.starts_with(input[at..],"data") && rate>0 {
+            let frames=size/8
+            let length=(frames.to_f64()*48000.0/rate.to_f64()).round().to_u64()
+            let result=Vec.filled<f32>(length*2,0.0)
+            let pcm=input[at+8..at+8+size]
+            if rate==48000 {
+                for i in 0..length*2 { result[i]=std.f32.from_bits(std.bytes.load_u32_le(pcm,i*4)) }
+                return result
+            }
+            for i in 0..length {
+                let pos=i.to_f64()*rate.to_f64()/48000.0
+                let frame=pos.floor().to_u64()
+                if frame>=frames {break}
+                let t=pos-frame.to_f64()
+                for c in 0..2 {
+                    let p=frame*8+c*4
+                    let a=std.f32.from_bits(std.bytes.load_u32_le(pcm,p)).to_f64()
+                    let b=if frame+1==frames {0.0} else {std.f32.from_bits(std.bytes.load_u32_le(pcm,p+8)).to_f64()}
+                    result[i*2+c]=(a+(b-a)*t).to_f32()
+                }
+            }
+            return result
+        }
+        at+=8+size+size%2
+    }
+    fail automedia.devtools.Error {message:"decoded audio has no stereo samples"}
+}
+
 fn mix(work:Work,browser:str,ff:str,doc:automedia.library.Composition,media:automedia.library.Media) -> str
     needs {std.sys.Fs,std.sys.Clock,std.sys.Process,automedia.devtools.Pipe}
     fails {std.sys.IoError,automedia.devtools.Error,automedia.engine.Failed,std.json.Bad,std.Malformed} {
@@ -83,17 +120,16 @@ fn mix(work:Work,browser:str,ff:str,doc:automedia.library.Composition,media:auto
         let path=if k=="music" {
             music(work,browser,doc,asset,duration,volume.clamp(0.0,1.0))?
         } else { automedia.library.safe("${work.library}/compositions","${work.id}/assets/$asset")? }
-        let raw="${work.scratch}/input.pcm"
+        let raw="${work.scratch}/input.wav"
         let cmd=std.sys.command(ff)
-        for a in ["-v","error","-nostdin","-y","-protocol_whitelist","file","-ss","$trim","-i",path.clone(),"-t","${duration*rate}","-map","0:a:0","-ac","2","-ar","48000","-f","f32le",raw.clone()] { std.sys.arg(mut cmd,a) }
+        for a in ["-v","error","-nostdin","-y","-protocol_whitelist","file","-ss","$trim","-i",path.clone(),"-t","${duration*rate}","-map","0:a:0","-ac","2","-c:a","pcm_f32le","-f","wav",raw.clone()] { std.sys.arg(mut cmd,a) }
         let decoded=std.sys.Process.run_status(cmd)?
         if !(decoded.status is .Code(0)) {
             if k=="video" && decoded.stderr.contains("matches no streams") { continue }
             fail automedia.devtools.Error {message:decoded.stderr.clone()}
         }
         let input=std.sys.Fs.read(raw)?
-        let frames=Vec.filled<f32>(input.len()/4,0.0)
-        for i in 0..frames.len() { frames[i]=std.f32.from_bits(std.bytes.load_u32_le(input,i*4)) }
+        let frames=resample(input)?
         if rate!=1.0 && rate>0.0 { frames=stretch(frames,rate) }
         let scale=gain/clips.len().to_f64()
         for i in 0..samples(duration)*2 {

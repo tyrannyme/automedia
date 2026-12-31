@@ -134,12 +134,14 @@ fn file_result(path: str, bytes: [u8]) -> str {
 }
 
 pub fn run(mut store: Store, name: str, input: str) -> str
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    needs {auto.formats.Reader, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Random }
     fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed, std.os.Errno } {
     let root = store.root.clone()
     recover(root)?
     let req = std.json.Cursor.new(input)
     let rt = store.runtime.clone()
+    if name=="reorderCompositions" {return ordering(mut store,req)?}
+    if name=="importProject" || name=="duplicateComposition" {return install(mut store,req,name=="duplicateComposition")?}
     if name=="listExamples" { return std.sys.Fs.read_text("$rt/examples.json")? }
     if name=="getRuntimeCatalog" { return std.sys.Fs.read_text("$rt/catalog.json")? }
     if name=="getRuntimeTypes" { return std.sys.Fs.read_text("$rt/types.json")? }
@@ -198,6 +200,9 @@ pub fn run(mut store: Store, name: str, input: str) -> str
     let id = req.field("compositionId")?.as_str()?
     let doc = get(root,id)?
     match name {
+        "listExports" | "newestExport" | "copyExport" => exports(store,id,name,req)?
+        "deleteComposition" => delete_project(mut store,doc)?
+        "saveProject" => try {snapshot(store,doc,req)?} catch { _ => fail invalid_project("could not create project archive") }
         "updateSettings" => {
             settings(mut doc,req)?
             doc.updatedAt = now()
@@ -205,6 +210,9 @@ pub fn run(mut store: Store, name: str, input: str) -> str
             publish(mut store,edit,doc,"update_settings",input)?
             std.json.encode(doc)
         }
+        "createBlock" | "createMusicBlock" | "putTrack" | "deleteTrack" | "putMarker" | "deleteMarker" | "putControl" | "deleteControl" => author(mut store,doc,name,req)?
+        "importAsset" => import_asset(mut store,doc,req)?
+        "probeMedia" => probe(store,id,req.field("asset")?.as_str()?)?
         "getMedia" => std.json.encode(media(root,id)?)
         "listControls" => std.json.encode(controls(root,id)?)
         "listFiles" => {
@@ -236,7 +244,7 @@ pub fn run(mut store: Store, name: str, input: str) -> str
                 "{\"ok\":true,\"compositionId\":\"$id\"}"
             }
         }
-        "readFile" | "writeFile" => {
+        "readFile" | "writeFile" | "deleteFile" => {
             let path = normalized(req.field("path")?.as_str()?)?
             let rel = "$id/$path"
             let full = safe(root,rel)?
@@ -244,6 +252,17 @@ pub fn run(mut store: Store, name: str, input: str) -> str
             if name=="readFile" {
                 if !exists { fail automedia.engine.Failed { code:"not_found",message:"$path does not exist" } }
                 return file_result(path,std.sys.Fs.read(full)?)
+            }
+            if name=="deleteFile" {
+                if path=="composition.json" { fail automedia.engine.Failed {code:"forbidden",message:"composition.json cannot be deleted"} }
+                if managed(path) { fail automedia.engine.Failed {code:"forbidden",message:"music runtime files are managed and cannot be deleted"} }
+                if !exists { fail automedia.engine.Failed {code:"not_found",message:"$path does not exist"} }
+                if !(std.sys.Fs.lstat(full)?.kind is .File) {fail invalid("expected a file")}
+                let edit=begin(root)?
+                edit.changes.push(Change {path:rel,kind:"delete"})
+                doc.updatedAt=now()
+                publish(mut store,edit,doc,"delete_file","{\"path\":${std.json.encode(path)}}")?
+                return "{\"ok\":true,\"path\":${std.json.encode(path)}}"
             }
             if path=="composition.json" { fail automedia.engine.Failed {code:"forbidden",message:"composition.json cannot be written as a loose file"} }
             let parts = path.split("/")

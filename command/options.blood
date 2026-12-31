@@ -3,6 +3,7 @@ namespace automedia.options
 
 pub struct Options {
     command: str = ""
+    archive: str = ""
     help: bool = false
     version: bool = false
     /// Every option that takes a value, by name.
@@ -22,7 +23,7 @@ pub fn parse(args: Vec<str>) -> Options fails { Wrong } {
         let a = args[i].clone()
         i += 1
         if only_words || !a.starts_with("-") || a == "-" {
-            if o.command.is_empty() { o.command = a }
+            if o.command.is_empty() { o.command = a } else if o.archive.is_empty() { o.archive=a }
             continue
         }
         if a == "--" { only_words = true; continue }

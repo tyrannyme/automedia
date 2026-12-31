@@ -3,7 +3,7 @@ namespace automedia.library
 // One writer per library. Only a complete plan can be published. A rename
 // consumes the staged file, so replay after a kill skips completed steps.
 @derive(std.Json)
-struct Change { path: str, kind: str }
+struct Change { path: str, kind: str, dest: str = "" }
 
 struct Edit { root: str, changes: Vec<Change> }
 
@@ -35,6 +35,19 @@ fn recover(root: str) needs { std.sys.Fs } fails { std.sys.IoError, automedia.en
             let target = safe(root,changes[i].path)?
             if changes[i].path.starts_with(".edit/") || changes[i].path==".lock" { fail invalid("invalid edit destination") }
             match changes[i].kind {
+                "trash" => {
+                    if !valid(changes[i].path) || !changes[i].dest.starts_with(".trash/") {fail invalid("invalid backup path")}
+                    let dest=safe(root,changes[i].dest)?
+                    if !std.sys.Fs.exists(dest)? {
+                        std.sys.Fs.make_dir_all("$root/.trash")?
+                        std.sys.Fs.rename(target,dest)?
+                    }
+                }
+                "install" => {
+                    if !valid(changes[i].path) {fail invalid("invalid install path")}
+                    if std.sys.Fs.exists("$folder/tree")? {std.sys.Fs.rename("$folder/tree",target)?}
+                    else if !std.sys.Fs.exists(target)? {fail invalid("incomplete replacement")}
+                }
                 "mkdir" => std.sys.Fs.make_dir_all(target)?
                 "delete" => { if std.sys.Fs.exists(target)? { std.sys.Fs.remove(target)? } }
                 "write" => {
