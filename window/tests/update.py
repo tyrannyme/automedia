@@ -31,8 +31,8 @@ def until(what, seconds=15):
 
 def kept(library):
     """What a person has: everything in the compositions but the small pictures, which are drawn again."""
-    return {str(p.relative_to(library)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((library / "compositions").rglob("*"))
-            if p.is_file() and "/.automedia/" not in str(p) and p.name != ".lock"}
+    return {p.relative_to(library).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((library / "compositions").rglob("*"))
+            if p.is_file() and "/.automedia/" not in p.as_posix() and p.name != ".lock"}
 
 
 class Page:
