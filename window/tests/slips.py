@@ -131,6 +131,18 @@ def drag(folder, library):
     assert facts() == pulled
 
 
+def holding(folder, library):
+    """Someone else changes the film while the mouse holds a part of it. That is there once the mouse lets go, and so is what was pulled."""
+    media = library / "compositions/paper-boat/media.json"
+    was = media.read_text()
+    w = job.window(folder, library, "holding", ["move 1180 598", "press", "move 1150 598", "shot " + str(folder / "down.png"), "move 1100 598", "wait 3000", "gone Another name",
+        "move 1090 598", "release", "wait 400", "see begins at", "see Another name"], opened="paper-boat")
+    job.until(lambda: (folder / "down.png").exists() or w.poll() is not None, 40)
+    job.api("updateSettings", compositionId="paper-boat", name="Another name")
+    ends(folder, w)
+    assert media.read_text() != was, "what was pulled is lost"
+
+
 def many(folder, library):
     """Undo of three that were deleted says so when one didn't come back."""
     w = job.window(folder, library, "many", ["key Backspace", "wait 400", "key Ctrl A", "key Delete", "wait 600", "see 7 compositions are deleted.", "wait 8000", "key Ctrl Z", "wait 3000", "see 6 of 7 are undone. Someone changed the rest since."])
@@ -143,7 +155,7 @@ def many(folder, library):
     assert len(job.api("listCompositions")) == 7
 
 
-CASES = dict(words=words, crash=crash, disk=disk, closing=closing, once=once, yes=yes, drag=drag, many=many)
+CASES = dict(words=words, crash=crash, disk=disk, closing=closing, once=once, yes=yes, drag=drag, holding=holding, many=many)
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(CASES)

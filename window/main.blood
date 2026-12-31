@@ -437,7 +437,7 @@ fn Live.settle(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Chann
 }
 fn Live.rests(mut l: Live, mut w: auto.look.Opened<Auto>) -> bool {
     if w.app.tool.trouble is .Some(q) { if q.what == .Older { return true } }
-    if l.waits > 0 || l.thumbs > 0 || w.app.tool.calls.len() > 0 || w.app.tool.wants.len() > 0 || !w.app.tool.ready || w.app.tool.stale || w.app.tool.old_rows { return false }
+    if l.waits > 0 || l.thumbs > 0 || w.app.tool.calls.len() > 0 || w.app.tool.wants.len() > 0 || !w.app.tool.ready || (w.app.tool.stale && !w.app.tool.held()) || w.app.tool.old_rows { return false }
     if w.app.tool.program == "" || w.app.tool.trouble is .Some(_) || w.app.tool.wall || w.app.tool.tape.playing { return true }
     let .Some(o) = w.app.tool.open else { return true }; if o.empty() || w.app.tool.slow || w.app.tool.missed { return true }
     w.app.tool.there() && (o.still() || w.app.tool.tape.wants(8).len() == 0)

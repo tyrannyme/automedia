@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 mkdir -p out "$to"; stage=$(mktemp -d "$PWD/out/stage.XXXX"); trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/licenses"
 cp -r --reflink=auto out/native "$stage/linux"; mv "$stage/linux/automedia-window" "$stage/linux/window"
-cp -r --reflink=auto out/windows "$stage/windows"; mv "$stage/windows/automedia-window.exe" "$stage/windows/window.exe"
+cp -r --reflink=auto out/windows "$stage/windows"; rm -rf "$stage/windows"/win-*; mv "$stage/windows/automedia-window.exe" "$stage/windows/window.exe"
 cp LICENSE "$stage/licenses/Automedia.txt"; cp kit/pkg/look/fonts/OFL.txt "$stage/licenses/Fonts-OFL.txt"
 echo "wgpu-native (https://github.com/gfx-rs/wgpu-native) is used under the Apache License 2.0, whose text is in Automedia.txt." > "$stage/licenses/wgpu-native.txt"
 cp assets/icon.png "$stage/icon.png"
