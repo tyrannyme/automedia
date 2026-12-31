@@ -14,6 +14,7 @@ pub struct Command {
     pub icon: auto.look.icon.Icon = auto.look.icon.NONE
     pub group: str = ""          // its heading in the search. Without one, the search leaves it out
     pub on: bool = false         // it is on now
+    pub toggle: bool = false     // the same command turns it on and off
     pub hold: bool = false       // it lasts as long as its key is down: Do.Run, then Do.Let
     pub off: bool = false        // there is nothing to do it to now
     pub away: str = ""           // it belongs to another place: "in Scene"
@@ -160,6 +161,8 @@ pub const MENU: u32 = 1
 
 /// What the window remembers for every tool.
 pub struct Look {
+    pub reader: bool = false     // the window takes accessibility descriptions
+    announcement: str = ""
     pub w: f32
     pub h: f32
     pub scale: f32 = 1.0             // the screen's pixels to a point
@@ -168,12 +171,17 @@ pub struct Look {
     pub cuts: bool = false           // nothing moves at all, as in a script: everything is where it ends
     moves: Moves = Moves {}
     pub commands: Vec<Command> = []
+    pub framed: bool = false         // it stands in something else's window, so the bar has no buttons for one
     pub big: bool = false            // the window fills the screen
+    pub part: bool = false             // only the tool's own drawing, without the bar: one part on a page
     pub at_foot: bool = false            // the mouse is on something along the window's lower edge: only the very last point there makes the window higher
     pub on_picture: bool = false     // the work is bright or many-coloured: what stands on it needs a ground
     pub capture: bool = false        // route the next events to Do.Input
     pub pressed_at: u64 = 0          // host time of this key, before it waited for a redraw
     keys: bool = false           // the last action came from the keyboard
+    hand: u64 = 1                // what the hand is at: another press or key, another number. Writing in a field is all one
+    yes: bool = true             // Approve can be pressed on what is in sight
+    wrote: ui.Id = ui.NO_KEY     // the box of several lines that had the keyboard last
     pub by_key: bool = false         // Do.Run came from a key
     pub mods: ui.Mods = ui.Mods {}   // Shift and Ctrl as they are now
     pub panel: f32 = auto.look.size.PANEL        // how wide the panel is: people drag it
@@ -248,12 +256,13 @@ pub fn Look.ms(k: Look) -> u64 { k.now/1000000 }
 
 /// Say in one line what just happened. `word`, if any, is a link that runs command `id`.
 pub fn Look.tell(mut k: Look, text: str, word: str, id: u32) {
+    if k.reader { k.announcement = text.clone() }
     k.told = .Some(Told { text: text.clone(), word: word.clone(), id, until: k.now+auto.look.time.TOLD*1000000 })
 }
 pub fn Look.hush(mut k: Look) { k.told = .None }
 /// Something went wrong: say so until the person presses the word. Other news stands before it for its few
 /// seconds, then it is back. A new one takes the old one's place. Give `id` if the word does something, like "Try again".
-pub fn Look.keep(mut k: Look, text: str, word: str = "OK", id: u32 = 0) { k.kept = .Some(Told { text: text.clone(), word: word.clone(), id, until: 0 }) }
+pub fn Look.keep(mut k: Look, text: str, word: str = "OK", id: u32 = 0) { if k.reader { k.announcement = text.clone() }; k.kept = .Some(Told { text: text.clone(), word: word.clone(), id, until: 0 }) }
 /// It is no longer so: take away what `keep` said.
 pub fn Look.settled(mut k: Look) { k.kept = .None }
 pub fn Look.news(k: Look) -> Option<Told> { if k.told is .Some(_) { k.told.clone() } else { k.kept.clone() } }

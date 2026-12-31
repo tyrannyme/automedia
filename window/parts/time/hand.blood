@@ -167,8 +167,11 @@ fn Time.pull(mut s: Time, dt: f64) -> bool {
     let w = s.wide(); let over = if s.gone < 28.0 { s.gone-28.0 } else if s.gone > w-28.0 { s.gone-w+28.0 } else { 0.0 }; if over == 0.0 { return false }
     let was = s.now; s.go(s.now+clamp(over.to_f64()*16.0,-900.0,900.0)/s.per()*dt); s.now != was || dt == 0.0
 }
+/// How it all stands, for undo, and all of it back again.
+pub fn Time.cut(s: Time) -> Cut { Cut { things: s.things.clone(), parts: s.parts.clone(), layers: s.layers.clone() } }
+pub fn Time.put(mut s: Time, move c: Cut) { s.things = c.things; s.parts = c.parts; s.layers = c.layers; if s.chosen is .Some(id) { if s.thing(id) is .None { s.chosen = .None } }; s.changed() }
 /// What most tools want of a drag: a thing goes where it is pulled, its edges stop at their limits and at the next one on its
-/// layer, what follows stays. True when something changed. For undo, keep yours at `.Begins`.
+/// layer, what follows stays. True when something changed. For undo, take `cut()` before the touch, and keep it at `.Begins`.
 pub fn Time.apply(mut s: Time, h: Heard) -> bool {
     let .Drag { what, at, layer, stage } = h else { return false }
     if stage is .Back { s.things = s.was.clone(); s.parts = s.were.clone(); s.changed(); return true }

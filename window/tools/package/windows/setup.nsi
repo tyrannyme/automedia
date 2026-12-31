@@ -21,6 +21,9 @@ Var old
 Var prior
 Var staged
 Var result
+!ifdef UPDATER
+  Var migrated
+!endif
 
 Section
   SetRegView 64
@@ -87,12 +90,24 @@ launcher_ready:
   !endif
   ClearErrors
   FileOpen $0 "$INSTDIR\pending" w
+  IfErrors fail
+  !ifdef LAB
+    StrCmp $1 "open" cut_pending
+  !endif
   FileWrite $0 "${VER}"
+  IfErrors cut_pending
+  !ifdef LAB
+    StrCmp $1 "write" cut_pending
+  !endif
   System::Call 'kernel32::FlushFileBuffers(p r0) i.r1'
   FileClose $0
   IfErrors fail
   StrCmp $1 1 +2
   Goto fail
+  !ifdef LAB
+    ReadEnvStr $1 "AUTO_TEST_CUT"
+    StrCmp $1 "flush" fail
+  !endif
   System::Call 'kernel32::MoveFileExW(w "$INSTDIR\pending", w "$INSTDIR\current", i 9) i.r1'
   StrCmp $1 1 +2
   Goto fail
@@ -139,7 +154,15 @@ removed:
     WriteRegStr HKCU "${APP}" BridgeDir "$old"
     SetOutPath "$INSTDIR"
   !endif
+  !ifdef UPDATER
+    ; Only a successful Electron handoff needs this one-time helper.
+    ClearErrors
+    File /oname=$INSTDIR\v${VER}\finish-migration.exe "finish-migration.exe"
+    IfErrors fail
+    StrCpy $migrated 1
+  !endif
 register:
+  ClearErrors
   WriteRegStr HKCU "${APP}" InstallLocation "$INSTDIR"
   WriteRegStr HKCU "${KEY}" DisplayName "${NAME}"
   WriteRegStr HKCU "${KEY}" DisplayVersion "${VER}"
@@ -150,10 +173,13 @@ register:
   WriteRegDWORD HKCU "${KEY}" NoModify 1
   WriteRegDWORD HKCU "${KEY}" NoRepair 1
   !insertmacro Associations
+  IfErrors fail
   !ifndef LAB
     CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${COMMAND}.exe" "" "$INSTDIR\icon.ico"
   !endif
+  ClearErrors
   ExecWait '"$PLUGINSDIR\path.exe" add "${ENV}" "$INSTDIR"' $0
+  IfErrors fail
   StrCmp $0 0 +2
   Goto fail
   !ifndef LAB
@@ -171,6 +197,8 @@ register:
 installed:
   StrCpy $result 0
   Goto finish
+cut_pending:
+  FileClose $0
 fail:
   StrCpy $result 1
   StrCmp $staged 1 0 reopen
@@ -203,6 +231,14 @@ launch:
   IfErrors +2
   Exec '"$INSTDIR\${COMMAND}.exe"'
 done_install:
+  !ifdef UPDATER
+    ; The downloaded setup may itself be in pending. Do not wait here.
+    ${If} $migrated == 1
+    ${AndIf} $result == 0
+      System::Call 'kernel32::GetCurrentProcessId() i.r0'
+      Exec '"$INSTDIR\v${VER}\finish-migration.exe" $0'
+    ${EndIf}
+  !endif
   SetErrorLevel $result
   Quit
 SectionEnd

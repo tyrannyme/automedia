@@ -3,7 +3,7 @@
 set -eu
 platform=$1 into=$2
 if [[ $platform == linux ]]; then
-    series=(wayland x11 key-up vulkan)
+    series=(wayland x11 key-up vulkan light-letters reader clipboard)
     if [[ ${3:-} == stage ]]; then series+=(shared-device); fi
 else
     series=(files-and-frame glyph-memory fonts-from-memory)
@@ -17,4 +17,8 @@ for name in "${series[@]}"; do
         failed=1
     fi
 done
+if [[ $platform == linux ]]; then
+    cp "$(dirname "$0")/linux/reader.c" "$into/linux/a11y_linux.c"
+    cp "$(dirname "$0")/linux/clipboard.h" "$into/linux/clipboard.h"
+fi
 exit "$failed"

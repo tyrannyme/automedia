@@ -133,3 +133,24 @@ test "a move between two notches doesn't end a wheel" {
     assert goes_on(q,1,ui.engine.EV_SCROLL) && !goes_on(q,3,ui.engine.EV_SCROLL)                  // a press waits for the picture it was meant for
     assert !goes_on(q,1,ui.engine.EV_DOWN) && !goes_on(q,1,ui.engine.EV_KEY) && goes_on(q.slice(0,2),1,ui.engine.EV_SCROLL)
 }
+
+test "a pull is one step, giving it up is none, and what could be done again still can" {
+    let k = Look { w: 960.0, h: 600.0 }; let s = Steps<u64> {}; let now: u64 = 0
+    s.did("one",now); now = 1; s.did("two",now); now = 2
+    assert s.undo(now) == .Some(("two",1u64)); now = 1; assert s.can_redo()
+    k.hand = 5; for i in 0..4u64 { s.goes(k,"pull",now); now = 10+i }
+    assert !s.can_redo(); assert s.never() == .Some(1u64); now = 1
+    assert s.redo(now) == .Some(("two",2u64)); now = 2
+    k.hand = 6; for i in 0..4u64 { s.goes(k,"pull",now); now = 20+i }
+    k.hand = 7; s.goes(k,"pull",now); now = 30
+    assert s.undo(now) == .Some(("pull",23u64)); assert s.undo(23) == .Some(("pull",2u64)); assert s.undo(2) == .Some(("two",1u64)); assert s.undo(1) == .Some(("one",0u64)); assert s.undo(0) is .None
+}
+test "words that were begun wait for the thing they are about" {
+    let d = Drafts<Text> {}; d.keep("Boat",Text.of("Shorter")); d.keep("Duck",Text.of("Yellow")); d.keep("Boat",Text.of("Shorter mast"))
+    assert d.has("Boat") && !d.has("Tree")
+    let b = d.take("Boat"); assert b is .Some(_); if b is .Some(t) { assert t.text == "Shorter mast" }
+    assert !d.has("Boat") && d.has("Duck")
+}
+test "a triple click picks the line it is on" {
+    assert line_at("one\ntwo three\nfour",6) == (4u64,13u64) && line_at("one",0) == (0u64,3u64) && line_at("",0) == (0u64,0u64)
+}

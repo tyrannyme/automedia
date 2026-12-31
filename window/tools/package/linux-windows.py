@@ -50,6 +50,9 @@ def main():
     name = checked(spec['name'])
     cmd = checked(spec['command'])
     old = checked(spec.get('legacy', name))
+    if 'updater' in spec:
+        if 'legacy' not in spec or spec['updater'] != old.lower()+'-updater':
+            raise SystemExit('updater must be the lower-case legacy name followed by -updater')
     alias = checked(spec.get('alias', cmd))
     repo = checked(spec['repository'],r'[A-Za-z0-9_-]+/[A-Za-z0-9_-]+')
     v = checked(spec['version'],r'(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}')
@@ -101,6 +104,10 @@ def main():
         image.chmod(0o755)
         nsis = tool('NSIS_DIR','nsis-3.0.4.1/nsis-3.0.4.1-*/')
         definitions = dict(NAME=name,COMMAND=cmd,LEGACY=old,GUID=guid,VER=v,ENV='Environment')
+        if 'updater' in spec:
+            if (t/'windows/finish-migration.exe').exists():
+                raise SystemExit('finish-migration.exe is reserved for Windows setup')
+            definitions['UPDATER'] = spec['updater']
         if cmd != alias:
             definitions['ALIAS'] = alias
         if spec.get('legacyCli'):
@@ -125,6 +132,11 @@ def main():
         mingw = Path('/usr/x86_64-w64-mingw32/sys-root/mingw')
         include = Path(os.environ.get('MINGW_INCLUDE',mingw/'include')).resolve()
         programs=[('launch',['icon.o']),('path',['-ladvapi32','-lshell32'])]
+        if 'UPDATER' in definitions:
+            flags = ['-lshell32', '-DUPDATER=L"'+definitions['UPDATER']+'"']
+            if args.test_feed:
+                flags.append('-DLAB')
+            programs.append(('finish-migration', flags))
         if 'BRIDGE' in definitions:
             programs.append(('bridge',['-ladvapi32','-lshell32',f'-DINSTALL_KEY=L"Software\\\\{guid}"',
                                        f'-DCOMMAND=L"{cmd}"',f'-DALIAS=L"{alias}"']))

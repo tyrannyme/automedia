@@ -58,17 +58,24 @@ pub fn press(mut v: ui.View<Do>, k: Look, key: str, b: ui.Box, f: Face, d: Does,
         if ring { rings(mut v,k,f) }
         body(mut v)
     }
-    if std.os.macos() || std.os.windows() {
-        if d.off && std.os.windows() {
-            // Blood derives Button from the click binding. Give the disabled
-            // control the role without wiring it to the real command.
-            v.on_click(.Base { act: .Nothing })
-            v.describe(ui.DISABLED,"")
+    if k.reader {
+        let why = ""
+        if d.what is .Run { id: cmd } {
+            let c = k.command(cmd)
+            if c.toggle { v.describe_switch(c.on) }
+            else if c.on { v.describe(ui.SELECTABLE | ui.SELECTED,"") }
+            if d.off { why = if c.first.len() > 0 { c.first.clone() } else { c.away.clone() } }
         }
-        if d.tip.len() > 0 { v.describe_label(d.tip.split("|")[0]) }
-        else if key == "menu" { v.describe_label("Menu") }
-        else if std.os.windows() && d.what is .Run { id: cmd } { v.describe_label(k.command(cmd).name) }
+        if d.off {
+            // Blood derives the button role from a click binding. A disabled
+            // button can be found without ever sending its command.
+            v.on_click(.Base { act: .Nothing })
+            v.describe(ui.DISABLED,why)
+        }
     }
+    if d.tip.len() > 0 && !d.tip.starts_with("|") { v.describe_label(d.tip.split("|")[0]) }
+    else if key == "menu" { v.describe_label("Menu") }
+    else if d.what is .Run { id: cmd } { v.describe_label(k.command(cmd).name) }
     if !d.off {
         let what = if d.menu && d.what is .Base { act: .Open { menu, from: _, side } } { Do.Base { act: .Open { menu, from: id, side } } } else { d.what.clone() }
         if d.menu { v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Leave),|move e| match e.kind {
@@ -132,13 +139,14 @@ fn window_button(mut v: ui.View<Do>, k: Look, key: str, i: auto.look.icon.Icon, 
     let bar = auto.look.color.bar(); let red = auto.look.color.close_over()
     let f = Face { over: .Some(if close { red } else { auto.look.color.over(bar) }), down: .Some(if close { red } else { auto.look.color.down(bar) }) }
     press(mut v,k,key,ui.Box { w: .Fixed(auto.look.size.WINDOW_BUTTON), h: .Fixed(43.0), justify: .Center },f,Does { what: .Base { act: .Window { what } } }) { mut v => icon(mut v,"i",i,18.0,auto.look.color.text()) }
+    if k.reader { v.describe_label(if close { "Close" } else if what == 3 { "Minimize" } else if k.big { "Restore" } else { "Maximize" }) }
 }
 // How wide a place in the bar is, with its word or without.
 fn place_wide(mut v: ui.View<Do>, k: Look, id: u32, bare: bool) -> f32 { if bare { 34.0 } else { 28.0+auto.look.size.ICON+v.measure_text(k.command(id).name,font(auto.look.type.BAR)) } }
 // When the bar gets tight, the places lose their words first, all but the one you are in. Then the name loses what stands behind it.
 // The name has at least 230 of its own, so that little changes with each thing that is opened.
 fn bar_tight(mut v: ui.View<Do>, k: Look, b: Bar) -> (bool,bool) {
-    let f = font(auto.look.type.BAR); let w = 110.0+v.measure_text("Menu",f)+(if std.os.macos() { 80.0 } else { 3.0*auto.look.size.WINDOW_BUTTON }); let long: f32 = 0.0; let short: f32 = 0.0
+    let f = font(auto.look.type.BAR); let w = 110.0+v.measure_text("Menu",f)+(if k.framed { 0.0 } else if std.os.macos() { 80.0 } else { 3.0*auto.look.size.WINDOW_BUTTON }); let long: f32 = 0.0; let short: f32 = 0.0
     if b.home != 0 && !k.command(b.home).on { w += 35.0+v.measure_text(k.command(b.home).name,f) }
     if b.places.len() > 0 { w += 20.0; for id in b.places { long += place_wide(mut v,k,id,false); short += place_wide(mut v,k,id,!k.command(id).on) } }
     if b.news.len() > 0 { w += 41.0+v.measure_text(b.news,font(auto.look.type.BODY))+v.measure_text("Show",font(auto.look.type.STRONG)) }
@@ -157,7 +165,7 @@ fn bar(mut v: ui.View<Do>, k: Look, b: Bar) {
             press(mut v,k,"menu",ui.Box { w: .Hug, h: .Fixed(43.0), pad: ui.Insets { left: 12.0, right: 12.0 }, gap: 10.0 },Face { over: .Some(auto.look.color.over(ground)), down: .Some(auto.look.color.down(ground)) },opens(MENU,.Below,"")) { mut v =>
                 mark(mut v,"mark",b.mark,b.color,auto.look.size.LOGO)
                 words(mut v,"t","Menu",auto.look.type.BAR,T)
-                if std.os.windows() { v.decorative() }
+                if k.reader { v.decorative() }
             }
         }
         if b.home != 0 && !k.command(b.home).on {
@@ -206,7 +214,7 @@ fn bar(mut v: ui.View<Do>, k: Look, b: Bar) {
             }
             v.spacer("g2",.Fixed(6.0),.Fixed(1.0))
         }
-        if !std.os.macos() { v.row("win",ui.Box { w: .Hug, h: .Fixed(44.0) }) { mut v =>
+        if !std.os.macos() && !k.framed { v.row("win",ui.Box { w: .Hug, h: .Fixed(44.0) }) { mut v =>
             window_button(mut v,k,"min",auto.look.icon.MIN,3,false)
             window_button(mut v,k,"max",if k.big { auto.look.icon.UNMAX } else { auto.look.icon.MAX },4,false)
             window_button(mut v,k,"close",auto.look.icon.CLOSE,5,true)

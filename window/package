@@ -27,6 +27,9 @@ product = dict(id="dev.automedia.app", name="Automedia", command="automedia", re
                versioned=True, extensions=["automedia"], notes="")
 if other:
     product |= json.loads(Path(other).read_text())
+# What Electron's updater had fetched goes too, once the setup has replaced 0.8.0.
+product.setdefault("legacy", product["name"])
+product.setdefault("updater", product["legacy"].lower() + "-updater")
 (stage / "product.json").write_text(json.dumps(product, indent=2))
 PY
 python3 window/tools/package/linux-windows.py "$stage" "$to" "$@"
