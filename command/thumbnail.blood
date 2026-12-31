@@ -56,12 +56,13 @@ fn send_thumbnail(mut c:Client,path:str) needs {std.sys.Fs} fails {std.sys.IoErr
 // Backfill on the first live viewer, then debounce only edits to that
 // composition. Headless editing does not start a browser.
 struct Pending { id:str, due:u64 }
-struct Watch { live:bool=false, pending:Vec<Pending> }
+struct Watch { live:bool=false, pending:Vec<Pending>, looked:u64=0 }
 
 fn watch(mut w:Watch,mut store:automedia.library.Store,live:bool,now:u64)
     needs {std.sys.Fs,std.sys.Random,std.sys.Clock} {
     if !live {
         w.pending.clear()
+        store.looks_at=.None
         w.live=false
         return
     }
@@ -88,6 +89,17 @@ fn watch(mut w:Watch,mut store:automedia.library.Store,live:bool,now:u64)
             if w.pending[i].id==id {let _=w.pending.remove(i) ?? {break}; break}
         }
         if op!="delete_composition" {w.pending.push(Pending {id,due:now+500000000})}
+    }
+    // Somebody changes the files of the open one without the engine: the window hears of it.
+    if now>=w.looked+1000000000 {
+        w.looked=now
+        if store.looks_at.clone() is .Some((id,print)) {
+            let next=automedia.library.print_of(store.root,id)
+            if next!=print {
+                store.looks_at=.Some((id.clone(),next))
+                automedia.library.announce(mut store,id,"files_changed","{}")
+            }
+        }
     }
     let wanted=std.mem.replace(mut store.wanted,[])
     for n in 0..wanted.len() {

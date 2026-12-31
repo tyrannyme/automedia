@@ -1,5 +1,5 @@
 """What a person says in the window and what agents answer, over HTTP and MCP: python3 command/tests/remarks.py PROGRAM"""
-import base64, http.client, json, socket, subprocess, sys, tempfile, threading, time
+import base64, http.client, json, shutil, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 program = Path(sys.argv[1]).resolve()
@@ -115,6 +115,38 @@ with tempfile.TemporaryDirectory() as folder:
         assert e.api("remarkWait", holder="ada", compositionId=one, waitSeconds=0) == dict(approved=True)
         assert not e.api("windowApprove", compositionId=one, verdict="none")["approved"] and not kept()["approved"]
         e.api("windowRemark", compositionId=one, act="restore", **{k: r["closed"][0][k] for k in ("to", "was")})
+
+        # taken back in one go with the remarks it closed, but for one that something happened to since
+        third = say(text="Louder")
+        state = lambda: {x["text"]: x["state"] for x in kept()["remarks"]}
+        r = e.api("windowApprove", compositionId=one)
+        assert {"Slower": "done", "Louder": "done"}.items() <= state().items()
+        assert e.api("windowApprove", compositionId=one, verdict="none", closed=r["closed"])["left"] == 0 and not kept()["approved"]
+        assert {"Slower": "waiting", "Louder": "waiting"}.items() <= state().items()
+        r = e.api("windowApprove", compositionId=one)
+        act(third, "reopen"); act(third, "done")
+        assert e.api("windowApprove", compositionId=one, verdict="none", closed=r["closed"])["left"] == 1
+        assert {"Slower": "waiting", "Louder": "done"}.items() <= state().items()
+
+        # a file that is changed beside the engine takes the approval back too, and what the person looked at counts
+        e.api("windowApprove", compositionId=one)
+        home = Path(kept()["folder"])
+        files, content = (e.api("windowOpen", compositionId=one)[k] for k in ("files", "content"))
+        (home / "exports").mkdir(exist_ok=True)
+        (home / "exports/film.mp4").write_text("a file that was made")
+        assert kept()["approved"]
+        (home / "assets").mkdir(exist_ok=True)
+        (home / "assets/note.txt").write_text("somebody was here")
+        assert not kept()["approved"]
+        assert e.api("windowOpen", compositionId=one)["content"] != content
+        e.refuses("windowApprove", "conflict", compositionId=one, files=files)
+        assert not kept()["approved"]
+        # one that was given before the files counted still stands
+        e.api("windowApprove", compositionId=one)
+        review = json.loads((home / ".review.json").read_text())
+        del review["files"]
+        (home / ".review.json").write_text(json.dumps(review))
+        assert kept()["approved"]
         e.api("windowApprove", compositionId=one)
         time.sleep(0.005)
         e.api("updateSettings", compositionId=one, name="One more")
@@ -127,7 +159,7 @@ with tempfile.TemporaryDirectory() as folder:
         e.api("deleteComposition", compositionId=one)
         e.refuses("windowRemarks", "not_found", compositionId=one)
         assert e.api("windowPutBack", compositionId=one, index=order.index(one))["name"] == "One more"
-        assert [x["id"] for x in e.api("listCompositions")] == order and len(kept()["remarks"]) == 2
+        assert [x["id"] for x in e.api("listCompositions")] == order and len(kept()["remarks"]) == 3
         e.refuses("windowPutBack", "conflict", compositionId=one)
 
         # changes by hand: all or none, turned round they go back, and what an agent changed since stays
@@ -160,11 +192,21 @@ with tempfile.TemporaryDirectory() as folder:
         assert [x["id"] for x in gone] == [one, three] and gone[1]["name"] == "Three" and (Path(gone[1]["folder"]) / "composition.json").exists(), gone
         e.api("windowPutBack", compositionId=one, index=0)
         assert [x["id"] for x in e.api("windowTrash")["compositions"]] == [three]
+        # an id that begins like another one is another one
+        root = Path(kept()["folder"]).parent
+        for id in ("boat", "boat-4k"):
+            shutil.copytree(root / two, root / id)
+            about = json.loads((root / id / "composition.json").read_text())
+            (root / id / "composition.json").write_text(json.dumps(dict(about, id=id, name=id)))
+        for id in ("boat", "boat-4k"):
+            e.api("deleteComposition", compositionId=id)
+        assert e.api("windowPutBack", compositionId="boat", index=0)["name"] == "boat"
+        assert e.api("windowPutBack", compositionId="boat-4k", index=0)["name"] == "boat-4k"
 
         # killed: all of it is there after
         e.stop()
         e = Engine(folder / "library", PORT)
-        assert [x["text"] for x in kept()["remarks"]] == ["Make it red", "Slower"]
+        assert [x["text"] for x in kept()["remarks"]] == ["Make it red", "Slower", "Louder"]
         names = [t["name"] for t in json.loads(next(l for l in ask(e.port, "/mcp", dict(jsonrpc="2.0", id=1, method="tools/list")).splitlines() if l.startswith("data: "))[6:])["result"]["tools"]]
         assert "remark_wait" in names and not any(n.startswith("window") for n in names)
     finally:

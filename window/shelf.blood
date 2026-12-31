@@ -25,7 +25,7 @@ fn shelf(aside: str, log: str, host: u64, chores: std.sync.Channel<Chore>, came:
                 for (id,_,_) in all { let _ = came.send(.Strip { id: id.clone(), dots: try { cut_up(std.sys.Fs.read("$folder/$id.jpg")?)? } catch { _ => [] } }); Wake.wake(host) }
             }
             .Picture { said, id, n, data } => { let path = "$aside/automedia-remark-${std.sys.Clock.wall().ns}.png"; let ok = try { std.sys.Fs.write_atomic(path,marked(data,said.at,n)?)?; true } catch { _ => false }; let _ = came.send(.Pictured { said, id, path: if ok { path } else { "" } }); Wake.wake(host) }
-            .Keep { path, text } => { let _ = try std.sys.Fs.write_atomic(path,text) }
+            .Keep { path, text } => { let _ = try std.sys.Fs.write_durable(path,text,.Ordered) }
             .Tidy { path } => { let _ = try std.sys.Fs.remove(path) }
             .Run { path } => outside(path,false,log)
             .Reveal { path } => outside(path,true,log)
@@ -69,18 +69,26 @@ fn marked(data: Vec<u8>, at: Option<(f32,f32)>, n: u64) -> Vec<u8> fails { image
 // ---- what the window remembers from one time to the next
 fn Auto.state(t: Auto) -> str {
     let l: Vec<str> = ["\"wall\":${t.wall}","\"loops\":${t.tape.loops}","\"loud\":${t.loud}","\"all\":${t.tape.all}","\"tools\":${t.tools}","\"sort\":${t.sort}","\"size\":${t.size.to_u64()}"]
-    if t.open is .Some(o) { l.push("\"open\":${quoted(o.id)}"); if !t.tape.playing { l.push("\"time\":${num_json(t.at_time()).encode()}") }; if t.saying is .Some(s) { if !s.text.is_empty() { let (x,y) = s.at ?? (-1.0,-1.0); l.push("\"saying\":{\"text\":${quoted(s.text.text)},\"x\":${num_json(x.to_f64()).encode()},\"y\":${num_json(y.to_f64()).encode()},\"time\":${num_json(s.time).encode()},\"to\":${num_json(s.to).encode()},\"about\":${quoted(s.about)}}") } } }
+    if t.open is .Some(o) { l.push("\"open\":${quoted(o.id)}"); if !t.tape.playing { l.push("\"time\":${num_json(t.at_time()).encode()}") } }
+    // words that were begun, the ones in the open box too: a crash doesn't lose them
+    let words: Vec<str> = []; for (id,s) in t.drafts { words.push(s.kept(id,false)) }; if t.sending is .Some((id,s)) { words.push(s.kept(id,false)) }
+    if t.open is .Some(o) { if t.saying is .Some(s) { if !s.text.is_empty() { words.push(s.kept(o.id,true)) } } }
+    if words.len() > 0 { l.push("\"words\":[${std.text.join(words,",")}]") }
     "{${std.text.join(l,",")}}\n"
 }
+fn Saying.kept(s: Saying, id: str, open: bool) -> str { let (x,y) = s.at ?? (-1.0,-1.0); "{\"of\":${quoted(id)},\"open\":$open,\"text\":${quoted(s.text.text)},\"x\":${num_json(x.to_f64()).encode()},\"y\":${num_json(y.to_f64()).encode()},\"time\":${num_json(s.time).encode()},\"to\":${num_json(s.to).encode()},\"about\":${quoted(s.about)}}" }
+fn said_before(s: std.json.Value) -> Saying { let x = number(s,"x").to_f32(); Saying { text: auto.look.Text.of(words_of(s,"text")), at: if x >= 0.0 { .Some((x,number(s,"y").to_f32())) } else { .None }, time: number(s,"time"), to: number(s,"to"), about: words_of(s,"about") } }
 /// What it was like when the window closed. It says which composition was open, or "".
 fn Auto.remembers(mut t: Auto, text: str) -> str {
     let v = std.json.Value.parse(text) ?? .Null; if v is .Null { return "" }
     t.tape.loops = automedia.library.flag(v,"loops"); t.tape.all = automedia.library.flag(v,"all"); t.loud = part(v,"loud") != yes_json(false); t.tools = automedia.library.flag(v,"tools")
     let sort = whole(v,"sort").to_u32(); if sort == BY_NAME || sort == MY_ORDER { t.sort = sort }; let size = number(v,"size").to_f32(); if size >= auto.look.size.TILE_MIN && size <= auto.look.size.TILE_MAX { t.size = size }
+    for x in list_in(v,"words") { t.drafts.push((words_of(x,"of"),said_before(x))) }
     if automedia.library.flag(v,"wall") { return "" }; t.was = v.clone(); words_of(v,"open")
 }
 /// The one that was open is there again: back to its time, and to what was being said.
 fn Auto.resumes(mut t: Auto, mut k: auto.look.Look) {
     let v = std.mem.replace(mut t.was,.Null); if v is .Null || !t.is_open(words_of(v,"open")) { return }; t.tape.go(number(v,"time")+0.0001)
-    if part(v,"saying") is .Object { .. } { let s = part(v,"saying"); let x = number(s,"x").to_f32(); t.saying = .Some(Saying { text: words_put(mut k,words_of(s,"text")), at: if x >= 0.0 { .Some((x,number(s,"y").to_f32())) } else { .None }, time: number(s,"time"), to: number(s,"to"), about: words_of(s,"about") }); k.focus_on(ask_id()) }
+    // the box that was open is open again. Nothing is sent by itself
+    for x in list_in(v,"words") { if automedia.library.flag(x,"open") { let id = words_of(x,"of"); let about = words_of(x,"about"); if t.takes(id,about) is .Some(d) { let q = d; at_end(mut k,mut q); t.saying = .Some(q); k.focus_on(ask_id()) } } }
 }

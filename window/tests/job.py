@@ -45,6 +45,19 @@ def window(folder, library, name, steps, env={}, opened="loop"):
     return subprocess.Popen([ROOT / "window/tools/hidden", ROOT / "window/start", "--open", opened, "--script", str(script)], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=(folder / (name + ".log")).open("w"), start_new_session=True)
 
 
+def windows(script):
+    """The windows that play this script now, by their numbers."""
+    l = []
+    for p in Path("/proc").iterdir():
+        try:
+            line = (p / "cmdline").read_bytes() if p.name.isdigit() else b""
+        except OSError:
+            continue
+        if str(script).encode() in line and b"automedia-window\0" in line:
+            l.append(int(p.name))
+    return l
+
+
 def started(folder):
     library = folder / "library"
     subprocess.run([sys.executable, ROOT / "window/tests/library.py", library], check=True)
@@ -120,10 +133,10 @@ def job(folder, pictures):
         def the_words_are_kept():
             return "And the boat" in kept.read_text()
         until(the_words_are_kept)
-        mine = [p for p in Path("/proc").iterdir() if p.name.isdigit() and (p / "cmdline").exists() and str(folder / "killed.txt").encode() in (p / "cmdline").read_bytes() and b"automedia-window\0" in (p / "cmdline").read_bytes()]
+        mine = windows(folder / "killed.txt")
         assert mine, "the window runs"
         for p in mine:
-            os.kill(int(p.name), 9)
+            os.kill(p, 9)
         w.wait(20)
         w = window(folder, library, "again", [shot("6-again"), "type  too", "key Enter", "wait 600"])
         assert w.wait(30) == 0, (folder / "again.log").read_text()

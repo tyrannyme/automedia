@@ -73,7 +73,7 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     std.sync.Channel.release(move calls); std.sync.Channel.release(move came); std.sync.Channel.release(move tunes); std.sync.Channel.release(move seen); std.sync.Channel.release(move chores); std.sync.Channel.release(move paint); std.sync.Channel.release(move unpack)
     let _ = std.sync.Mutex.into_inner(move reel); let _ = std.sync.Mutex.into_inner(move program)
     renewal.swaps(place,a.library != "" || a.port != "")
-    0
+    if w.failed { 1 } else { 0 }
 }
 /// The engine beside this window, and the library it is asked for.
 fn placed(a: Asked) -> Place needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
@@ -154,7 +154,7 @@ fn Live.send(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channel
         .Choose { save, name, pick } => if !l.off && l.choosing is .None { if auto.desktop.choose(save,name) { l.choosing = .Some(pick) } else { w.app.look.tell("The desktop could not ask for a file. Drop it on the window instead.","",0) } }
         .Send { said } => if w.app.tool.open is .Some(o) {
             let i = w.app.tool.at(); let n = o.said.len()+1; let film = l.film; let data: Option<Vec<u8>> = reel.with { mut r => if r.turn == film && i < r.count() { r.kept[i].clone() } else { .None } }
-            w.app.tool.saying = .None; l.waits += 1
+            l.waits += 1
             if data is .Some(d) { let _ = chores.send(.Picture { said, id: o.id.clone(), n, data: d }) } else { let _ = came.send(.Pictured { said, id: o.id.clone(), path: "" }) }
         }
     } }

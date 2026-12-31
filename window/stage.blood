@@ -131,7 +131,7 @@ fn Auto.asks(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, s: Saying
 fn Auto.reads_out(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, s: Said, n: u64, at: (f32,f32,f32,f32), w: f32, h: f32) {
     let (x,y,a,b) = at; let still = if t.open is .Some(o) { o.still() } else { true }
     let text = if s.text == "" { "Look at this spot" } else { s.text.clone() }; for q in s.replies { text = "$text\n\n${if q.by == "person" { "You" } else { "Your agent" }}: ${q.text}" }
-    let under: Vec<str> = [t.stands_how(s,still)]; let acts: Vec<auto.look.Few> = if s.state == "done" { [few("Open again",REOPEN),few("Delete",UNSAY)] } else { [few("Answer",WRITE_BACK),few("Close",DONE),few("Delete",UNSAY)] }
+    let under: Vec<str> = [t.stands_how(s,still)]; let acts: Vec<auto.look.Few> = if s.state == "done" { [few("Open again",REOPEN),few("Delete",UNSAY)] } else { [few(if t.begun(s.id) { "Go on writing" } else { "Answer" },WRITE_BACK),few("Close",DONE),few("Delete",UNSAY)] }
     let tall = auto.look.said_tall(mut v,n,text,under); let (px,py): (f32,f32) = if s.marks.len() > 0 { s.marks[0] } else { (0.5,0.5) }; let sx = x+a*px; let sy = y+b*py
     for (mx,my) in s.marks { anywhere(mut v,"m$mx $my",(x+a*mx-9.0,y+b*my-9.0,18.0,18.0),w,h) { mut v => auto.look.chip(mut v,"n",n) } }
     let wide = auto.look.size.SAID; let left = if sx+16.0+wide > w-60.0 { sx-16.0-wide } else { sx+16.0 }
@@ -152,17 +152,19 @@ fn ago_ms(now: u64, then: u64) -> str {
 
 /// Begins to say something, at a spot or about what is on the screen: the stretch that is chosen, or this moment.
 fn Auto.says(mut t: Auto, mut k: auto.look.Look, at: Option<(f32,f32)>) {
-    let was = if t.saying is .Some(s) { s.clone() } else { Saying { text: auto.look.Text.of("") } }; let (a,b) = t.tape.stretch ?? (t.tape.now,0.0)
-    if was.about == "" { was.time = if t.tape.stretch is .Some(_) { a } else { t.at_time() }; was.to = b; if at is .Some(p) { was.at = .Some(p) } }
+    let was = if t.saying is .Some(s) { s.clone() } else { Saying { text: auto.look.Text.of("") } }; let (a,b) = t.tape.stretch ?? (t.tape.now,0.0); let goes_on = false
+    // words that were begun are there again, with their spot and their moment. A click gives them another
+    if t.saying is .None { if t.open is .Some(o) { let id = o.id.clone(); if t.takes(id,"") is .Some(d) { was = d; at_end(mut k,mut was); goes_on = at is .None; if goes_on { t.tape.go(was.time+0.0001) } } } }
+    if was.about == "" && !goes_on { was.time = if t.tape.stretch is .Some(_) { a } else { t.at_time() }; was.to = b; if at is .Some(p) { was.at = .Some(p) } }
     if t.trouble is .Some(q) { if q.what == .Page && was.text.is_empty() { was.text = words_put(mut k,"It can’t be drawn: ${q.why}") } }
     t.reading = ""; t.tape.playing = false; t.saying = .Some(was); k.focus_on(ask_id())
 }
 /// The beginning of the picture that is up.
 fn Auto.at_time(t: Auto) -> f64 { if t.open is .Some(o) { t.at().to_f64()/o.fps.to_f64() } else { 0.0 } }
 /// Opens a remark: the film goes to where it was made.
-fn Auto.reads(mut t: Auto, id: str) {
+fn Auto.reads(mut t: Auto, mut k: auto.look.Look, id: str) {
     let .Some(o) = t.open else { return }
-    for s in o.said { if s.id == id { t.saying = .None; t.reading = id.clone(); t.tape.playing = false; t.tape.go(s.time); if t.panel != REMARKS && t.panel != 0 { t.panel = REMARKS } } }
+    for s in o.said { if s.id == id { t.keeps_words(mut k); t.reading = id.clone(); t.tape.playing = false; t.tape.go(s.time); if t.panel != REMARKS && t.panel != 0 { t.panel = REMARKS } } }
 }
 /// A click on the picture says: this, here. A drag moves it once it is bigger than its room.
 fn Auto.staged(mut t: Auto, mut k: auto.look.Look, q: auto.look.Touch) {

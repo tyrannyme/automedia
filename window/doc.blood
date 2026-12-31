@@ -17,7 +17,8 @@ struct Open {
     fps: u64 = 30
     seconds: f64 = 1.0
     ground: str = "transparent"
-    seen: str = ""                       // when it was last changed: what the person approves
+    seen: str = ""                       // when it was last changed,
+    files: str = ""                      // and a print of its files: what the person approves
     folder: str = ""
     approved: bool = false
     busy: str = ""                       // the agent that works on it now,
@@ -32,6 +33,7 @@ struct Open {
     count: u64 = 1
     layers: Vec<Layer> = []
     points: Vec<Point> = []
+    content: str = ""                    // a print of the files its page is made of
     look: str = ""                       // what its pictures depend on,
     heard: str = ""                      // and its sound
 }
@@ -67,7 +69,7 @@ fn Said.last(s: Said) -> Option<Reply> { let n = s.replies.len(); if n > 0 && s.
 
 fn Open.of(v: std.json.Value) -> Open {
     let a = part(v,"about"); let lease = part(v,"lease")
-    let o = Open { id: words_of(a,"id"), name: words_of(a,"name"), w: std.num.max<u64>(1,whole(a,"width")), h: std.num.max<u64>(1,whole(a,"height")), fps: std.num.max<u64>(1,whole(a,"fps")), seconds: number(a,"durationSeconds"), ground: words_of(a,"background"), seen: words_of(a,"updatedAt"), folder: words_of(v,"folder"), approved: automedia.library.flag(v,"approved"), busy: words_of(lease,"holder"), until: words_of(lease,"until") }
+    let o = Open { id: words_of(a,"id"), name: words_of(a,"name"), w: std.num.max<u64>(1,whole(a,"width")), h: std.num.max<u64>(1,whole(a,"height")), fps: std.num.max<u64>(1,whole(a,"fps")), seconds: number(a,"durationSeconds"), ground: words_of(a,"background"), seen: words_of(a,"updatedAt"), files: words_of(v,"files"), content: words_of(v,"content"), folder: words_of(v,"folder"), approved: automedia.library.flag(v,"approved"), busy: words_of(lease,"holder"), until: words_of(lease,"until") }
     o.tracks = list_in(part(v,"media"),"tracks"); o.marks = list_in(part(v,"media"),"markers"); o.knobs = list_in(part(v,"controls"),"controls"); o.late = list_in(v,"activity")
     for x in list_in(v,"lost") { o.lost.push(x.as_str() ?? "") }; for r in list_in(v,"remarks") { o.said.push(Said.of(r)) }
     o.sorts_out(); o
@@ -85,7 +87,7 @@ fn Open.sorts_out(mut o: Open) {
     for p in o.marks { o.points.push(Point { id: words_of(p,"id"), at: number(p,"timeSeconds"), name: words_of(p,"label") }) }
     o.points.sort_by { a, b => if a.at < b.at { .Less } else if a.at > b.at { .Greater } else { .Equal } }
     for k in o.knobs { keys.push("${words_of(k,"id")}=${part(k,"value").encode()}") }
-    o.look = "${o.w} ${o.h} ${o.fps} ${o.seconds} ${o.ground} ${std.text.join(keys," ")}"; o.heard = "${o.seconds} ${std.text.join(loud," ")}"
+    o.look = "${o.content} ${o.w} ${o.h} ${o.fps} ${o.seconds} ${o.ground} ${std.text.join(keys," ")}"; o.heard = "${o.content} ${o.seconds} ${std.text.join(loud," ")}"
 }
 fn Open.clear(o: Open) -> bool { o.ground == "transparent" || o.ground.len() == 9 }
 fn Open.still(o: Open) -> bool { o.count < 2 }

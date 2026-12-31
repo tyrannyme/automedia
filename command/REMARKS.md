@@ -43,10 +43,11 @@ remarks. Any change to the composition after that takes the approval back.
 - `windowRemarks`: all remarks of one.
 - `windowRemark`: `act` is `make`, `write back`, `done`, `reopen`, `delete`, `put back` or `restore`. `restore` takes a step
   back and is refused when something else happened to the remark since.
-- `windowApprove`: `verdict` is `ready` or `none`. `seen` is the `updatedAt` the person looked at. Gives `closed`, what it closed, for undo.
+- `windowApprove`: `verdict` is `ready` or `none`. `seen` is the `updatedAt` and `files` the print of the files the person looked at: it is refused when either
+  is another one now. Gives `closed`, what it closed. With `none` and that list those remarks are open again, and `left` counts the ones something happened to since.
 - `windowPutBack`: gets a composition out of the trash, at `index`.
 
 ## On disk
 
 `<composition>/.remarks/<id>.json` and `<id>.png`. A deleted remark is called `<id>.gone`. The approval is `<composition>/.review.json`, and stands
-while its `seen` is the composition's `updatedAt`. Nothing here goes into an export or a saved project.
+while its `seen` is the composition's `updatedAt` and nobody changed the files beside it: `files` is a print of their names, lengths and times. Nothing here goes into an export or a saved project.

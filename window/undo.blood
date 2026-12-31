@@ -14,8 +14,10 @@ enum Step {
     Judge { id: str, act: str, remark: str, text: str, was: std.json.Value }
     /// The remark goes from how it is now to how it was.
     Restore { id: str, to: std.json.Value, now: std.json.Value }
-    Approve { id: str, seen: str }
-    Unapprove { id: str, closed: Vec<std.json.Value> }
+    /// `seen` and `files` are how it was when they looked. Any other way it is refused.
+    Approve { id: str, seen: str, files: str }
+    /// `closed` are the remarks that the approval closed: they are open again.
+    Unapprove { id: str, seen: str, files: str, closed: Vec<std.json.Value> }
 }
 @derive(Copy, Eq) enum Way { New, Back, Again }
 /// What an answer is for.
@@ -54,8 +56,8 @@ fn Step.call(s: Step) -> (str,str) {
         .Resay { id, remark } => ("windowRemark","{\"compositionId\":${quoted(id)},\"act\":\"put back\",\"remark\":${quoted(remark)}}")
         .Judge { id, act, remark, text, was: _ } => ("windowRemark","{\"compositionId\":${quoted(id)},\"act\":${quoted(act)},\"remark\":${quoted(remark)},\"text\":${quoted(text)}}")
         .Restore { id, to, now } => ("windowRemark","{\"compositionId\":${quoted(id)},\"act\":\"restore\",\"to\":${to.encode()},\"was\":${quoted(words_of(now,"updatedAt"))}}")
-        .Approve { id, seen } => ("windowApprove",if seen == "" { "{\"compositionId\":${quoted(id)}}" } else { "{\"compositionId\":${quoted(id)},\"seen\":${quoted(seen)}}" })
-        .Unapprove { id, closed: _ } => ("windowApprove","{\"compositionId\":${quoted(id)},\"verdict\":\"none\"}")
+        .Approve { id, seen, files } => ("windowApprove","{\"compositionId\":${quoted(id)},\"seen\":${quoted(seen)},\"files\":${quoted(files)}}")
+        .Unapprove { id, closed, .. } => ("windowApprove","{\"compositionId\":${quoted(id)},\"verdict\":\"none\",\"closed\":${std.json.encode(closed)}}")
     }
 }
 /// The step that takes it back, now that the engine has answered.
@@ -70,8 +72,8 @@ fn Step.back(s: Step, answer: std.json.Value) -> Step {
         .Resay { id, remark } => Step.Unsay { id, remark }
         .Judge { id, act: _, remark: _, text: _, was } => Step.Restore { id, to: was, now: part(answer,"remark") }
         .Restore { id, to, now } => Step.Restore { id, to: now, now: to }
-        .Approve { id, seen: _ } => Step.Unapprove { id, closed: list_in(answer,"closed") }
-        .Unapprove { id, closed: _ } => Step.Approve { id, seen: "" }
+        .Approve { id, seen, files } => Step.Unapprove { id, seen, files, closed: list_in(answer,"closed") }
+        .Unapprove { id, seen, files, closed: _ } => Step.Approve { id, seen, files }
     }
 }
 /// What to say when it's done.
@@ -94,6 +96,36 @@ fn Step.about(s: Step) -> str {
     match s.clone() { .Hand { id, .. } => id, .Say { id, .. } => id, .Unsay { id, .. } => id, .Resay { id, .. } => id, .Judge { id, .. } => id, .Restore { id, .. } => id, .Approve { id, .. } => id, .Unapprove { id, .. } => id, _ => "" }
 }
 
+/// How much of the memory it takes, about.
+fn Step.weight(s: Step) -> u64 { let (_,input) = s.call(); input.len()+(match s { .Judge { was, .. } => was.encode().len(), .Say { picture, .. } => picture.len(), .Restore { now, .. } => now.encode().len(), _ => 0u64 }) }
+/// One more step that can be taken back, or done again. What was done together stays together, also when the oldest
+/// have to go: there are 400 steps at most, and 32 MB. The last one always stays.
+struct Trail { all: Vec<(u64,Step)> = [], weighs: Vec<u64> = [], room: u64 = 33554432 }
+fn Trail.push(mut t: Trail, group: u64, s: Step) {
+    t.all.push((group,s.clone())); t.weighs.push(s.weight())
+    let sum = 0u64; for w in t.weighs { sum += w }; let n = 0u64; let last = t.all[t.all.len()-1].0
+    while n < t.all.len() && t.all[n].0 != last && (sum > t.room || t.all.len()-n > 400) { let g = t.all[n].0; while t.all[n].0 == g { sum -= t.weighs[n]; n += 1 } }
+    if n > 0 { t.all = t.all.slice(n,t.all.len()); t.weighs = t.weighs.slice(n,t.weighs.len()) }
+}
+/// A step that could not be taken back stands where it was: before those that were done after it.
+fn Trail.again(mut t: Trail, group: u64, s: Step) {
+    let at = t.all.len(); while at > 0 && t.all[at-1].0 == group { at -= 1 }; t.all.insert(at,(group,s.clone())) ?? (); t.weighs.insert(at,s.weight()) ?? ()
+}
+/// The last thing that was done, all of it: the newest step first.
+fn Trail.pop(mut t: Trail) -> Vec<(u64,Step)> {
+    let n = t.all.len(); let l: Vec<(u64,Step)> = []; if n == 0 { return l }; let group = t.all[n-1].0
+    while n > 0 && t.all[n-1].0 == group { n -= 1; l.push(t.all[n].clone()) }; t.all = t.all.slice(0,n); t.weighs = t.weighs.slice(0,n); l
+}
+fn Trail.clear(mut t: Trail) { t.all.clear(); t.weighs.clear() }
+fn Trail.len(t: Trail) -> u64 { t.all.len() }
+
+test "the trail has room for so much, never splits what was done together, and always keeps the last" {
+    let big = Step.Say { id: "x", input: std.text.repeat("a",1000), picture: "" }; let t = Trail { room: 3500 }
+    for g in 1..4u64 { t.push(g,big) }; assert t.len() == 3; t.push(4,big); assert t.len() == 3 && t.all[0].0 == 2
+    t.push(5,big); t.push(5,big); t.push(5,big); t.push(5,big); assert t.len() == 4 && t.all[0].0 == 5; assert t.pop().len() == 4 && t.len() == 0
+    t.push(7,big); t.again(7,Step.Unsay { id: "x", remark: "r" }); assert t.pop()[0].1 is .Say { .. }
+    for g in 0..450u64 { t.push(g,Step.Unsay { id: "x", remark: "r" }) }; assert t.len() <= 400 && t.all[t.len()-1].0 == 449
+}
 test "each step knows its way back" {
     let a = Step.Delete { id: "x", name: "X", index: 3 }; let b = a.back(.Null); assert b.call().1 == "{\"compositionId\":\"x\",\"index\":3}"; assert b.back(.Null).call().0 == "deleteComposition"
     let was = std.json.Value.parse("{\"id\":\"r\",\"updatedAt\":\"1\"}") ?? .Null; let now = std.json.Value.parse("{\"remark\":{\"id\":\"r\",\"updatedAt\":\"2\"}}") ?? .Null

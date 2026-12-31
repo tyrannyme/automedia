@@ -22,7 +22,7 @@ pub struct Remark {
 }
 /// The person's verdict, on the composition as it was at `seen`.
 @derive(std.Json)
-struct Review { verdict: str, at: str, seen: str }
+struct Review { verdict: str, at: str, seen: str, files: Option<str> }
 
 const PERSON: str = "person"
 const KEEPS: i64 = 1800                  // seconds an agent keeps what it took
@@ -55,10 +55,18 @@ fn remarks_of(mut store: Store, id: str) -> Vec<Remark> needs { std.sys.Fs, std.
     l.sort_by { a, b => if a.createdAt < b.createdAt { .Less } else if a.createdAt > b.createdAt { .Greater } else if a.id < b.id { .Less } else { .Greater } }
     l
 }
+/// What lies in its folder, so that files somebody changed without the engine are noticed too: names, lengths and times. Not what was exported.
+pub fn look_of(root: str, id: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed } {
+    let names: Vec<str> = []; let l: Vec<str> = []; files(root,"$id/",mut names,0)?
+    for n in names { if !n.starts_with("$id/exports/") && n != "$id/composition.json" { let s = std.sys.Fs.stat("$root/$n")?; l.push("$n ${s.len} ${s.modified.ns}") } }
+    l.sort(); l
+}
+fn printed(l: Vec<str>) -> str { std.enc.hex_32(std.crypto.sha256(std.text.join(l,"\n"))) }
+fn print_of(root: str, id: str) -> str needs { std.sys.Fs } { printed(look_of(root,id) ?? []) }
 /// The person approved it, and nothing was changed since.
 fn approved(root: str, doc: Composition) -> bool needs { std.sys.Fs } {
     let r = std.json.decode<Review>(std.sys.Fs.read_text("$root/${doc.id}/.review.json") ?? "") ?? { return false }
-    r.verdict == "ready" && r.seen == doc.updatedAt
+    r.verdict == "ready" && r.seen == doc.updatedAt && (r.files is .None || r.files == .Some(print_of(root,doc.id)))
 }
 fn uuid() -> str needs { std.sys.Random } fails { std.os.Errno } {
     let b = std.sys.Random.bytes(16)?; b[6] = b[6]&15|64; b[8] = b[8]&63|128; let h = std.enc.hex_str(b)

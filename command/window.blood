@@ -6,6 +6,8 @@ fn only_sound(root: str, id: str) -> bool needs { std.sys.Fs } {
     let l = (media(root,id) ?? { return false }).tracks; for t in l { let k = string(t,"kind"); if k != "music" && k != "audio" { return false } }; l.len() > 0
 }
 
+/// Whose folder in the trash this is: its name is the id, when it was deleted, and a number. An id may begin like another one.
+fn thrown(name: str) -> str { let p = name.split("-"); if p.len() < 3 { "" } else { std.text.join(p.slice(0,p.len()-2),"-") } }
 /// What the window does for the person. Not offered to agents; it can change with any version.
 fn window_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { auto.formats.Reader, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Random }
     fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed, std.os.Errno } {
@@ -27,7 +29,7 @@ fn window_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { a
         for (at,file) in names {
             if rows.len() >= 500 { break }
             let doc = try { std.json.decode<Composition>(std.sys.Fs.read_text("$trash/$file/composition.json")?)? } catch { _ => continue }
-            if !file.starts_with("${doc.id}-") || seen.contains(doc.id) || std.sys.Fs.exists(safe(root,doc.id)?)? { continue }
+            if thrown(file) != doc.id || seen.contains(doc.id) || std.sys.Fs.exists(safe(root,doc.id)?)? { continue }
             seen.push(doc.id.clone()); rows.push("{\"id\":${std.json.encode(doc.id)},\"name\":${std.json.encode(doc.name)},\"at\":${std.json.encode(at)},\"folder\":${std.json.encode("$trash/$file")}}")
         }
         return "{\"compositions\":[${std.text.join(rows,",")}]}"
@@ -37,7 +39,7 @@ fn window_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { a
     if name == "windowPutBack" {
         if !valid(id) || std.sys.Fs.exists(safe(root,id)?)? { fail conflict("$id is there") }
         let found = ""; let trash = "$root/.trash"
-        if std.sys.Fs.exists(trash)? { for f in std.sys.Fs.list(trash)? { if f.kind is .Dir && f.name.starts_with("$id-") && f.name > found { found = f.name.clone() } } }
+        if std.sys.Fs.exists(trash)? { for f in std.sys.Fs.list(trash)? { if f.kind is .Dir && thrown(f.name) == id && f.name > found { found = f.name.clone() } } }
         if found == "" { fail missing("$id is not in the trash") }
         std.sys.Fs.rename("$trash/$found",safe(root,id)?)?
         let ids: Vec<str> = []; for x in order(root)?.ids { if x != id { ids.push(x.clone()) } }
@@ -57,19 +59,24 @@ fn window_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { a
         return "{\"remarks\":[${std.text.join(rows,",")}],\"folder\":${std.json.encode("$root/$id")},\"approved\":${approved(root,doc)},\"lease\":${std.json.encode(lease(store,id))}}"
     }
     if name == "windowApprove" {
-        let yes = req.str_or("verdict","ready")? == "ready"; let closed: Vec<str> = []
+        let yes = req.str_or("verdict","ready")? == "ready"; let closed: Vec<str> = []; let left = 0u64
         if yes {
-            if req.str_or("seen",doc.updatedAt)? != doc.updatedAt { fail conflict("It changed since you looked. Look again, then approve it.") }
-            std.sys.Fs.write_durable(safe(root,"$id/.review.json")?,"${std.json.encode(Review { verdict: "ready", at: now(), seen: doc.updatedAt.clone() })}\n",.Ordered)?
+            let files = print_of(root,id)
+            if req.str_or("seen",doc.updatedAt)? != doc.updatedAt || req.str_or("files",files)? != files { fail conflict("It changed since you looked. Look again, then approve it.") }
+            std.sys.Fs.write_durable(safe(root,"$id/.review.json")?,"${std.json.encode(Review { verdict: "ready", at: now(), seen: doc.updatedAt.clone(), files: .Some(files) })}\n",.Ordered)?
             for x in remarks_of(mut store,id)? {
                 if x.state == "done" { continue }
                 let r = x.clone()
                 let was = encoded(r); r.state = "done"; r.takenBy = .None; r.takenAt = .None; r.updatedAt = now(); store_remark(root,id,r)?
                 closed.push("{\"to\":$was,\"was\":\"${r.updatedAt}\"}")
             }
-        } else { let f = safe(root,"$id/.review.json")?; if std.sys.Fs.exists(f)? { std.sys.Fs.remove(f)? } }
+        } else {
+            let f = safe(root,"$id/.review.json")?; if std.sys.Fs.exists(f)? { std.sys.Fs.remove(f)? }
+            // the remarks it closed are open again, but for those that something happened to since
+            for c in values(req,"closed")? { let to = std.json.decode<Remark>((c.get("to") ?? .Null).encode())?; let now = holder_of(mut store,to.id) ?? { left += 1; continue }; if now.0 == id && now.1.updatedAt == string(c,"was") { store_remark(root,id,to)? } else { left += 1 } }
+        }
         store.news += 1; record(mut store,id,if yes { "approve" } else { "take_back_approval" },"{\"by\":\"person\"}")?
-        return "{\"approved\":$yes,\"closed\":[${std.text.join(closed,",")}]}"
+        return "{\"approved\":$yes,\"closed\":[${std.text.join(closed,",")}],\"left\":$left}"
     }
     if name != "windowRemark" { fail missing("unknown operation $name") }
     let act = req.field("act")?.as_str()?; let file = ""
@@ -117,8 +124,10 @@ fn everything(mut store: Store, doc: Composition) -> str needs { std.sys.Fs, std
         if !std.sys.Fs.exists(safe(root,"$id/$path")?)? { lost.push(string(t,"id")) }
     }
     let said: Vec<str> = []; for r in remarks_of(mut store,id)? { said.push(encoded(r)) }
+    // `files` changes with every file, `content` only with those the page is made of
+    let all = look_of(root,id)?; let print = printed(all); let content: Vec<str> = []; for x in all { if !x.starts_with("$id/media.json ") && !x.starts_with("$id/controls.json ") { content.push(x.clone()) } }; store.looks_at = .Some((id.clone(),print.clone()))
     let log = activity(root,id)?; let late: Vec<str> = []; for i in (if log.len() > 40 { log.len()-40 } else { 0 })..log.len() { late.push(log[i].encode()) }
-    "{\"about\":${std.json.encode(doc)},\"media\":${std.json.encode(m)},\"controls\":${std.json.encode(controls(root,id)?)},\"lost\":${std.json.encode(lost)},\"remarks\":[${std.text.join(said,",")}],\"activity\":[${std.text.join(late,",")}],\"folder\":${std.json.encode("$root/$id")},\"approved\":${approved(root,doc)},\"lease\":${std.json.encode(lease(store,id))}}"
+    "{\"about\":${std.json.encode(doc)},\"media\":${std.json.encode(m)},\"controls\":${std.json.encode(controls(root,id)?)},\"lost\":${std.json.encode(lost)},\"remarks\":[${std.text.join(said,",")}],\"activity\":[${std.text.join(late,",")}],\"folder\":${std.json.encode("$root/$id")},\"approved\":${approved(root,doc)},\"files\":\"$print\",\"content\":\"${printed(content)}\",\"lease\":${std.json.encode(lease(store,id))}}"
 }
 
 /// One thing the person changed: a track, a marker, a control or a setting. Null is for one that isn't there. Turned round it is the way back.

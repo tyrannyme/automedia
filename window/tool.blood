@@ -37,6 +37,8 @@ struct Draft { id: u32, text: str }
 /// A value in the hand: `to` is what it is now, `from` what it was.
 struct Pull { id: u32, x: f32 = 0.0, from: std.json.Value, to: std.json.Value }
 @derive(Copy) struct Press { x: f32, y: f32, cx: f32, cy: f32, moved: bool = false }
+/// One undo or redo of all that was done together: how many steps it has, and what came of them.
+struct Round { group: u64, all: u64, done: u64 = 0, lost: u64 = 0, kept: u64 = 0, why: str = "" }
 enum Pick { File, Project, SaveAs }
 /// Letters that came one after another while no field is open, and how things stood before the first. Each may have been a key of its own.
 @derive(Copy) struct Before { at: u64, tools: bool, panel: u32, loops: bool, all: bool, loud: bool, zoom: f32, cx: f32, cy: f32, group: u64 }
@@ -83,7 +85,6 @@ struct Auto {
     filmed: str = ""
     tune: u64 = 0                        // and what must be mixed
     mixed: str = ""
-    files: u64 = 0                       // counts changes to its files
     stale: bool = false                  // it was changed by someone
     old_rows: bool = false
     asking: bool = false
@@ -98,6 +99,8 @@ struct Auto {
     picked: str = ""
     loud: bool = true
     saying: Option<Saying> = .None
+    sending: Option<(str,Saying)> = .None   // it is on its way to the engine, about this composition
+    drafts: Vec<(str,Saying)> = []       // words that were begun and not sent, each with the composition they are about
     reading: str = ""                    // the remark that is opened
     panel: u32 = 0
     last_panel: u32 = VALUES             // what the panel shows while it slides away
@@ -114,8 +117,9 @@ struct Auto {
     pull: Option<Pull> = .None
     naming: Option<Naming> = .None
     // changes
-    undo: Vec<(u64,Step)> = []
-    redo: Vec<(u64,Step)> = []
+    undo: Trail = Trail {}
+    redo: Trail = Trail {}
+    round: Option<Round> = .None         // what is being undone or done again now
     due: Vec<Way> = []                   // undo was pressed while something was on its way
     out: u64 = 0
     group: u64 = 0
@@ -150,7 +154,7 @@ fn Auto.to(mut t: Auto, id: str) {
 /// From the wall back to what is open.
 fn Auto.goes_back(mut t: Auto) { if t.wall { t.wall = false; t.leaves = !t.fresh; t.fresh = false } }
 fn Auto.to_wall(mut t: Auto, mut k: auto.look.Look) {
-    let leaves = !t.wall; t.wall = true; t.tape.playing = false; t.saying = .None; t.reading = ""; t.hall.choose_none(); if t.nth() is .Some(i) { t.hall.last = .Some(t.rows[i].n) }
+    let leaves = !t.wall; t.wall = true; t.tape.playing = false; t.keeps_words(mut k); t.reading = ""; t.hall.choose_none(); if t.nth() is .Some(i) { t.hall.last = .Some(t.rows[i].n) }
     t.hangs(); if t.hall.last is .Some(n) { t.seek = .Some(n); t.hall.choose(n,false,false); t.hall.choose_none() }     // the arrow keys begin there
     if leaves && !k.cuts && !k.still && !k.by_keys() { if t.open is .Some(o) { t.went = t.square(k,o); t.went_for = 0 } }
 }
@@ -167,10 +171,10 @@ fn Auto.take(mut t: Auto, mut k: auto.look.Look, move o: Open) {
     }
     let at = if t.from_new is .Some(_) { t.moment } else { 0.0 }
     if !t.is_open(o.id) {
-        let old = t.tape.clone(); t.tape = auto.time.Time { loops: old.loops, all: old.all }
+        t.keeps_words(mut k); let old = t.tape.clone(); t.tape = auto.time.Time { loops: old.loops, all: old.all }
         if t.from_new is .Some(q) { if t.thumbs.get_cloned(q) is .Some(p) { let n = t.number_of(o.id); let _ = t.thumbs.remove(q); t.thumbs.insert(n,p); if t.wall { let from = t.hall.spot(hall_id(),q); t.flies(mut k,o,from,small_id()) } } }
         else if t.wall { if t.numbers.get_cloned(o.id) is .Some(n) { let from = t.hall.spot(hall_id(),n); t.flies(mut k,o,from,small_id()) } }
-        t.picked = ""; t.saying = .None; t.reading = ""; t.draft = .None; t.pull = .None; t.zoom = 1.0; t.cx = 0.5; t.cy = 0.5; t.made.clear(); t.made_at = .None; t.files = 0; t.format = ""; t.wall = false; t.fresh = false; t.from_new = .None; t.half = false; t.late = false; k.settled()
+        t.picked = ""; t.reading = ""; t.draft = .None; t.pull = .None; t.zoom = 1.0; t.cx = 0.5; t.cy = 0.5; t.made.clear(); t.made_at = .None; t.format = ""; t.wall = false; t.fresh = false; t.from_new = .None; t.half = false; t.late = false; k.settled()
         if t.panel == EXPORT { t.asks_made(o.id) }
     }
     if t.trouble is .Some(q) { if q.what != .Page { t.trouble = .None } }
@@ -185,44 +189,57 @@ fn Auto.sends(mut t: Auto, way: Way, group: u64, s: Step) {
     // what was undone says so where people read what happened
     let told = s.clone(); if s is .Hand { id, say, turns } { if way == .Back { told = Step.Hand { id: id.clone(), say: "Undone: $say", turns: turns.clone() } } }
     let (name,input) = told.call(); t.out += 1; t.call(.Stepped { way, group, step: s.clone() },name,input)
-    if s is .Unapprove { id, closed } { for c in closed { let r = "{\"compositionId\":${quoted(id)},\"act\":\"restore\",\"to\":${part(c,"to").encode()},\"was\":${quoted(words_of(c,"was"))}}"; t.call(.Nothing,"windowRemark",r) } }
 }
 /// Undo or redo: all that was done together goes together.
 fn Auto.turns_back(mut t: Auto, way: Way) {
     if t.out > 0 { t.due.push(way); return }
-    let l = if way == .Back { t.undo.clone() } else { t.redo.clone() }; if l.len() == 0 { return }
-    let group = l[l.len()-1].0; let n = l.len()
-    while n > 0 && l[n-1].0 == group {
-        n -= 1; let s = l[n].1.clone(); let id = s.about()
+    let l = if way == .Back { t.undo.pop() } else { t.redo.pop() }; if l.len() == 0 { return }
+    t.round = .Some(Round { group: l[0].0, all: l.len() })
+    for (group,s) in l {
+        let id = s.about()
         // what changes is on the screen when it changes
         if id != "" && !(t.is_open(id) && !t.wall) { t.to(id) }
         t.sends(way,group,s)
     }
-    if way == .Back { t.undo = l.slice(0,n) } else { t.redo = l.slice(0,n) }
+}
+/// The last answer to an undo of many things: it says how many came back, and never that all did when some didn't.
+fn Auto.tells(mut t: Auto, mut k: auto.look.Look, r: Round, way: Way) {
+    if r.done+r.lost+r.kept < r.all { t.round = .Some(r.clone()); return }; t.round = .None; if r.lost+r.kept == 0 || r.all == 1 { return }; k.hush()
+    let what = if way == .Back { "undone" } else { "done again" }
+    if r.kept > 0 { k.keep("${r.done} of ${r.all} are $what. The rest didn’t work: ${r.why}",if way == .Back { "Undo the rest" } else { "Do the rest" },if way == .Back { UNDO } else { REDO }) }
+    else { k.keep("${r.done} of ${r.all} are $what. Someone changed the rest since.") }
 }
 /// The engine did it.
 fn Auto.stepped(mut t: Auto, mut k: auto.look.Look, way: Way, group: u64, s: Step, value: std.json.Value) {
     if t.out > 0 { t.out -= 1 }
     let back = s.back(value)
-    if way == .Back { t.redo.push((group,back)) } else { if way == .New { t.redo.clear() }; t.undo.push((group,back)); if t.undo.len() > 400 { t.undo = t.undo.slice(200,t.undo.len()) } }
-    let many: u64 = 0; for (g,_) in (if way == .Back { t.redo.clone() } else { t.undo.clone() }) { if g == group { many += 1 } }
+    if way == .Back { t.redo.push(group,back) } else { if way == .New { t.redo.clear() }; t.undo.push(group,back) }
+    let many: u64 = 0; for (g,_) in (if way == .Back { t.redo.all.clone() } else { t.undo.all.clone() }) { if g == group { many += 1 } }
     let said = if many > 1 && s is .Delete { .. } { "$many compositions are deleted." } else if many > 1 && s is .PutBack { .. } { "$many compositions are back." } else { s.says(way) }
-    k.tell(said,if way == .Back { "Redo" } else { "Undo" },if way == .Back { REDO } else { UNDO })
+    // an approval that is taken back opens the remarks it closed, unless something happened to them since
+    let left = whole(value,"left"); if s is .Unapprove { .. } { if left > 0 { said = "No longer approved. ${if left == 1 { "One remark was" } else { "$left remarks were" }} changed since, and ${if left == 1 { "stays as it is" } else { "stay as they are" }}." } }
+    // of many it is said once, when the last has come back
+    let whole = true; if way != .New { if t.round is .Some(r) { if r.group == group { let q = r.clone(); q.done += 1; whole = q.done == q.all; t.tells(mut k,q,way) } } }
+    if whole { k.tell(said,if way == .Back { "Redo" } else { "Undo" },if way == .Back { REDO } else { UNDO }) }
     match s.clone() {
         .Hand { id, .. } => if t.is_open(id) { if t.out == 0 && !t.held() { t.take(mut k,Open.of(value)) } else { t.stale = true } }
         .Delete { id, .. } => { if t.is_open(id) { t.open = .None; t.to_wall(mut k) }; if t.before == id { t.before = "" }; t.old_rows = true }
-        .Say { .. } => { t.saying = .None; t.stale = true }
-        .Judge { .. } => { if t.saying is .Some(q) { if q.about != "" { t.saying = .None } }; t.stale = true }
+        .Say { .. } => { t.sending = .None; t.stale = true }
+        .Judge { act, .. } => { if act == "write back" { t.sending = .None }; t.stale = true }
         _ => { t.stale = true; t.old_rows = true }
     }
 }
 /// It could not, or would not.
 fn Auto.refused(mut t: Auto, mut k: auto.look.Look, tag: For, code: str, why: str) {
     match tag.clone() {
-        .Stepped { way, group: _, step } => {
+        .Stepped { way, group, step } => {
             if t.out > 0 { t.out -= 1 }; t.stale = true; t.old_rows = true; t.due.clear()
+            // words that didn't arrive wait where they were written
+            if way == .New { if step is .Say { .. } { t.returns(mut k) } else if step is .Judge { act, .. } { if act == "write back" { t.returns(mut k) } } }
+            // one that somebody else overtook can't be taken back any more. Any other can be tried again
+            let lost = code == "conflict" || code == "not_found"; if !lost { if way == .Back { t.undo.again(group,step) } else if way == .Again { t.redo.again(group,step) } }
+            if way != .New { if t.round is .Some(r) { if r.group == group && r.all > 1 { let q = r.clone(); if lost { q.lost += 1 } else { q.kept += 1; q.why = plain_line(why) }; t.tells(mut k,q,way); return } }; t.round = .None }
             k.keep(if code == "conflict" { if way == .New { "Someone changed this just now. Look again, then do it once more." } else { "Someone changed this since, so it can’t be ${if way == .Back { "undone" } else { "done again" }}." } } else { "That didn’t work: $why" })
-            let _ = step
         }
         .Rows => { t.asking_rows = false; t.trouble = .Some(Trouble { what: .Engine, why: why.clone() }) }
         .Open { id } => {
@@ -246,7 +263,7 @@ fn Auto.answered(mut t: Auto, mut k: auto.look.Look, tag: For, value: std.json.V
         .Stepped { way, group, step } => t.stepped(mut k,way,group,step,value)
         .Made { say } => {
             let id = words_of(value,"id"); if id == "" { id = words_of(value,"compositionId") }; let name = words_of(value,"name"); t.old_rows = true; if id == "" { return }
-            t.group += 1; t.redo.clear(); t.undo.push((t.group,Step.Delete { id: id.clone(), name, index: 0 })); t.to(id); k.tell(say,"Undo",UNDO)
+            t.group += 1; t.redo.clear(); t.undo.push(t.group,Step.Delete { id: id.clone(), name, index: 0 }); t.to(id); k.tell(say,"Undo",UNDO)
         }
         .Trash => { let l: Vec<(str,str)> = []; for x in list_in(value,"compositions") { let id = words_of(x,"id"); l.push((id.clone(),words_of(x,"name"))); let n = t.number_of("trash $id"); if !t.thumbs.contains(n) { t.wants.push(.Thumb { n, path: "${words_of(x,"folder")}/.automedia/thumbnail.png" }) } }; t.trash = .Some(l); t.fresh = false; t.wall = true; t.hangs() }
         .Exports { id } => if t.is_open(id) { t.made.clear(); for x in items_of(value) { t.made.push(Made { name: words_of(x,"fileName"), format: words_of(x,"format"), bytes: whole(x,"bytes"), at: whole(x,"mtimeMs") }) }; t.made.sort_by { a, b => if a.at > b.at { .Less } else if a.at < b.at { .Greater } else { .Equal } } }
@@ -280,7 +297,7 @@ fn Auto.changed(mut t: Auto, mut k: auto.look.Look, id: str, what: str, value: s
     if what == "thumbnail_ready" { if t.numbers.get_cloned(id) is .Some(n) { t.wants.push(.Thumb { n, path: "${t.library}/compositions/$id/.automedia/thumbnail.png" }); drop(mut t.undrawn,n) }; return }
     if what == "thumbnail_error" { if t.numbers.get_cloned(id) is .Some(n) { if !t.undrawn.contains(n) { t.undrawn.push(n) }; t.hangs() }; return }
     if what == "" { return }
-    t.old_rows = true; if t.is_open(id) { t.stale = true; if what == "write_file" || what == "delete_file" || what == "replace_composition" || what == "import_composition" || what == "import_asset" || what == "create_block" || what == "create_music_block" { t.files += 1 } }
+    t.old_rows = true; if t.is_open(id) { t.stale = true }
 }
 
 /// Once each time round: what was typed counts when its field is left, and what is old is fetched anew.
@@ -294,10 +311,11 @@ fn Auto.settles(mut t: Auto, mut k: auto.look.Look) -> bool {
     if t.draft is .Some(d) { if !k.has_focus(field_of(d.id)) { let (id,text) = (d.id,d.text.clone()); t.draft = .None; t.enters(mut k,id,text); news = true } }
     if t.out == 0 && t.due.len() > 0 { let w = t.due[0]; t.due = t.due.slice(1,t.due.len()); t.turns_back(w); news = true }
     if t.old_rows && !t.asking_rows { t.old_rows = false; t.asking_rows = true; t.call(.Rows,"windowLibrary","{}") }
+    if t.stale && t.open is .None { t.stale = false }
     if t.stale && !t.asking && t.out == 0 && !t.held() { if t.open is .Some(o) { let id = o.id.clone(); t.asking = true; t.stale = false; t.call(.Open { id: id.clone() },"windowOpen",me_json(id)) } }
     // the browsers load the page once the engine has what it shows
     if t.out == 0 { if t.open is .Some(o) {
-        let look = "${o.id} ${t.files} ${o.look}"; let heard = "${o.id} ${t.files} ${o.heard}"
+        let look = "${o.id} ${o.look}"; let heard = "${o.id} ${o.heard}"
         if look != t.filmed { t.filmed = look; t.turn += 1; news = true; if t.trouble is .Some(q) { if q.what == .Page { t.trouble = .None } } }; if heard != t.mixed { t.mixed = heard; t.tune += 1 }
     } }
     news
@@ -347,7 +365,7 @@ impl auto.look.Tool for Auto {
             }
             .Nth { id, n } => match id {
                 OPEN => if n < t.rows.len() { let to = t.rows[n].id.clone(); t.to(to) }
-                READ => if t.open is .Some(o) { if n < o.said.len() { let r = o.said[n].id.clone(); t.reads(r) } }
+                READ => if t.open is .Some(o) { if n < o.said.len() { let r = o.said[n].id.clone(); t.reads(mut k,r) } }
                 FORMAT => if n < FORMATS.len() { t.format = FORMATS[n].0.clone() }
                 MADE => t.made_at = if t.made_at == .Some(n) { .None } else { .Some(n) }
                 _ => if id >= KNOB { t.knob(mut k,id-KNOB,n) }
@@ -383,7 +401,7 @@ impl auto.look.Tool for Auto {
 fn Auto.back(mut t: Auto, mut k: auto.look.Look) {
     let h = t.tape.back(); if !(h is .Nothing) { t.heard(mut k,h); return }
     if t.pull is .Some(_) { t.pull = .None; return }
-    if t.saying is .Some(_) { t.saying = .None } else if t.reading != "" { t.reading = "" }
+    if t.saying is .Some(_) { t.keeps_words(mut k) } else if t.reading != "" { t.reading = "" }
     else if t.wall {
         if t.trash is .Some(_) { t.trash = .None; t.hangs() } else if t.hall.chosen.len() > 0 { t.hall.choose_none() } else if t.looked != "" { t.looked = ""; t.hangs() } else if t.fresh { t.run(mut k,LIBRARY) } else if t.open is .Some(_) { t.goes_back() }
     }
@@ -405,7 +423,29 @@ fn Auto.begins(mut t: Auto, mut k: auto.look.Look) {
         first = t.typed.clone(); t.tools = b.tools; t.panel = b.panel; t.tape.loops = b.loops; t.loud = b.loud; t.zoom = b.zoom; t.cx = b.cx; t.cy = b.cy; if t.tape.all != b.all { t.tape.all = b.all; t.fills() }
         if t.group != b.group { t.turns_back(.Back) }; k.hush()
     } } }
-    t.typed = ""; t.says(mut k,.None); if first != "" { if t.saying is .Some(s) { let q = s.clone(); q.text = words_put(mut k,"${q.text.text}$first"); t.saying = .Some(q) } }
+    t.typed = ""; t.says(mut k,.None); if t.saying is .Some(s) { if !s.text.is_empty() && !s.text.text.ends_with(" ") { let q = s.clone(); q.text = words_put(mut k,"${q.text.text} "); t.saying = .Some(q) } }; if first != "" { if t.saying is .Some(s) { let q = s.clone(); q.text = words_put(mut k,"${q.text.text}$first"); t.saying = .Some(q) } }
+}
+// ---- words that were begun
+/// The box closes, however it closes. What was written waits, with its spot and its moment.
+fn Auto.keeps_words(mut t: Auto, mut k: auto.look.Look) {
+    let .Some(s) = std.mem.replace(mut t.saying,.None) else { return }; let .Some(o) = t.open else { return }; if s.text.is_empty() { return }
+    let _ = t.takes(o.id.clone(),s.about.clone()); t.drafts.push((o.id.clone(),s)); if t.drafts.len() > 100 { t.drafts = t.drafts.slice(50,t.drafts.len()) }
+    k.tell(if t.wall { "Your words about “${o.name}” are kept." } else { "Your words are kept." },"",0)
+}
+/// Words about this composition, or an answer to this remark in it, that were begun before.
+fn Auto.takes(mut t: Auto, id: str, about: str) -> Option<Saying> {
+    for i in 0..t.drafts.len() { if t.drafts[i].0 == id && t.drafts[i].1.about == about { let q = t.drafts.remove(i) ?? { return .None }; return .Some(q.1) } }; .None
+}
+fn Auto.begun(t: Auto, about: str) -> bool { let .Some(o) = t.open else { return false }; for d in t.drafts { if d.0 == o.id && d.1.about == about { return true } }; false }
+fn at_end(mut k: auto.look.Look, mut s: Saying) { let n = s.text.text.len(); let _ = s.text.edit(mut k,WORDS,.Go { at: n, keep: false }) }
+/// The engine didn't take them.
+fn Auto.returns(mut t: Auto, mut k: auto.look.Look) {
+    let .Some((id,s)) = std.mem.replace(mut t.sending,.None) else { return }; if t.is_open(id) && !t.wall && t.saying is .None { t.saying = .Some(s); k.focus_on(ask_id()) } else if !s.text.is_empty() { t.drafts.push((id,s)) }
+}
+/// Why there is no yes to give now, or "".
+fn Auto.unseen(t: Auto) -> str {
+    let .Some(o) = t.open else { return "Open a composition first." }
+    if t.saying is .Some(_) { "Your remark is still open. Send it first, or press Esc." } else if t.reading != "" { "A remark is open. Close it first, with Esc." } else if o.empty() || t.program == "" || t.trouble is .Some(_) { "There is nothing to approve yet." } else { "" }
 }
 
 /// S opened the box, and the window hasn't drawn it yet: this key is the next letter of a word that begins with S.
@@ -424,7 +464,7 @@ fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
         LIBRARY => { t.trash = .None; if t.fresh { t.fresh = false; t.looked = ""; t.hall.choose_none(); t.hangs() } else if t.wall { if t.open is .Some(_) { t.goes_back() } else { t.hangs() } } else { t.to_wall(mut k) }; return }
         LAST => { if t.before != "" { let to = t.before.clone(); t.to(to) }; return }
         BEFORE | AFTER => { if t.nth() is .Some(i) { let j = if id == AFTER { i+1 } else if i > 0 { i-1 } else { 0 }; if j < t.rows.len() { let to = t.rows[j].id.clone(); t.to(to) } }; return }
-        NEW => { t.tape.playing = false; t.saying = .None; t.reading = ""; t.trash = .None; t.looked = ""; t.wall = true; t.fresh = true; t.hall.choose_none(); t.hangs(); t.wants.push(.Strips); k.scroll_to(hall_id().child("list"),0.0); return }
+        NEW => { t.tape.playing = false; t.keeps_words(mut k); t.reading = ""; t.trash = .None; t.looked = ""; t.wall = true; t.fresh = true; t.hall.choose_none(); t.hangs(); t.wants.push(.Strips); k.scroll_to(hall_id().child("list"),0.0); return }
         BRING => { t.wants.push(.Choose { save: false, name: "", pick: .Project }); return }
         CONNECT => { t.wants.push(.Copy { text: "Automedia makes films, animations and pictures on this computer. Its MCP server speaks over stdio: \"${t.tool}\" mcp${t.flags}" }); k.tell("Copied. Give it to your agent.","",0); return }
         TRASH => { t.tape.playing = false; t.call(.Trash,"windowTrash","{}"); return }
@@ -435,7 +475,7 @@ fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
         NOT_NAMED => { t.naming = .None; return }
         STOP => { if t.running() is .Some(j) { t.call(.Nothing,"cancelExport","{\"jobId\":${quoted(j.id)}}") }; return }
         AGAIN => { if t.browser is .Some(_) || t.program == "" { t.browser = .Some((0,0)); t.fetch = "{\"again\":true}" }; t.trouble = .None; if t.open is .None { t.old_rows = true } else { t.stale = true }; t.filmed = ""; t.mixed = ""; return }
-        SHOW_NEWS => { if t.news is .Some((id,what)) { let (a,b) = (id.clone(),what.clone()); t.news = .None; if a == "" { t.wants.push(.Reveal { path: b }) } else { if !t.is_open(a) { t.to(a); t.panel = REMARKS } else { t.goes_back(); t.reads(b) } } }; return }
+        SHOW_NEWS => { if t.news is .Some((id,what)) { let (a,b) = (id.clone(),what.clone()); t.news = .None; if a == "" { t.wants.push(.Reveal { path: b }) } else { if !t.is_open(a) { t.to(a); t.panel = REMARKS } else { t.goes_back(); t.reads(mut k,b) } } }; return }
         PLAY_LAST => { for j in t.jobs { if j.phase == "completed" { t.wants.push(.Run { path: j.path.clone() }) } }; return }
         SOUND => { t.loud = !t.loud; return }
         V_CLEAR => { if t.open is .Some(o) { t.change(mut k,if o.clear() { "It has a ground now" } else { "It is see-through where nothing is" },[o.sets("background",said_json(if o.clear() { "#101014" } else { "transparent" }))]) }; return }
@@ -445,17 +485,18 @@ fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
     let .Some(o) = t.open else { return }
     match id {
         VALUES | REMARKS | EXPORT => { if id == REMARKS { k.settled() }; t.panel = if t.panel == id { 0 } else { id }; if t.panel != 0 { t.last_panel = t.panel }; if t.panel == EXPORT { if t.format == "" { t.format = best(o) }; t.asks_made(o.id) } }
-        SAY => if t.saying is .Some(_) { t.saying = .None } else { t.says(mut k,.None); if k.by_key { t.said_key = k.pressed_at; t.words_at = k.pressed_at } }
-        CANCEL => t.saying = .None
-        SEND => if t.saying is .Some(s) { if s.text.is_empty() && s.at is .None { return }; if s.about != "" { let r = s.about.clone(); t.judges("write back",r,s.text.text.trim().clone()) } else { t.wants.push(.Send { said: s.clone() }) } }
-        // in the middle of a sentence it sends that, and in a field it only leaves it
-        APPROVE => if k.by_key && t.saying is .Some(_) { t.run(mut k,SEND) } else if k.by_key && t.draft is .Some(_) { k.let_go() } else if o.approved { t.does(.Unapprove { id: o.id.clone(), closed: [] }) } else { k.settled(); t.does(.Approve { id: o.id.clone(), seen: o.seen.clone() }) }
+        SAY => if t.saying is .Some(_) { t.keeps_words(mut k) } else { t.says(mut k,.None); if k.by_key { t.said_key = k.pressed_at; t.words_at = k.pressed_at } }
+        CANCEL => t.keeps_words(mut k)
+        SEND => if t.saying is .Some(s) { if s.text.is_empty() && s.at is .None { return }; let q = s.clone(); t.saying = .None; t.sending = .Some((o.id.clone(),q.clone())); k.let_go(); if q.about != "" { t.judges("write back",q.about,q.text.text.trim().clone()) } else { t.wants.push(.Send { said: q }) } }
+        // a yes is for what the person sees, as it is now. In a field the key only leaves it
+        APPROVE => if t.unseen() != "" { let why = t.unseen(); k.tell(why,"",0) } else if k.by_key && t.draft is .Some(_) { k.let_go() } else if o.approved { t.does(.Unapprove { id: o.id.clone(), seen: o.seen.clone(), files: o.files.clone(), closed: [] }) }
+            else if t.shown_at is .None { k.tell("The new picture isn’t there yet. Look at it, then approve it.","",0) } else { k.settled(); t.does(.Approve { id: o.id.clone(), seen: o.seen.clone(), files: o.files.clone() }) }
         FILES => t.wants.push(.Run { path: o.folder.clone() })
         PICTURE => { t.zoom = 1.0; t.cx = 0.5; t.cy = 0.5; t.zoomed = k.now }
         REAL => { let (_,_,a,_) = fit(o,k.work_wide(t.panel != 0,true),k.h-auto.look.size.BAR-t.tape_tall(k)); t.zoom = std.num.max<f32>(1.0,o.w.to_f32()/(a*k.scale)); t.zoomed = k.now }
         MAKE => t.makes()
         PLAY_FILE | SHOW_FILE | COPY_PATH => if t.made_at is .Some(i) { if i < t.made.len() { let path = "${o.folder}/exports/${t.made[i].name}"; if id == PLAY_FILE { t.wants.push(.Run { path }) } else if id == SHOW_FILE { t.wants.push(.Reveal { path }) } else { t.wants.push(.Copy { text: path }); k.tell("Copied.","",0) } } }
-        WRITE_BACK => { t.saying = .Some(Saying { text: auto.look.Text.of(""), time: t.tape.now, about: t.reading.clone() }); k.focus_on(ask_id()) }
+        WRITE_BACK => { let r = t.reading.clone(); let id = o.id.clone(); let q = t.takes(id,r) ?? Saying { text: auto.look.Text.of(""), time: t.tape.now, about: r }; at_end(mut k,mut q); t.saying = .Some(q); k.focus_on(ask_id()) }
         DONE | REOPEN | UNSAY => { let r = t.reading.clone(); if id == UNSAY { t.reading = ""; t.does(.Unsay { id: o.id.clone(), remark: r }) } else { t.judges(if id == DONE { "done" } else { "reopen" },r,"") } }
         CLOSE_REMARK => t.reading = ""
         DESELECT => { t.picked = ""; t.tape.chosen = .None; t.tape.stretch = .None }
@@ -512,6 +553,22 @@ test "undo waits for what is on its way, and takes back all that was done togeth
     assert t.out == 3; t.run(mut k,UNDO); assert t.calls.len() == 3 && t.due.len() == 1
     for c in std.mem.replace(mut t.calls,[]) { t.answered(mut k,c.tag,ok()) }; assert t.out == 0 && t.undo.len() == 3; let _ = t.settles(mut k)
     let back: u64 = 0; for c in t.calls { if c.name == "windowPutBack" { back += 1 } }; assert back == 3 && t.undo.len() == 0
+}
+test "undo of many says what didn’t come back, and keeps what can be tried again" {
+    let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.wall = true; t.hangs(); t.hall.choose_all(); t.run(mut k,THROW); for c in std.mem.replace(mut t.calls,[]) { t.answered(mut k,c.tag,ok()) }
+    let _ = t.settles(mut k); t.calls.clear(); t.run(mut k,UNDO); let l = std.mem.replace(mut t.calls,[]); assert l.len() == 3; t.answered(mut k,l[0].tag,ok()); t.refused(mut k,l[1].tag,"internal","the disk is full"); t.refused(mut k,l[2].tag,"conflict","it is there")
+    assert t.undo.len() == 1 && t.redo.len() == 1 && t.out == 0 && t.round is .None; if k.news() is .Some(n) { assert n.text.starts_with("1 of 3 are undone") } else { assert false }
+}
+fn said_yes(t: Auto) -> bool { for c in t.calls { if c.name == "windowApprove" { return true } }; false }
+test "a yes is for what is seen: not behind a box, not before the picture is there" {
+    let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 };
+    t.run(mut k,APPROVE); assert !said_yes(t); t.shown_at = .Some(0); t.reading = "r"; t.run(mut k,APPROVE); assert !said_yes(t); t.reading = ""; t.says(mut k,.None); t.run(mut k,APPROVE); assert !said_yes(t); t.back(mut k); t.run(mut k,APPROVE); assert said_yes(t)
+}
+test "words that were begun wait for their composition, and come back when they weren’t taken" {
+    let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.tape.go(1.51); t.says(mut k,.Some((0.25,0.5))); t.on(mut k,.Edit { id: WORDS, edit: .Put { text: "Redder" } }); t.back(mut k); assert t.saying is .None && t.begun("")
+    let other = layered(); other.id = "b"; t.take(mut k,other); assert !t.begun(""); t.take(mut k,layered()); t.says(mut k,.None); if t.saying is .Some(s) { assert s.text.text == "Redder" && s.time == 1.5 && s.at == .Some((0.25,0.5)) } else { assert false }; assert t.at() == 15 && !t.begun("")
+    t.run(mut k,SEND); assert t.saying is .None; let u = Auto {}; let _ = u.remembers(t.state()); assert u.drafts.len() == 1
+    t.does(.Say { id: "a", input: "{}", picture: "" }); let c = t.calls[t.calls.len()-1].clone(); t.refused(mut k,c.tag,"internal","no room"); if t.saying is .Some(s) { assert s.text.text == "Redder" } else { assert false }
 }
 test "a change by hand is seen at once and taken back at once" {
     let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.picked = "r"; t.run(mut k,MUTE); if t.open is .Some(o) { if o.layer("r") is .Some(l) { assert l.mute } }

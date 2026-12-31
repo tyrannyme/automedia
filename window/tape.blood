@@ -47,7 +47,7 @@ fn Auto.heard(mut t: Auto, mut k: auto.look.Look, h: auto.time.Heard) {
         .Went => { if t.saying is .Some(s) { let q = s.clone(); if q.about == "" { q.time = t.tape.now; t.saying = .Some(q) } } }
         .Chosen => { t.picked = if t.tape.chosen is .Some(i) { t.layer_at(i) } else { "" } }
         .Open { id } => { t.picked = t.layer_at(id); t.tape.chosen = .Some(id); t.panel = VALUES }
-        .Remark { n } => { if n < t.noted.len() { let id = t.noted[n].clone(); t.reads(id) } }
+        .Remark { n } => { if n < t.noted.len() { let id = t.noted[n].clone(); t.reads(mut k,id) } }
         .Stretch => ()
         .Menu { on, at, left, top } => {
             t.spot = at
@@ -118,14 +118,14 @@ struct Answer { key: str, icon: auto.look.icon.Icon, name: str, kind: auto.look.
 fn answer(key: str, icon: auto.look.icon.Icon, name: str, kind: auto.look.Kind, id: u32) -> Answer { Answer { key: key.clone(), icon, name: name.clone(), kind, id } }
 /// What the person can say to it, in shorter words where the room is small. One that can't be drawn is not there to be approved.
 fn Auto.answers(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, room: f32) -> Vec<Answer> {
-    let _ = k; let .Some(o) = t.open else { return [] }; let icon = auto.look.icon.WRITE
+    let _ = k; let .Some(o) = t.open else { return [] }; let icon = auto.look.icon.WRITE; let say = if t.begun("") { "Go on writing" } else { "Say what to change" }; let brief = if t.begun("") { "Go on" } else { "Say it" }
     let sets: Vec<Vec<Answer>> = if t.trouble is .Some(q) { if q.what == .Older { [] } else if q.what == .Page { [[answer("say",icon,"Tell your agent",.Mark,SAY)]] } else { [[answer("again",auto.look.icon.TURN,"Try again",.Plain,AGAIN)]] } }
         else if o.empty() { [[answer("say",icon,"Say what to make",.Mark,SAY)]] }
-        else if t.program == "" { [[answer("say",icon,"Say what to change",.Mark,SAY)]] }
+        else if t.program == "" { [[answer("say",icon,say,.Mark,SAY)]] }
         else if o.approved {
             let ok: Answer = answer("approve",auto.look.icon.APPROVE,"Approved",.Given,APPROVE); let out: Answer = answer("export",auto.look.icon.FOLDER,"Export",.Plain,EXPORT)
-            [[answer("say",icon,"Say what to change",.Mark,SAY),ok.clone(),out.clone()],[answer("say",icon,"Say it",.Mark,SAY),ok.clone(),out.clone()],[ok,out.clone()],[out]]
-        } else { [[answer("say",icon,"Say what to change",.Mark,SAY),answer("approve",auto.look.icon.APPROVE,"Approve",.Plain,APPROVE)],[answer("say",icon,"Say it",.Mark,SAY),answer("approve",auto.look.icon.APPROVE,"Approve",.Plain,APPROVE)],[answer("approve",auto.look.icon.APPROVE,"Approve",.Plain,APPROVE)]] }
+            [[answer("say",icon,say,.Mark,SAY),ok.clone(),out.clone()],[answer("say",icon,brief,.Mark,SAY),ok.clone(),out.clone()],[ok,out.clone()],[out]]
+        } else { [[answer("say",icon,say,.Mark,SAY),answer("approve",auto.look.icon.APPROVE,"Approve",.Plain,APPROVE)],[answer("say",icon,brief,.Mark,SAY),answer("approve",auto.look.icon.APPROVE,"Approve",.Plain,APPROVE)],[answer("approve",auto.look.icon.APPROVE,"Approve",.Plain,APPROVE)]] }
     for s in sets { let w = 8.0f32; for a in s { w += auto.look.answer_wide(mut v,a.name)+auto.look.gap.ANSWERS }; if w <= room { return s.clone() } }
     sets[sets.len()-1].clone()
 }
