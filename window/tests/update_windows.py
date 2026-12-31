@@ -162,8 +162,12 @@ def inside(how):
     print(subprocess.run([root / f"{command}.com", "stop", "--port", str(PORT)], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL, **QUIET).stdout.strip())
     subprocess.run([next(root.glob("Uninstall*.exe")), "/S"], timeout=60, **QUIET)
     until(lambda: not (root / f"{command}.exe").exists(), 30)
-    time.sleep(1)
-    print("left after removing it:", [str(p) for p in ([*PROGRAMS.glob("[Aa]utomedia*")] if how == "old" else [*root.rglob("*")])][:9])
+    left = lambda: [str(p) for p in ([*PROGRAMS.glob("[Aa]utomedia*")] if how == "old" else [*root.rglob("*")])]
+    end = time.time() + 15
+    while left() and time.time() < end:
+        time.sleep(0.2)
+    assert not left(), left()[:9]
+    print("nothing is left after removing it")
     assert path_now() == path, "PATH is another one"
     now = kept(library)
     assert now == had, [k for k in now.keys() | had.keys() if now.get(k) != had.get(k)][:9]

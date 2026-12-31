@@ -108,7 +108,7 @@ def from_old(folder, library):
     assert not (folder / "Automedia-0.8.0.AppImage").exists(), "the old one is still there"
     # 0.8.0 opens the next one itself where it can. Where it can't, the person does.
     left = time.time()
-    while not health() and time.time() < left + 12:
+    while not health() and time.time() < left + 4:
         time.sleep(0.05)
     print(f"opened by itself: {bool(health())}, {time.time() - left:.1f} s after the old one closed")
     app = start([new], env=env, stdout=log, stderr=log)
