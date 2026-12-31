@@ -34,6 +34,22 @@ describe("studio event plans", () => {
     }
   });
 
+  it("reloads a replacement without opening another tab", () => {
+    expect(
+      planStudioEvent({ type: "replace_composition", compositionId: "c1" }, context),
+    ).toMatchObject({
+      refreshComposition: true,
+      refreshFiles: true,
+      refreshMedia: true,
+      refreshControls: true,
+      bumpIframe: true,
+    });
+    expect(planStudioEvent({ type: "replace_composition", compositionId: "c2" }, context)).toEqual({
+      reloadLists: true,
+      dropCached: "c2",
+    });
+  });
+
   it("opens a composition created by another process", () => {
     expect(planStudioEvent({ type: "create_composition", compositionId: "c2" }, context)).toEqual({
       reloadLists: true,

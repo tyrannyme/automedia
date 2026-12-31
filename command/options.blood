@@ -12,7 +12,7 @@ pub struct Options {
 /// The command line doesn't make sense.
 pub struct Wrong { message: str }
 
-const VALUES: str = " --library --port --idle-minutes --export-slots --render-slots "
+const VALUES: str = " --library --id --port --idle-minutes --export-slots --render-slots "
 
 pub fn parse(args: Vec<str>) -> Options fails { Wrong } {
     let o = Options { values: Map.new<str, str>() }

@@ -169,7 +169,34 @@ describe.each(commands)("the $name command", ({ file, first, ready }) => {
       // A relative path starts where the agent is.
       const { compositionId } = v.parse(v.object({ compositionId: v.string() }), made[0]?.data);
       const saved = await call("save_project", { compositionId, path: "saved/a.automedia" });
-      expect(saved.data).toEqual({ path: path.join(folder, "saved", "a.automedia") });
+      const archive = path.join(folder, "saved", "a.automedia");
+      expect(saved.data).toEqual({ path: archive });
+      const copy = await call("import_project", { path: "saved/a.automedia" });
+      const copyId = v.parse(
+        v.object({ composition: v.object({ compositionId: v.string() }) }),
+        copy.data,
+      ).composition.compositionId;
+      expect(copyId).not.toBe(compositionId);
+      const replaced = await call("import_project", { path: archive, compositionId: copyId });
+      expect(replaced.data).toMatchObject({
+        composition: { compositionId: copyId },
+        backupPath: expect.any(String),
+      });
+      const imported = run(
+        "import",
+        archive,
+        "--id",
+        copyId,
+        "--port",
+        String(port),
+        "--library",
+        library,
+      );
+      expect(imported.status, imported.stderr).toBe(0);
+      expect(JSON.parse(imported.stdout)).toMatchObject({
+        composition: { id: copyId },
+        backupPath: expect.any(String),
+      });
 
       expect(run("stop", "--port", String(port))).toEqual({
         status: 0,

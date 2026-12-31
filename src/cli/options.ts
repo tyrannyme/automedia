@@ -14,6 +14,8 @@ export type EngineTarget = {
 
 export type CliOptions = {
   command: string;
+  archive?: string | undefined;
+  compositionId?: string | undefined;
   target: EngineTarget;
   /** 0 keeps the engine running until it is stopped. */
   idleMinutes: number;
@@ -44,6 +46,7 @@ export function parseCli(argv: string[]): CliOptions {
     allowPositionals: true,
     options: {
       library: { type: "string" },
+      id: { type: "string" },
       port: { type: "string" },
       "idle-minutes": { type: "string" },
       "export-slots": { type: "string" },
@@ -55,6 +58,8 @@ export function parseCli(argv: string[]): CliOptions {
   const library = values.library ?? process.env.AUTOMEDIA_LIBRARY;
   return {
     command: positionals[0] ?? "",
+    archive: positionals[1],
+    compositionId: values.id,
     target: {
       port: resolvePort(values.port ?? process.env.AUTOMEDIA_LOOPBACK_PORT, loopbackPort),
       library: path.resolve(library ?? defaultLibrary()),
@@ -88,6 +93,8 @@ export const usage = `Usage: automedia <command> [options]
 Commands:
   mcp      Speak MCP over stdio for one agent. Starts the shared engine if it
            is not running, and stays a small relay to it.
+  import <file> [--id <compositionId>]
+           Import a snapshot as a copy, or replace that id and report the backup path.
   daemon   Run the engine in the foreground.
   status   Show the running engine, if any.
   stop     Stop the running engine.

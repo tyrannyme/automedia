@@ -195,13 +195,35 @@ export function createOperations(context: EngineContext) {
       },
     ),
 
-    importProject: operation(v.object({ path: absolutePath }), async ({ path: source }) => {
-      const imported = await store.importProject(source, runtimeCatalog);
-      await record("create_composition", imported.composition.id, {
-        name: imported.composition.name,
-      });
-      return imported;
-    }),
+    importProject: operation(
+      v.object({ path: absolutePath, compositionId: v.optional(idSchema) }),
+      async ({ path: source, compositionId }) => {
+        if (
+          compositionId &&
+          queue
+            .listJobs()
+            .some(
+              (job) =>
+                job.compositionId === compositionId &&
+                !["completed", "failed", "canceled"].includes(job.phase),
+            )
+        ) {
+          throw new AppError(
+            "composition_busy",
+            "Wait for this project's exports to finish before replacing it.",
+          );
+        }
+        const imported = await store.importProject(source, runtimeCatalog, compositionId);
+        await record(
+          compositionId ? "replace_composition" : "create_composition",
+          imported.composition.id,
+          {
+            name: imported.composition.name,
+          },
+        );
+        return imported;
+      },
+    ),
 
     checkLoopSeam: operation(composition, async ({ compositionId }) => {
       await store.get(compositionId);

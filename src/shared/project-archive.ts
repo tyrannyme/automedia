@@ -39,6 +39,8 @@ export type ProjectArchiveManifest = v.InferOutput<typeof projectArchiveManifest
 export type ImportProjectResult = {
   composition: Composition;
   catalogMismatch: boolean;
+  /** Original project folder in the library's trash, only on replacement. */
+  backupPath?: string;
 };
 
 export function projectArchiveFileName(name: string): string {

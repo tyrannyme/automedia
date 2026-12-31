@@ -52,7 +52,8 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.s
             automedia.relay.serve(move target, automedia.engine.Install { bundle, version, node }, manifest, cwd)
             0
         }
-        "daemon" => daemon(node, bundle, args)?
+        "daemon" => run_node(node, bundle, args)?
+        "import" => run_node(node, std.path.join(here, "automedia.js"), args)?
         "status" => {
             let said = if automedia.engine.health(port)? is .Some(body) { std.json.format_pretty(body)? } else { "no engine on port $port" }
             std.sys.Stdio.write_out("$said\n")?
@@ -73,9 +74,8 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.s
     }
 }
 
-/// Becomes the engine, which reads the same options. Windows can't swap one program for another, so there it runs the
-/// engine and waits.
-fn daemon(node: str, bundle: str, args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.ProcSys } fails { std.sys.IoError, std.os.Errno } {
+/// Both bundles read the original options. Windows runs the child and waits.
+fn run_node(node: str, bundle: str, args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.ProcSys } fails { std.sys.IoError, std.os.Errno } {
     if std.os.target() is .Windows {
         let cmd = std.sys.command(node)
         std.sys.arg(mut cmd, bundle)

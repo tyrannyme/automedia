@@ -56,10 +56,11 @@ export function resolveInside(root: string, relativePath: string): string {
   return resolved;
 }
 
-export async function removeToTrash(source: string, trashDir: string): Promise<void> {
+export async function removeToTrash(source: string, trashDir: string): Promise<string> {
   await ensureDir(trashDir);
-  const dest = path.join(trashDir, `${path.basename(source)}-${Date.now()}`);
+  const dest = path.join(trashDir, `${path.basename(source)}-${Date.now()}-${createId("b")}`);
   await rename(source, dest);
+  return dest;
 }
 
 export async function removeFile(filePath: string): Promise<void> {

@@ -300,13 +300,18 @@ export function createMcpServer(engineFor: EngineFor): McpServer {
     "import_project",
     {
       description:
-        "Import a .automedia snapshot as a new composition in the library. Always creates a copy with a new id.",
-      inputSchema: z.object({ path: z.string().min(1) }),
+        "Import a .automedia snapshot as a new copy. Supply compositionId to replace an existing project and keep its original folder, exports and activity at the returned backupPath.",
+      inputSchema: z.object({ path: z.string().min(1), compositionId: zId.optional() }),
     },
-    tool(async (args: { path: string }, engine, resolvePath) => {
-      const imported = await engine.call("importProject", { path: resolvePath(args.path) });
-      return { ...imported, composition: agentComposition(imported.composition) };
-    }),
+    tool(
+      async (args: { path: string; compositionId?: string | undefined }, engine, resolvePath) => {
+        const imported = await engine.call("importProject", {
+          ...args,
+          path: resolvePath(args.path),
+        });
+        return { ...imported, composition: agentComposition(imported.composition) };
+      },
+    ),
   );
 
   server.registerTool(

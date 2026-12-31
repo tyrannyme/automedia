@@ -409,14 +409,19 @@ export class CompositionStore {
   async importProject(
     archivePath: string,
     catalog: ProjectArchiveCatalog,
+    compositionId?: string,
   ): Promise<ImportProjectResult> {
-    return this.exclusive("__import__", () => this.importProjectNow(archivePath, catalog));
+    return this.exclusive(compositionId ?? "__import__", () =>
+      this.importProjectNow(archivePath, catalog, compositionId),
+    );
   }
 
   private async importProjectNow(
     archivePath: string,
     catalog: ProjectArchiveCatalog,
+    compositionId?: string,
   ): Promise<ImportProjectResult> {
+    const previous = compositionId ? await this.get(compositionId) : undefined;
     await ensureDir(this.compositionsDir());
     const tempDir = path.join(this.compositionsDir(), `.import-${createId("i")}`);
     await ensureDir(tempDir);
@@ -424,7 +429,7 @@ export class CompositionStore {
       await extractProjectArchive(archivePath, tempDir);
       const manifest = await readProjectManifest(tempDir);
       const documents = await readImportedDocuments(tempDir);
-      const nextId = createId("c");
+      const nextId = compositionId ?? createId("c");
       await writeImportedComposition(tempDir, { ...documents.composition, id: nextId });
       await removeFileIfExists(path.join(tempDir, projectArchiveManifestName));
       await ensureDir(path.join(tempDir, "assets"));
@@ -432,14 +437,19 @@ export class CompositionStore {
       await ensureDir(path.join(tempDir, "blocks"));
       await ensureDir(path.join(tempDir, "music"));
       const dest = this.compositionDir(nextId);
-      await rename(tempDir, dest);
+      // Only move the live tree after checking the archive and all its sources.
+      // Keep the whole folder, including files a snapshot would leave out.
+      const backupPath = previous ? await removeToTrash(dest, this.trashDir()) : undefined;
+      let installed = false;
       try {
+        await rename(tempDir, dest);
+        installed = true;
         const migrated = await this.get(nextId);
         const now = new Date().toISOString();
         const next: Composition = {
           ...migrated,
           id: nextId,
-          createdAt: now,
+          createdAt: previous?.createdAt ?? now,
           updatedAt: now,
         };
         const parsed = v.parse(compositionSchema, next);
@@ -447,13 +457,16 @@ export class CompositionStore {
           path.join(dest, "composition.json"),
           `${JSON.stringify(parsed, null, 2)}\n`,
         );
-        await this.prependOrder(parsed.id);
-        return {
+        if (!previous) await this.prependOrder(parsed.id);
+        const result: ImportProjectResult = {
           composition: parsed,
           catalogMismatch: catalogMismatch(manifest.catalog, catalog),
         };
+        if (backupPath) result.backupPath = backupPath;
+        return result;
       } catch (error) {
-        await cleanupImportDir(dest);
+        if (installed) await cleanupImportDir(dest);
+        if (backupPath) await rename(backupPath, dest);
         throw error;
       }
     } catch (error) {

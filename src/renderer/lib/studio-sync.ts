@@ -62,6 +62,20 @@ export function planStudioEvent(event: StudioEvent, context: StudioSyncContext):
     plan.reloadLists = true;
     return plan;
   }
+  if (event.type === "replace_composition" && event.compositionId) {
+    if (event.compositionId !== context.compositionId) {
+      return { reloadLists: true, dropCached: event.compositionId };
+    }
+    return {
+      refreshComposition: true,
+      refreshActivity: true,
+      refreshMedia: true,
+      refreshControls: true,
+      refreshFiles: true,
+      refreshExports: true,
+      bumpIframe: true,
+    };
+  }
   if (event.type === "create_composition" && event.compositionId) {
     plan.reloadLists = true;
     plan.selectComposition = event.compositionId;

@@ -17,7 +17,9 @@ compositions/<composition-id>/
 └── exports/                # completed export files
 ```
 
-Save project writes a `.automedia` zip of the authored tree plus its poster. Import project unpacks that file as a new library item with a new id. Exports, activity logs, and generated music runtime files stay out of the snapshot. The live project remains in the library.
+Save project writes a `.automedia` zip of the authored tree plus its poster. Import creates a new library item with a new id by default. Exports, activity logs, and generated music runtime files stay out of the snapshot. The live project remains in the library.
+
+Use `automedia import project.automedia` for a new copy. To replace an existing composition, use `automedia import project.automedia --id <compositionId>` or pass `compositionId` with `path` to the MCP tool `import_project`. The id, creation date and library position stay the same. An unknown id fails. The result includes `backupPath`, the previous folder in the library’s `compositions/.trash/`, including its local edits, exports and activity. To restore it, close the studio and stop the engine, move the replacement folder out of the library, then move the backup back under `compositions/` using the original id as its folder name.
 
 Projects default to 800×600 at 30 fps for three seconds with a transparent background. Composition sizes can range from 1 to 16,384 pixels, frame rates from 1 to 240 fps, and durations up to one hour.
 

@@ -171,6 +171,8 @@ export function phraseEntry(entry: ActivityEntry, context: FeedContext): FeedPhr
         detail.name ? `Created ${detail.name}` : "Created the project",
         "created the project",
       );
+    case "replace_composition":
+      return plain("create", "Imported a snapshot", "imported a snapshot");
     case "update_settings":
       return settingsPhrase(detail);
     case "delete_composition":

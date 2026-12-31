@@ -29,6 +29,7 @@ export const frameDefaultHeight = 64;
 
 export const thumbnailMutationOperations = new Set([
   "create_composition",
+  "replace_composition",
   "update_settings",
   "write_file",
   "delete_file",

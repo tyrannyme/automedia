@@ -1,5 +1,5 @@
 import { createWriteStream } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { crc32 } from "node:zlib";
 import os from "node:os";
@@ -102,6 +102,35 @@ async function writeZip(filePath: string, files: Map<string, string>): Promise<v
 }
 
 describe("composition project archive", () => {
+  it("replaces only the requested id and keeps the complete local folder", async () => {
+    const store = await tempStore();
+    const local = await store.create("Local");
+    const source = await store.create("New");
+    const archive = path.join(store.root, "new.automedia");
+    await store.saveProject(source.id, archive, "1", catalog);
+    await store.writeFile(local.id, "notes.md", "utf8", "edited locally", "");
+    await writeFile(path.join(store.compositionDir(local.id), "exports", "old.gif"), "old");
+    await expect(store.importProject(archive, catalog, "missing")).rejects.toMatchObject({
+      code: "not_found",
+    });
+    const bad = path.join(store.root, "bad.automedia");
+    await writeZip(bad, new Map());
+    await expect(store.importProject(bad, catalog, local.id)).rejects.toThrow();
+    expect((await store.get(local.id)).name).toBe("Local");
+    const result = await store.importProject(archive, catalog, local.id);
+    expect(result.composition).toMatchObject({
+      id: local.id,
+      name: "New",
+      createdAt: local.createdAt,
+    });
+    expect((await store.list()).map((item) => item.id)).toEqual([source.id, local.id]);
+    expect(await store.listFiles(local.id)).not.toContain("notes.md");
+    if (!result.backupPath) throw new Error("missing backup");
+    expect(path.dirname(result.backupPath)).toBe(store.trashDir());
+    expect(await readFile(path.join(result.backupPath, "notes.md"), "utf8")).toBe("edited locally");
+    expect(await readFile(path.join(result.backupPath, "exports", "old.gif"), "utf8")).toBe("old");
+  });
+
   it("round-trips authored files, keeps extra files, and drops derived junk", async () => {
     const store = await tempStore();
     const created = await store.create("Clock");

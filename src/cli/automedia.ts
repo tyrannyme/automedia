@@ -1,6 +1,12 @@
 import path from "node:path";
 import { engineVersion } from "../engine/version.ts";
-import { readHealth, stopEngine } from "./client.ts";
+import {
+  connectEngine,
+  launchDetachedEngine,
+  remoteEngine,
+  readHealth,
+  stopEngine,
+} from "./client.ts";
 import { parseCli, usage, type CliOptions } from "./options.ts";
 import { runRelay } from "./relay.ts";
 
@@ -19,6 +25,21 @@ async function main(options: CliOptions): Promise<void> {
     return;
   }
   const { target } = options;
+  if (options.command === "import") {
+    if (!options.archive) throw new Error("import requires a .automedia file");
+    const connect = () => connectEngine(target, launchDetachedEngine);
+    const health = await connect();
+    if (options.compositionId !== undefined && health.version !== engineVersion) {
+      throw new Error("Wait for the older engine to finish before replacing a composition");
+    }
+    const engine = remoteEngine(target.port, `cli-${process.pid}`, connect);
+    const result = await engine.call("importProject", {
+      path: path.resolve(options.archive),
+      compositionId: options.compositionId,
+    });
+    console.log(JSON.stringify(result, null, 2));
+    return;
+  }
   if (options.command === "mcp") {
     runRelay(target);
     return;
