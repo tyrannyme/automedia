@@ -55,13 +55,22 @@ def disk(folder, library):
     kept.mkdir()
     (kept / "in the way").touch()
     w = job.window(folder, library, "disk", ["key S", "type Make it warmer", "wait 6500", "see Your words are still here", "tap Try saving again", "wait 600", "see Your words are still here",
-        "shot " + str(folder / "said.png"), "wait 9000", "wait 4000", "gone Your words are still here", "see Make it warmer"])
+        "shot " + str(folder / "said.png"), "wait 9000", "wait 4000", "gone Your words are still here", "see Make it warmer", "close"])
     job.until(lambda: (folder / "said.png").exists() or w.poll() is not None, 40)
     assert w.poll() is None, (folder / "disk.log").read_text()
     (kept / "in the way").unlink()
     kept.rmdir()
     ends(folder, w)
     assert "Make it warmer" in kept.read_text()
+
+
+def closing(folder, library):
+    """Closing the window doesn't throw away words that can't be written. It says so once, and stays."""
+    kept = library / "window.json"
+    kept.mkdir()
+    (kept / "in the way").touch()
+    ends(folder, job.window(folder, library, "closing", ["key S", "type Make it warmer", "close", "wait 300", "see Closing now loses them", "see Make it warmer",
+        "shot " + str(folder / "held.png"), "tap Close anyway", "wait 300", "see it is closed by now"]))
 
 
 def once(folder, library):
@@ -134,7 +143,7 @@ def many(folder, library):
     assert len(job.api("listCompositions")) == 7
 
 
-CASES = dict(words=words, crash=crash, disk=disk, once=once, yes=yes, drag=drag, many=many)
+CASES = dict(words=words, crash=crash, disk=disk, closing=closing, once=once, yes=yes, drag=drag, many=many)
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(CASES)

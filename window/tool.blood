@@ -13,7 +13,7 @@ const NEWEST: u32 = 90; const BY_NAME: u32 = 91; const MY_ORDER: u32 = 92; const
 const SIZES: u32 = 130                   // and the two after it: larger, smaller, as usual
 // Buttons in boxes and lines. They are no commands.
 const SEND: u32 = 100; const CANCEL: u32 = 101; const AGAIN: u32 = 102; const STOP: u32 = 103; const NAMED: u32 = 104; const NOT_NAMED: u32 = 105; const MARK_NAME: u32 = 106; const MARK_BIN: u32 = 107; const SHOW_NEWS: u32 = 108
-const WRITE_BACK: u32 = 110; const DONE: u32 = 111; const REOPEN: u32 = 112; const UNSAY: u32 = 113; const CLOSE_REMARK: u32 = 114; const MAKE: u32 = 115; const SHOW_LAST: u32 = 125; const WAYS: u32 = 126; const PLAY_FILE: u32 = 116; const SHOW_FILE: u32 = 117; const COPY_PATH: u32 = 118; const PLAY_LAST: u32 = 119; const HEAR: u32 = 109; const KEEP_NOW: u32 = 127
+const WRITE_BACK: u32 = 110; const DONE: u32 = 111; const REOPEN: u32 = 112; const UNSAY: u32 = 113; const CLOSE_REMARK: u32 = 114; const MAKE: u32 = 115; const SHOW_LAST: u32 = 125; const WAYS: u32 = 126; const PLAY_FILE: u32 = 116; const SHOW_FILE: u32 = 117; const COPY_PATH: u32 = 118; const PLAY_LAST: u32 = 119; const HEAR: u32 = 109; const KEEP_NOW: u32 = 127; const GO: u32 = 139
 // What only this window's own parts send.
 const TAPE: u32 = 200; const STAGE: u32 = 201; const OPEN: u32 = 202; const HALL: u32 = 203; const LOOKED: u32 = 204; const WORDS: u32 = 206; const NAMING: u32 = 207; const READ: u32 = 208; const FORMAT: u32 = 209; const QUALITY: u32 = 210; const MADE: u32 = 211
 const V_NAME: u32 = 220; const V_WIDE: u32 = 221; const V_HIGH: u32 = 222; const V_FPS: u32 = 223; const V_LONG: u32 = 224; const V_GROUND: u32 = 225; const V_CLEAR: u32 = 226
@@ -63,6 +63,7 @@ struct Auto {
     program: str = ""
     newer: auto.newer.Controller = auto.newer.Controller {}
     flags: str = ""                      // what an agent has to add to reach this library, when it is not the usual one
+    goes: bool = false                   // the window closes, whatever is lost by it
     keeps_now: bool = false              // write what the window remembers without waiting
     calls: Vec<Call> = []
     wants: Vec<Want> = []
@@ -557,6 +558,7 @@ fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
         PLAY_LAST => { if t.ready_file != "" { t.wants.push(.Run { path: t.ready_file.clone() }) }; return }
         HEAR => { t.hears = true; return }
         KEEP_NOW => { t.keeps_now = true; return }
+        GO => { t.goes = true; return }
         SOUND => { t.loud = !t.loud; return }
         V_CLEAR => { if t.open is .Some(o) { t.change(mut k,if o.clear() { "It has a ground now" } else { "It is see-through where nothing is" },[o.sets("background",said_json(if o.clear() { "#101014" } else { "transparent" }))]) }; return }
         TOOLS => { t.tools = !t.tools; return }

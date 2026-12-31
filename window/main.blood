@@ -56,7 +56,7 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
         if !live.off { w.app.tool.newer = auto.newer.open() }; if a.failed { w.app.look.keep("The update didn’t come through. Everything is as it was.","",0) }
         while true {
             if live.off { live.settle(mut w,calls,came,tunes,seen,chores,paint,unpack,reel) }
-            if !w.next() { break }
+            if !w.next(true) || w.app.tool.goes || (w.closing && live.may_close(mut w,memory)) { break }
             live.round(mut w,calls,came,tunes,seen,chores,paint,unpack,reel); if live.fetches(mut w) is .Some(path) { program.with { mut p => p = path.clone() } }
             if renews(mut w,live.waits == 0) { break }
             w.show()
@@ -64,11 +64,12 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
             if live.done { break }
         }
         if live.times != "" { let _ = try std.sys.Fs.write_atomic(live.times,std.text.join(live.log,"\n")) }
-        let now = w.app.tool.state(); if now != live.kept { let _ = try std.sys.Fs.write_atomic(memory,now) }
         auto.audio.Device.stop(); closing.store(true,.SeqCst); reel.with { mut r => r.load(.None) }; automedia.devtools.Pipe.stop()
         std.sync.Channel.close(calls); std.sync.Channel.close(tunes); std.sync.Channel.close(chores); std.sync.Channel.close(paint); std.sync.Channel.close(unpack); std.sync.Channel.close(seen); std.sync.Channel.close(came)
         std.tasks.Task.join_ok(move one); std.tasks.Task.cancel(move two); std.tasks.Task.join_ok(move three)
         std.tasks.Task.join_ok(move four); std.tasks.Task.join_ok(move five); std.tasks.Task.join_ok(move six)
+        // after the last of the chores, which may have written something older
+        let now = w.app.tool.state(); if now != live.kept || live.keeping { let _ = try std.sys.Fs.write_atomic(memory,now) }
     }
     std.sync.Channel.release(move calls); std.sync.Channel.release(move came); std.sync.Channel.release(move tunes); std.sync.Channel.release(move seen); std.sync.Channel.release(move chores); std.sync.Channel.release(move paint); std.sync.Channel.release(move unpack)
     let _ = std.sync.Mutex.into_inner(move reel); let _ = std.sync.Mutex.into_inner(move program)
@@ -114,6 +115,7 @@ struct Live {
     keeping: bool = false
     kept_at: u64 = 0
     unkept: bool = false                 // it said that words couldn't be written
+    warned: u64 = 0                      // when it said that closing loses them
     choosing: Option<Pick> = .None       // the desktop asks for a file
     measure: f64 = 0.0
     done: bool = false
@@ -398,6 +400,12 @@ fn Live.files(mut l: Live, mut w: auto.look.Opened<Auto>) needs { auto.desktop.D
     }
 }
 /// Keeps how the window is, a moment after it changed. Nothing is lost when it is killed.
+/// Whether the window may close now. Words that can't be written hold it open once: whoever closes it again right after that means it.
+fn Live.may_close(mut l: Live, mut w: auto.look.Opened<Auto>, memory: str) -> bool needs { std.sys.Fs } {
+    let s = w.app.tool.state(); if s == l.kept || !holds_words(s) { return true }; if try { std.sys.Fs.write_atomic(memory,s)?; true } catch { _ => false } { return true }
+    let now = w.app.look.now; if l.warned > 0 && now < l.warned+15000000000 { return true }; l.warned = now; l.unkept = true
+    w.app.look.keep("Your words can’t be written to the disk. Closing now loses them.","Close anyway",GO,"kept"); w.changed(); false
+}
 fn Live.keeps(mut l: Live, mut w: auto.look.Opened<Auto>, chores: std.sync.Channel<Chore>) {
     if w.app.tool.open is .None && !w.app.tool.ready { return }
     let now = w.app.look.now; if l.keeping { return }; let at_once = std.mem.replace(mut w.app.tool.keeps_now,false); if now < l.kept_at+700000000 && !at_once { return }
