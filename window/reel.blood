@@ -255,6 +255,10 @@ test "a half-size picture is drawn anew when the film stands still, and shown ag
     r.keep(t,0,[1,2]); assert r.bytes == 2 && r.many == 1; if r.unpack() is .Some((i,small)) { assert i == 0 && !small } else { assert false }
     r.keep(t,0,[1],true); assert r.bytes == 2
 }
+test "after a jump to 120 a late 118 is not shown, and 120 is" {
+    let r = Reel {}; r.load(.Some(film(200))); r.at = 120; r.ready.insert(118,Dots { w: 1, h: 1, px: [] }); assert r.due() is .None
+    r.ready.insert(120,Dots { w: 1, h: 1, px: [] }); if r.due() is .Some((i,_)) { assert i == 120 } else { assert false }
+}
 test "it is counted how many lie drawn without a gap" {
     let r = Reel {}; r.load(.Some(film(10))); let t = r.turn; r.at = 2; for i in [2u64,3,5] { r.keep(t,i,[1]) }
     assert r.lead(8) == 2; r.at = 9; r.keep(t,9,[1]); assert r.lead(8) == 8

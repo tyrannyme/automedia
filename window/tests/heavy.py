@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory(prefix="automedia-heavy-", dir=os.environ.get("
             shots = Path(sys.argv[1]) if sys.argv[1:] else folder
             shots.mkdir(exist_ok=True)
             began = time.time()
-            w = job.window(folder, library, kind, ["wait 3500", "see Still drawing it", "key Ctrl Enter", "see The new picture isn’t there yet", f"shot {shots}/{kind}-waits.png",
+            w = job.window(folder, library, kind, ["wait 3500", "see Still drawing it", "key Ctrl Enter", "see Still drawing it", f"shot {shots}/{kind}-waits.png",
                 "key Backspace", "wait 600", "see Harbour poster", "tap Harbour poster", "wait 300", "wait 1500", "gone Still drawing it", "see Say what to change", f"shot {shots}/{kind}-other.png", "wait 2500"], opened=id)
             seen = 0
             while w.poll() is None and time.time() < began + 40:

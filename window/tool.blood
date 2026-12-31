@@ -158,9 +158,12 @@ struct Auto {
     // pictures
     shown: ui.ImageId = ui.ImageId.none()
     shown_at: Option<u64> = .None
+    rough: bool = false                  // it was drawn half as big
     half: bool = false                   // drawn half as big while it plays
     late: bool = false                   // the browsers don't keep up
-    slow: bool = false                   // the picture that is wanted takes long
+    awaits: bool = false                 // the picture that is wanted isn't there yet, and a word says so
+    slow: bool = false                   // it takes long
+    missed: bool = false                 // the browser couldn't draw it
     zoom: f32 = 1.0
     cx: f32 = 0.5
     cy: f32 = 0.5
@@ -168,6 +171,10 @@ struct Auto {
     press: Option<Press> = .None
 }
 
+/// What the picture of it depends on.
+fn looks(o: Open) -> str { "${o.id} ${o.look}" }
+/// Whether what stands on the screen is what is asked for: this version, and while it stands still this very frame, as sharp as it gets.
+fn Auto.there(t: Auto) -> bool { let .Some(i) = t.shown_at else { return false }; let .Some(o) = t.open else { return false }; if t.filmed != looks(o) { return false }; t.tape.playing || (i == t.at() && !t.rough) }
 fn Auto.at(t: Auto) -> u64 { if t.open is .Some(o) { std.num.min<u64>(t.tape.frame_now(),o.count-1) } else { 0 } }
 fn Auto.is_open(t: Auto, id: str) -> bool { if t.open is .Some(o) { o.id == id } else { false } }
 fn Auto.nth(t: Auto) -> Option<u64> { let .Some(o) = t.open else { return .None }; t.rows.find_index { r => r.id == o.id } }
@@ -390,8 +397,8 @@ fn Auto.settles(mut t: Auto, mut k: auto.look.Look) -> bool {
     if t.stale && !t.asking && t.out == 0 && !t.held() { if t.open is .Some(o) { let id = o.id.clone(); t.asking = true; t.stale = false; t.call(.Open { id: id.clone() },"windowOpen",me_json(id)) } }
     // the browsers load the page once the engine has what it shows
     if t.out == 0 { if t.open is .Some(o) {
-        let look = "${o.id} ${o.look}"; let heard = "${o.id} ${o.heard}"
-        if look != t.filmed { t.filmed = look; t.turn += 1; news = true; if t.trouble is .Some(q) { if q.what == .Page { t.trouble = .None } } }; if heard != t.mixed { t.mixed = heard; t.tune += 1 }
+        let look = looks(o); let heard = "${o.id} ${o.heard}"
+        if look != t.filmed { t.filmed = look; t.turn += 1; t.shown_at = .None; news = true; if t.trouble is .Some(q) { if q.what == .Page { t.trouble = .None } } }; if heard != t.mixed { t.mixed = heard; t.tune += 1 }
     } }
     news
 }
@@ -554,7 +561,7 @@ fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
         SEND => if t.saying is .Some(s) { if s.text.is_empty() && s.at is .None { return }; let q = s.clone(); t.saying = .None; t.sending = .Some((o.id.clone(),q.clone())); k.let_go(); if q.about != "" { t.judges("write back",q.about,q.text.text.trim().clone()) } else { t.wants.push(.Send { said: q }) } }
         // a yes is for what the person sees, as it is now. In a field the key only leaves it
         APPROVE => if t.unseen() != "" { let why = t.unseen(); k.tell(why,"",0) } else if k.by_key && t.draft is .Some(_) { k.let_go() } else if o.approved { t.does(.Unapprove { id: o.id.clone(), seen: o.seen.clone(), files: o.files.clone(), closed: [] }) }
-            else if t.shown_at is .None { k.tell("The new picture isn’t there yet. Look at it, then approve it.","",0) } else { k.settled(); t.does(.Approve { id: o.id.clone(), seen: o.seen.clone(), files: o.files.clone() }) }
+            else if !t.there() { k.hush(); t.awaits = true } else { k.settled(); t.does(.Approve { id: o.id.clone(), seen: o.seen.clone(), files: o.files.clone() }) }
         FILES => t.wants.push(.Run { path: o.folder.clone() })
         PICTURE => { t.zoom = 1.0; t.cx = 0.5; t.cy = 0.5; t.zoomed = k.now }
         REAL => { let (_,_,a,_) = fit(o,k.work_wide(t.panel != 0,true),k.h-auto.look.size.BAR-t.tape_tall(k)); t.zoom = std.num.max<f32>(1.0,o.w.to_f32()/(a*k.scale)); t.zoomed = k.now }
@@ -635,7 +642,15 @@ test "undo of many says what didn’t come back, and keeps what can be tried aga
 fn said_yes(t: Auto) -> bool { for c in t.calls { if c.name == "windowApprove" { return true } }; false }
 test "a yes is for what is seen: not behind a box, not before the picture is there" {
     let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 };
-    t.run(mut k,APPROVE); assert !said_yes(t); t.shown_at = .Some(0); t.reading = "r"; t.run(mut k,APPROVE); assert !said_yes(t); t.reading = ""; t.says(mut k,.None); t.run(mut k,APPROVE); assert !said_yes(t); t.back(mut k); t.run(mut k,APPROVE); assert said_yes(t)
+    let _ = t.settles(mut k); t.run(mut k,APPROVE); assert !said_yes(t) && t.awaits; t.shown_at = .Some(0); t.reading = "r"; t.run(mut k,APPROVE); assert !said_yes(t); t.reading = ""; t.says(mut k,.None); t.run(mut k,APPROVE); assert !said_yes(t); t.back(mut k); t.run(mut k,APPROVE); assert said_yes(t)
+}
+test "after a jump a yes waits for that frame, of this version, and sharp" {
+    let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; let film = layered(); let _ = t.settles(mut k); t.tape.go(3.0); let n = t.at(); assert n > 1
+    t.shown_at = .Some(n-1); t.run(mut k,APPROVE); assert !said_yes(t); assert t.line(k).0 == "Waiting for frame $n"
+    t.shown_at = .Some(n); t.rough = true; t.run(mut k,APPROVE); assert !said_yes(t)
+    // the agent changes it while the right frame of the old one still stands there
+    t.rough = false; film.seen = "other"; film.look = "other"; t.take(mut k,film); t.run(mut k,APPROVE); assert !said_yes(t); let _ = t.settles(mut k); assert t.shown_at is .None; t.run(mut k,APPROVE); assert !said_yes(t)
+    t.shown_at = .Some(n); t.run(mut k,APPROVE); assert said_yes(t)
 }
 test "words that were begun wait for their composition, and come back when they weren’t taken" {
     let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.tape.go(1.51); t.says(mut k,.Some((0.25,0.5))); t.on(mut k,.Edit { id: WORDS, edit: .Put { text: "Redder" } }); t.back(mut k); assert t.saying is .None && t.begun("")

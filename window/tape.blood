@@ -123,7 +123,7 @@ fn Auto.answers(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, room: 
         else if o.empty() { [[answer("say",icon,"Say what to make",.Mark,SAY)]] }
         else if t.program == "" { [[answer("say",icon,say,.Mark,SAY)]] }
         else {
-            let ok = if o.approved { answer("approve",auto.look.icon.APPROVE,"Approved",.Given,APPROVE) } else { answer("approve",auto.look.icon.APPROVE,"Approve",.Plain,APPROVE) }
+            let ok = if o.approved { answer("approve",auto.look.icon.APPROVE,"Approved",.Given,APPROVE) } else { answer("approve",auto.look.icon.APPROVE,"Approve",if t.awaits { .Later } else { .Plain },APPROVE) }
             // it takes its turn: grey before the yes, light after it, since that is what comes next
             let out = answer("export",auto.look.icon.FOLDER,t.export_says(),if o.approved { .Plain } else { .Later },EXPORT); if o.approved { out.others = ["Exporting 100 %"] }
             let l: Vec<Vec<Answer>> = [[answer("say",icon,say,.Mark,SAY),ok.clone()],[answer("say",icon,brief,.Mark,SAY),ok.clone()],[ok]]; for i in 0..l.len() { l[i].push(out.clone()) }; l
@@ -150,7 +150,9 @@ fn Auto.line(t: Auto, k: auto.look.Look) -> (str,str,u32,bool) {
     if o.busy != "" { return ("Your agent is working on this","",0,true) }
     if t.tape.playing { return ("","",0,false) }
     if o.empty() { return ("Nothing is in it yet","",0,false) }
+    if t.missed { return ("${if o.still() { "It" } else { "Frame ${t.at()}" }} couldn’t be drawn","Try again",AGAIN,true) }
     if t.slow { return ("Still drawing it. That can take minutes.","",0,false) }
+    if t.awaits { return (if o.still() { "Waiting for the new picture" } else { "Waiting for frame ${t.at()}" },"",0,false) }
     if o.lost.len() > 0 { if o.layer(o.lost[0]) is .Some(l) { return ("The file of “${l.name}” is gone","",0,true) } }
     if t.tape.stretch is .Some((a,b)) { return ("${length_of(b-a)} from ${clock_of(a)}. Say what to change there","",0,false) }
     (CLICK.clone(),"",0,false)
