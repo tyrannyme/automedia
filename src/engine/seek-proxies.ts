@@ -110,16 +110,15 @@ async function buildSeekProxy(source: string, proxy: string): Promise<void> {
   await ensureDir(path.dirname(proxy));
   // NVDEC decodes straight into frames NVENC reads, so the whole proxy stays
   // on the GPU. A clip the GPU cannot take is built again on the CPU.
-  if (!nvencMissing) {
+  try {
     using gpu = HardwareContext.create(AV_HWDEVICE_TYPE_CUDA);
     if (gpu) {
-      try {
-        await writeProxy(source, proxy, gpu);
-        return;
-      } catch {
-        // Fall through to the CPU.
-      }
+      await writeProxy(source, proxy, gpu);
+      return;
     }
+  } catch {
+    // node-av can defer opening NVENC until the first decoded frame.
+    // Retry the whole pipeline, including the encoder, in software.
   }
   await writeProxy(source, proxy, null);
 }
@@ -138,7 +137,16 @@ async function writeProxy(
       stream,
       hardware ? { hardware } : { context: { threadCount: 0 } },
     );
-    using encoder = await proxyEncoder(decoder);
+    const common = { decoder, gopSize: proxyGop, maxBFrames: 0 };
+    using encoder = hardware
+      ? await Encoder.create(FF_ENCODER_H264_NVENC, {
+          ...common,
+          options: { preset: "p1", rc: "constqp", qp: 18 },
+        })
+      : await Encoder.create(FF_ENCODER_LIBX264, {
+          ...common,
+          options: { preset: "ultrafast", crf: 16 },
+        });
     {
       // Timestamps keep the source's values on a 1000 times finer clock.
       // Chromium seeks to the keyframe at or before the requested time,
@@ -174,25 +182,4 @@ async function needsProxy(source: string, streamIndex: number): Promise<boolean>
     if (sinceKey >= proxyGop) return true;
   }
   return false;
-}
-
-let nvencMissing = false;
-
-/** NVENC when this machine has it, and x264 otherwise. */
-async function proxyEncoder(decoder: Decoder): Promise<Encoder> {
-  const common = { decoder, gopSize: proxyGop, maxBFrames: 0 };
-  if (!nvencMissing) {
-    try {
-      return await Encoder.create(FF_ENCODER_H264_NVENC, {
-        ...common,
-        options: { preset: "p1", rc: "constqp", qp: 18 },
-      });
-    } catch {
-      nvencMissing = true;
-    }
-  }
-  return Encoder.create(FF_ENCODER_LIBX264, {
-    ...common,
-    options: { preset: "ultrafast", crf: 16 },
-  });
 }
