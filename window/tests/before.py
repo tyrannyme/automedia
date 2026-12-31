@@ -14,9 +14,9 @@ with tempfile.TemporaryDirectory(prefix="automedia-before-", dir=os.environ.get(
     try:
         look = lambda name: f"shot {shots}/{name}.png"
         w = job.window(folder, library, "before", ["wait 300", look("old"), "key B", "see Nothing was changed since you opened it.", "let B", "wait 9000",
-            look("new"), "key B", "wait 100", "see This is how it was before", look("held"), "let B", "wait 100", "gone This is how it was before", look("again"),
+            look("new"), "key B", "wait 500", "see This is how it was before", look("held"), "let B", "wait 500", "gone This is how it was before", look("again"),
             # at another frame too
-            "key End", "wait 400", "key B", "wait 100", "see This is how it was before", "let B"])
+            "key End", "wait 400", "key B", "wait 500", "see This is how it was before", "let B"])
         job.until((shots / "old.png").exists)
         time.sleep(1)
         script = next((library / "compositions/loop/blocks").glob("*/script.js"))

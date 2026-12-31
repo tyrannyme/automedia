@@ -129,11 +129,8 @@ struct Auto {
     panel: u32 = 0
     last_panel: u32 = VALUES             // what the panel shows while it slides away
     tools: bool = false
-    went: Option<(f32,f32,f32,f32)> = .None // the stage was left for the wall: its picture still stands there, and travels as soon as the wall hangs
-    went_for: u64 = 0                   // so many times round
-    trip: Trip = .None                  // a picture travels between the wall and the stage,
-    into: Option<ui.ImageId> = .None    // turns into this one on the way
-    end: ui.Id = ui.NO_KEY              // and lands there
+    home: ui.Id = ui.NO_KEY              // where on the wall the last picture went
+    shapes: Map<u64,f32> = Map.new<u64,f32>()     // the pictures of what isn't in the library
     up: auto.look.Goes = auto.look.Goes {}       // how much of the drawn picture shows over the wall's one
     leaves: bool = false                 // the wall was left for what is open: its picture travels
     typed_from: Option<Before> = .None   // how things stood before a letter that may begin a word
@@ -208,10 +205,7 @@ fn Auto.goes_back(mut t: Auto) { if t.wall { t.wall = false; t.leaves = !t.fresh
 fn Auto.to_wall(mut t: Auto, mut k: auto.look.Look) {
     let leaves = !t.wall; t.wall = true; t.tape.playing = false; t.keeps_words(mut k); t.reading = ""; t.hall.choose_none(); if t.nth() is .Some(i) { t.hall.last = .Some(t.rows[i].n) }
     t.hangs(); if t.hall.last is .Some(n) { t.seek = .Some(n); t.hall.choose(n,false,false); t.hall.choose_none() }     // the arrow keys begin there
-    if leaves && !k.cuts && !k.by_keys() && t.zoom <= 1.0 { if t.open is .Some(o) {
-        // still on its way there, it turns round where it is
-        if t.trip == .In && !k.landed(t.end) { let from = t.end; t.flies_home(mut k,o,from) } else { t.went = .Some(fit(o,k.work_wide(t.panel != 0,true),k.h-auto.look.size.BAR-t.tape_tall(k))); t.went_for = 0 }
-    } }
+    if leaves { if t.open is .Some(o) { t.flies_home(mut k,o) } }
 }
 /// Something is in the hand: what comes in waits.
 fn Auto.held(t: Auto) -> bool { t.tape.held() || t.pull is .Some(_) }
@@ -398,10 +392,6 @@ fn Auto.changed(mut t: Auto, mut k: auto.look.Look, id: str, what: str, value: s
 /// Once each time round: what was typed counts when its field is left, and what is old is fetched anew.
 fn Auto.settles(mut t: Auto, mut k: auto.look.Look) -> bool {
     let news = false
-    if t.went is .Some(_) {
-        t.went_for += 1; news = true; if !t.wall || t.went_for > 4 { t.went = .None }
-        else if t.went_for == 4 { if t.open is .Some(o) { t.flies_home(mut k,o,went_id()) } }
-    }
     if t.here.len() > 0 { news = true; for (way,group,s) in std.mem.replace(mut t.here,[]) { t.stepped(mut k,way,group,s,.Null) } }
     if t.begins_on(mut k) { news = true }; t.sorts_once()
     if t.leaves { t.leaves = false; if t.open is .Some(o) { if t.numbers.get_cloned(o.id) is .Some(n) { let from = t.hall.spot(t.hall_id(),n); t.flies_in(mut k,o.id,from) } } }
@@ -439,7 +429,7 @@ impl auto.look.Tool for Auto {
     fn draw(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
         if t.wall { t.library_wall(k,mut v); return }
         let open = t.panel != 0 && t.open is .Some(_); let tall = t.strip_now(k); let which = if t.panel != 0 { t.panel } else { t.last_panel }
-        auto.look.beside(mut v,k,open,which,{ mut v => t.stage(k,mut v,k.work_wide(open),k.h-auto.look.size.BAR-tall) },{ mut v, w =>
+        auto.look.beside(mut v,k,open,which,{ mut v => t.stage(k,mut v,k.work_wide(open),k.h-auto.look.size.BAR-tall); t.tools_of(k,mut v,k.work_wide(open)) },{ mut v, w =>
             match which { VALUES => t.values(k,mut v,w), REMARKS => t.remarks(k,mut v,w), _ => t.exporting(k,mut v,w) }
         },true)
         t.time(k,mut v,k.w)

@@ -48,11 +48,11 @@ Everything 0.8.0 lets a person do, how often they need it, and its place in this
 
 | What | Often | Place |
 |---|---|---|
-| Export: MP4, WebM, GIF, WebP, PNG, MP3, WAV, OGG; quality | Often | One step: More tools, Export (Ctrl E). On the screen as a third answer once it is approved |
+| Export: MP4, WebM, GIF, WebP, PNG, MP3, WAV, OGG; quality | Often | One step: Export (Ctrl E), the third answer on the screen: grey before the yes, light after it. Before it starts it says when the film ends much later than the last thing in it. Afterwards the engine has counted its pictures, measured its length and listened for sound |
 | How far it is, stop it | Often | Screen: the line of words over the answers |
 | Play the finished file, show its folder, copy its path | Often | Screen: that same line, when it is done |
 | Earlier exports | Sometimes | One step: Export |
-| Save a project file, open one | Rarely | Menu and Search. Drop it on the window |
+| Save a project file, open one | Rarely | Menu and Search. Drop it on the window. Saving says how many files are in it, and which remarks and exports are not |
 
 ## The library
 

@@ -26,7 +26,7 @@ fn Auto.lists_projects(mut t: Auto, value: std.json.Value) {
     t.loose = part(value,"sorted") == yes_json(false)
 }
 /// They are sorted by their names once, and never again: when the person looks at the wall, so that they see it and can take it back.
-fn Auto.sorts_once(mut t: Auto) { if t.loose && t.wall && !t.elsewhere() && t.trip == .None { t.loose = false; t.does(.Homes { input: "{\"act\":\"sort\"}", say: "Sorted by their names" }) } }
+fn Auto.sorts_once(mut t: Auto) { if t.loose && t.wall && !t.elsewhere() { t.loose = false; t.does(.Homes { input: "{\"act\":\"sort\"}", say: "Sorted by their names" }) } }
 /// What stands in the list.
 fn Auto.fills_projects(mut t: Auto) {
     let all: Vec<auto.wall.Project> = []; let nth = Map.new<str,u64>(); let loose = 0u64; let waits = 0u64
@@ -81,7 +81,7 @@ fn Auto.tile_of(t: Auto, r: Row, outside: bool) -> auto.wall.Tile {
     // one that is called just like its project says it once
     let above = if outside && std.text.ascii_lower_str(r.name) != std.text.ascii_lower_str(project) { project } else { "" }
     auto.wall.Tile {
-        n: r.n, name, above, picture: t.cover_of(r.n), sign: if blank && tune { auto.look.icon.SOUND } else { auto.look.icon.PICTURE }
+        n: r.n, name, above, picture: t.cover_of(r.n), shape: t.shape_of(r.n), sign: if blank && tune { auto.look.icon.SOUND } else { auto.look.icon.PICTURE }
         words: if bad { "Can’t be drawn" } else if blank && tune { "Only sound" } else if blank { "Nothing to see yet" } else { "" }
         about: "${match r.kind { "image" => "Image", "sound" => "Only sound, ${length_of(r.seconds)}", _ => "Film, ${length_of(r.seconds)}" }}, ${r.w} × ${r.h}. ${if r.approved { "Approved, changed" } else { "Changed" }} ${ago(t.ms,r.at)}"
         kind: sign_of(r), news: lasts(r), said: r.waiting+r.answered > 0

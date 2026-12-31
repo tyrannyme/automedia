@@ -1,6 +1,6 @@
 """The whole job, as a person and an agent do it together, in the real window on a hidden screen:
 python3 window/tests/job.py [PICTURES]. It leaves its pictures in the folder PICTURES."""
-import http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
+import http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, struct, zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,6 +28,24 @@ def tool(name, **input):
     text = ask("/mcp", dict(jsonrpc="2.0", id=1, method="tools/call", params=dict(name=name, arguments=input)))
     r = json.loads(next((l[6:] for l in text.splitlines() if l.startswith("data: ")), text))["result"]
     return r["structuredContent"]
+
+
+def row_of(path, y):
+    """One row of a picture that the window wrote: red, green, blue and alpha, point by point."""
+    data, at, body = Path(path).read_bytes(), 8, b""
+    while at < len(data):
+        size, kind = struct.unpack(">I4s", data[at:at + 8])
+        if kind == b"IHDR":
+            w, h, deep, color = struct.unpack(">IIBB", data[at + 8:at + 18])
+        if kind == b"IDAT":
+            body += data[at + 8:at + 8 + size]
+        at += size + 12
+    row = bytearray(zlib.decompress(body)[y * (w * 4 + 1):(y + 1) * (w * 4 + 1)])
+    assert (deep, color) == (8, 6) and row[0] < 2, "written another way than this reads"
+    if row[0] == 1:      # each point says how it differs from the one before
+        for x in range(5, len(row)):
+            row[x] = (row[x] + row[x - 4]) & 255
+    return [row[x:x + 4] for x in range(1, len(row), 4)]
 
 
 def until(what, seconds=20):

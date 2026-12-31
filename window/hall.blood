@@ -1,7 +1,6 @@
 // The wall of compositions: what waits for the person first.
 namespace automedia.window
 
-fn went_id() -> ui.Id { auto.look.id("work").child("went").child("in").child("i") }
 /// The window's own number for something with a picture. It is the same tomorrow, so that the wall finds its place again.
 fn Auto.number_of(mut t: Auto, id: str) -> u64 {
     if t.numbers.get_cloned(id) is .Some(n) { return n }
@@ -30,13 +29,13 @@ fn Auto.hangs(mut t: Auto) {
     t.hall.place = t.place_now(); t.hall.words = t.looked.trim().clone()
     if t.trash is .Some(l) {
         let tiles: Vec<auto.wall.Tile> = []
-        for (id,name) in l { let n = t.number_of("trash $id"); if auto.look.says(name,t.looked.trim()) { tiles.push(auto.wall.Tile { n, name: name.clone(), picture: t.thumbs.get_cloned(n) ?? ui.ImageId.none(), sign: auto.look.icon.PICTURE, about: "Click to put it back" }) } }
+        for (id,name) in l { let n = t.number_of("trash $id"); if auto.look.says(name,t.looked.trim()) { tiles.push(auto.wall.Tile { n, name: name.clone(), picture: t.thumbs.get_cloned(n) ?? ui.ImageId.none(), shape: t.shape_of(n), sign: auto.look.icon.PICTURE, about: "Click to put it back" }) } }
         t.hall.groups = if tiles.len() > 0 { [auto.wall.Group { name: "Deleted. Click one to put it back", dot: false, tiles }] } else { [] }; t.hall.tidy(); return
     }
     if t.fresh {
         let tiles: Vec<auto.wall.Tile> = []; let hears = t.looked.trim()
         if auto.look.says("An empty one",hears) { tiles.push(auto.wall.Tile { n: t.number_of("new "), name: "An empty one", sign: auto.look.icon.ADD, words: "Say what to make, and your agent begins", about: "Nothing is in it yet" }) }
-        for (id,name,about) in t.examples { let n = t.number_of("new $id"); if auto.look.says("$name $about",hears) { tiles.push(auto.wall.Tile { n, name: name.clone(), picture: t.thumbs.get_cloned(n) ?? ui.ImageId.none(), sign: auto.look.icon.PICTURE, about: about.clone() }) } }
+        for (id,name,about) in t.examples { let n = t.number_of("new $id"); if auto.look.says("$name $about",hears) { tiles.push(auto.wall.Tile { n, name: name.clone(), picture: t.thumbs.get_cloned(n) ?? ui.ImageId.none(), shape: t.shape_of(n), sign: auto.look.icon.PICTURE, about: about.clone() }) } }
         t.hall.groups = if tiles.len() > 0 { [auto.wall.Group { name: "Begin with one of these. It is yours to change", dot: false, tiles }] } else { [] }; t.hall.tidy(); return
     }
     t.places()
@@ -48,13 +47,6 @@ fn Auto.library_wall(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
     if none || !t.ready { t.nothing(k,mut v,none); return }
     v.stack("work",ui.Box { h: .Fill }) { mut v =>
         if t.elsewhere() { t.hung_up(k,mut v) } else { auto.wall.projects(mut v,k,"projects",PROJECTS,t.projects,k.w) { mut v, w => let _ = w; t.hung_up(k,mut v) } }
-        // the picture that was open, until it travels
-        if t.went is .Some((x,y,a,b)) { if t.open is .Some(o) {
-            let round = round_of((x,y-auto.look.size.STRIP,a,b)); let there = v.style(ui.Style { opacity: if t.went_for > 4 { 0.0 } else { 1.0 } })
-            auto.look.at(mut v,"went",round.0,round.1,{ mut v => v.col("i",ui.Box { w: .Fixed(round.2), h: .Fixed(round.2), align: .Center, justify: .Center }) { mut v =>
-                if t.shown.is_none() { v.image_styled("p",ui.Size { w: round.2, h: round.2 },t.thumb_of(o.id),there) } else { v.image_styled("p",ui.Size { w: a, h: b },t.shown,there) }
-            } },round.2,round.2)
-        } }
     }
 }
 /// The wall itself, and what can be done to what is picked on it.
@@ -97,7 +89,7 @@ fn Auto.hung(mut t: Auto, mut k: auto.look.Look, touch: auto.look.Touch) {
     match t.hall.touch(mut k,t.hall_id(),touch) {
         .Open { n } => t.opens(n)
         .Above { n } => if t.row_of(n) is .Some(r) { let to = t.folder_n(r.home); t.goes_to(.In { n: to }) }
-        .Carry { all } => if !t.elsewhere() && t.projects.any() { k.carry(t.cover_of(all[0]),all.len(),[]) }
+        .Carry { all } => if !t.elsewhere() && t.projects.any() { k.carry(t.cover_of(all[0]),all.len(),[],t.shape_of(all[0])) }
         .Drop { all } => { let w = t.projects.dropped(mut k,all); t.wishes(mut k,w) }
         .Menu { on, left, top } => k.open_at(if on { M_TILE } else { M_WALL },left,top)
         _ => ()
@@ -114,16 +106,16 @@ fn Auto.sizes(mut t: Auto, w: f32) {
 }
 /// A picture for the wall that is bigger than the small one: how long its sides are, and none while it is on its way.
 @derive(Copy) struct Large { side: u64, is: ui.ImageId = ui.ImageId.none() }
+/// Its width by its height. 0: not known yet.
+fn Auto.shape_of(t: Auto, n: u64) -> f32 { if t.row_of(n) is .Some(r) { if r.h > 0 { return r.w.to_f32()/r.h.to_f32() } }; t.shapes.get_cloned(n) ?? 0.0 }
 fn Auto.cover_of(t: Auto, n: u64) -> ui.ImageId { if t.large.get_cloned(n) is .Some(l) { if !l.is.is_none() { return l.is } }; t.thumbs.get_cloned(n) ?? ui.ImageId.none() }
 /// How big its pictures have to be, in points of the screen, and 0 where the small ones will do.
 fn side_for(wide: f32) -> u64 { if wide <= SQUARE.to_f32()*1.1 { 0 } else if wide <= 420.0 { 400 } else if wide <= 730.0 { 700 } else { 1000 } }
 /// The engine draws first what is in sight and has no picture yet, then what is a row away. Where they hang big, it draws them bigger too,
 /// and what went out of sight is let go.
 fn Auto.sees(mut t: Auto, k: auto.look.Look, w: f32) {
-    if t.hall.sizing() || t.trip != .None { return }; let now = t.hall.visible(k,t.hall_id()); if now.len() == 0 || w <= auto.look.size.WAY { return }
-    let all = t.hall.order(); let room = w-auto.look.size.WAY; let cols = std.num.max<u64>(1,(room/t.hall.size).to_u64()); let near = now.clone()
-    if (all.find_index { n => n == now[now.len()-1] }) is .Some(i) { for j in i+1..std.num.min<u64>(all.len(),i+1+cols) { near.push(all[j]) } }
-    if (all.find_index { n => n == now[0] }) is .Some(i) { for j in (if i > cols { i-cols } else { 0 })..i { near.push(all[j]) } }
+    if t.hall.sizing() || t.goes_home(k) { return }; let now = t.hall.visible(k,t.hall_id()); if now.len() == 0 || w <= auto.look.size.WAY { return }
+    let room = w-auto.look.size.WAY; let cols = std.num.max<u64>(1,(room/t.hall.size).to_u64()); let near = t.hall.visible(k,t.hall_id(),1)
     let side = if t.fresh || t.trash is .Some(_) { 0 } else { side_for(room/cols.to_f32()*0.84*k.scale) }; let small: Vec<str> = []; let large: Vec<str> = []
     let gone: Vec<u64> = []; for (n,l) in t.large.entries() { if side == 0 || !near.contains(n) || l.side < side && l.is.is_none() { gone.push(n) } }; for n in gone { t.wants.push(.Forget { n }) }
     for n in near { let .Some(r) = t.row_of(n) else { continue }; if t.undrawn.contains(n) || t.blank.contains(n) { continue }

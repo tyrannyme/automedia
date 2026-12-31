@@ -72,6 +72,11 @@ python3 command/tests/fonts.py
 python3 command/tests/examples.py out/examples
 python3 command/tests/formats.py
 python3 command/tests/agents.py
+python3 command/tests/remarks.py
+python3 command/tests/author.py
+python3 command/tests/projects.py
+python3 command/tests/resume.py
+python3 command/tests/checks.py out/native/automedia   # exports of a long film with flashes and clicks: pictures, length, sound in step, the cut
 ```
 
 * Both systems exercised daemon, status, stop, import, stdio MCP, help and

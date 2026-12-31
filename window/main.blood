@@ -185,7 +185,7 @@ fn Live.hear(mut l: Live, mut w: auto.look.Opened<Auto>, chores: std.sync.Channe
         .Thumb { n, dots, side } => if side > SQUARE.to_u64() {
             // the big one stands where the small one was, unless it went out of sight meanwhile
             if l.thumbs > 0 { l.thumbs -= 1 }; if dots.w > 1 { if w.app.tool.large.get_cloned(n) is .Some(old) { w.app.tool.large.insert(n,Large { side, is: w.sh.replace_image(old.is,dots.px,dots.w,dots.h) }); w.app.tool.hangs(); w.changed() } }
-        } else { if l.thumbs > 0 { l.thumbs -= 1 }; drop(mut w.app.tool.blank,n); if dots.w == 1 { w.app.tool.blank.push(n); if w.app.tool.thumbs.remove(n) is .Some(old) { w.sh.release_image(old) } } else if dots.w > 0 { let old = w.app.tool.thumbs.get_cloned(n) ?? ui.ImageId.none(); w.app.tool.thumbs.insert(n,w.sh.replace_image(old,dots.px,dots.w,dots.h)) }; if l.thumbs == 0 || l.thumbs%16 == 0 { w.app.tool.hangs() } }
+        } else { if l.thumbs > 0 { l.thumbs -= 1 }; drop(mut w.app.tool.blank,n); if dots.w == 1 { w.app.tool.blank.push(n); if w.app.tool.thumbs.remove(n) is .Some(old) { w.sh.release_image(old) } } else if dots.w > 0 { w.app.tool.shapes.insert(n,dots.w.to_f32()/dots.h.to_f32()); let old = w.app.tool.thumbs.get_cloned(n) ?? ui.ImageId.none(); w.app.tool.thumbs.insert(n,w.sh.replace_image(old,dots.px,dots.w,dots.h)) }; if l.thumbs == 0 || l.thumbs%16 == 0 { w.app.tool.hangs() } }
         .New { all } => { l.strips.clear(); if l.thumbs > 0 { l.thumbs -= 1 }; l.thumbs += all.len(); w.app.tool.examples = all; w.app.tool.hangs() }
         .Strip { id, dots } => { if l.thumbs > 0 { l.thumbs -= 1 }; if w.app.tool.fresh && dots.len() > 0 { l.strips.push(Strip { n: w.app.tool.number_of("new $id"), dots: move dots }) } }
         // only what was written counts. One that failed is tried again by itself, and says so when it holds someone's words
@@ -275,7 +275,7 @@ fn Live.starts(mut l: Live, t: f64, loud: bool) needs { auto.audio.Device } {
 
 /// While the key is held: the frame at the needle as it was before the last change.
 fn Live.compares(mut l: Live, mut w: auto.look.Opened<Auto>, reel: std.sync.Mutex<Reel>) needs { ui.WindowHost } {
-    let _ = l; if !w.app.tool.holds || w.app.tool.wall || w.app.tool.trip == .Home { return }; let at = w.app.tool.at(); if w.app.tool.past_at == .Some(at) { return }
+    let _ = l; if !w.app.tool.holds || w.app.tool.wall { return }; let at = w.app.tool.at(); if w.app.tool.past_at == .Some(at) { return }
     let (data,why) = reel.with { mut r => r.before(at) }
     let d = if why != "" { Dots { w: 0, h: 0, px: [] } } else { try { let p = image.decode(data,image.Caps { max_pixels: 67108864 })?; Dots { w: p.w.to_u64(), h: p.h.to_u64(), px: p.pixels } } catch { _ => Dots { w: 0, h: 0, px: [] } } }
     if d.w == 0 { w.app.tool.holds = false; w.app.look.tell(if why == "" { "That frame can’t be shown again." } else { why },"",0) } else { w.app.tool.past = w.sh.replace_image(w.app.tool.past,d.px,d.w,d.h); w.app.tool.past_at = .Some(at) }
@@ -284,7 +284,7 @@ fn Live.compares(mut l: Live, mut w: auto.look.Opened<Auto>, reel: std.sync.Mute
 
 /// Puts up the picture that is due, and says what comes next.
 fn Live.pictures(mut l: Live, mut w: auto.look.Opened<Auto>, paint: std.sync.Channel<u8>, unpack: std.sync.Channel<u8>, reel: std.sync.Mutex<Reel>) needs { std.sys.Clock, automedia.devtools.Pipe, ui.WindowHost } {
-    if w.app.tool.open is .None || w.app.tool.turn != l.turn || w.app.tool.trip == .Home { return }       // what flies home stays as it is
+    if w.app.tool.open is .None || w.app.tool.turn != l.turn || w.app.tool.goes_home(w.app.look) { return }       // what flies home stays as it is
     let at = w.app.tool.at(); let on = w.app.tool.tape.playing; let again = w.app.tool.tape.loops; let still = if w.app.tool.open is .Some(o) { o.still() } else { true }
     let need: Vec<u64> = if still || w.app.tool.wall { [] } else { w.app.tool.tape.wants(8) }; let given = std.mem.replace(mut l.given,[])
     let was = w.app.tool.shown_at; let half = false; let moved = false; let film = l.film; let painters = l.painters; let missed = false; let rough = false
@@ -361,7 +361,7 @@ fn Live.strip(mut l: Live, mut w: auto.look.Opened<Auto>) needs { ui.WindowHost 
     let now = w.app.look.now; let tick = now/83333333; let news = false; let last: u64 = 0
     for i in 0..l.strips.len() {
         let many = l.strips[i].dots.len(); if many > 1 { last = 1 }; let at = if still { many*3/5 } else { (many*3/5+tick)%many }; if l.strips[i].at == .Some(at) { continue }
-        l.strips[i].at = .Some(at); let n = l.strips[i].n; let old = w.app.tool.thumbs.get_cloned(n) ?? ui.ImageId.none(); let d = l.strips[i].dots[at]
+        l.strips[i].at = .Some(at); let n = l.strips[i].n; let old = w.app.tool.thumbs.get_cloned(n) ?? ui.ImageId.none(); let d = l.strips[i].dots[at]; w.app.tool.shapes.insert(n,d.w.to_f32()/d.h.to_f32())
         w.app.tool.thumbs.insert(n,w.sh.replace_image(old,d.px,d.w,d.h)); news = true
     }
     if news { w.app.tool.hangs(); w.changed() }; if last > 0 && !still { w.app.look.again((83333333-now%83333333)/1000000+1) }

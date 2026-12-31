@@ -32,6 +32,8 @@ pub fn tip_soft() -> ui.Color { hex(0xbdbdc0) }
 // Buttons
 pub fn button() -> ui.Color { hex(0x464648) }
 pub fn button_over() -> ui.Color { hex(0x545456) }
+pub fn small() -> ui.Color { hex(0x414144) }        // a small one in a box that floats
+pub fn small_over() -> ui.Color { hex(0x545457) }
 pub fn answer() -> ui.Color { hex(0xececee) }      // the big answers, a menu's chosen row, a tick
 pub fn answer_over() -> ui.Color { hex(0xffffff) }
 pub fn on_answer() -> ui.Color { hex(0x101014) }   // text on it
@@ -121,6 +123,7 @@ pub const TILE_MIN: f32 = 84.0
 pub const TILE_MAX: f32 = 280.0
 pub const TICK: f32 = 20.0
 pub const DOT: f32 = 8.0
+pub const NEAR: f32 = 12.0         // so near counts as on it, for the news
 pub const GHOST: f32 = 64.0
 
 /// Corners grow with size. An inner corner is the outer one minus the gap between them.
@@ -176,6 +179,7 @@ namespace auto.look.shade
 @derive(Copy) pub struct Shade { down: f32, blur: f32, dark: f32 }
 pub const FLOAT: Shade = Shade { down: 6.0, blur: 20.0, dark: 0.6 }   // menus, boxes, search
 pub const ANSWER: Shade = Shade { down: 6.0, blur: 22.0, dark: 0.4 }
+pub const PICKED: Shade = Shade { down: 5.0, blur: 18.0, dark: 0.533 }   // the box that says how many are picked
 pub const SAID: Shade = Shade { down: 3.0, blur: 12.0, dark: 0.333 }
 pub const TIP: Shade = Shade { down: 4.0, blur: 14.0, dark: 0.533 }
 
@@ -194,4 +198,5 @@ pub const TIP: u64 = 500           // before the first tip
 pub const TIP_NEXT: u64 = 0       // before the next one
 pub const TIP_WARM: u64 = 250      // how long "the next one" lasts
 pub const TOLD: u64 = 7000         // how long a line of news stays
+pub const STAYS: u64 = 2000        // and how long after the mouse has left it
 pub const WINK: u64 = 1600         // the agent's light, in two steps

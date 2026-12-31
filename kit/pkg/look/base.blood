@@ -58,7 +58,8 @@ pub enum Do {
 }
 @derive(Copy, Eq) pub enum Hand { Move, Down, Drag, Up, Leave, Wheel }
 /// What the keyboard asks of a thing with places in it, like a wall: an arrow, with `x` and `y` as -1, 0 or 1, Enter, or Space.
-@derive(Copy, Eq) pub enum Keyed { No, Step, Enter, Tick }
+/// `First`: it comes down from the search over it, to the first place.
+@derive(Copy, Eq) pub enum Keyed { No, Step, Enter, Tick, First }
 /// Where the mouse is on a thing, from its top left. `w` and `h` are the thing's size.
 @derive(Copy) pub struct Touch {
     pub hand: Hand
@@ -98,6 +99,7 @@ pub enum Act {
     Mark { hit: Hit }
     Take { hit: Hit }
     Word
+    Hush
     Writing { id: ui.Id, on: bool }
     Nothing
     Slide { id: ui.Id, y: f32 }
@@ -224,6 +226,7 @@ pub struct Look {
     menu_text: str = ""
     menu_field: bool = false         // the keyboard is in it
     from: ui.Id = ui.NO_KEY
+    pub enters: ui.Id = ui.NO_KEY    // the keyboard comes down into this from the search over it
     finding: bool = false
     text: str = ""
     finds: Finds = Finds {}
@@ -242,6 +245,7 @@ pub struct Look {
     quiet: ui.Id = ui.NO_KEY         // no new tip until leaving the pressed control
     warm: u64 = 0                    // when the last tip went
     told: Option<Told> = .None
+    noted: f32 = 0.0                 // how wide that line is while the mouse is on it or near it: then it stays, and can be put away
     kept: Vec<Told> = []             // what stays until the person closes it, the oldest first
     draft: Option<Draft> = .None     // the number someone is typing
     want: Vec<Want> = []
@@ -272,7 +276,7 @@ pub struct Look {
 @derive(Copy, Eq) pub enum Pose { Live, Rest, Over, Down, Focus }
 /// The same window, where every part drawn with it stands as `p`. For .Focus, `at` is the part's size.
 pub fn Look.posed(k: Look, p: Pose, at: ui.Rect) -> Look { let q = k.clone(); q.pose = p; q.focus_rect = at; q }
-struct Load { picture: ui.ImageId, many: u64, places: Vec<ui.Id> }
+struct Load { picture: ui.ImageId, many: u64, places: Vec<ui.Id>, shape: f32 = 0.0 }
 pub enum Want { Open { menu: u32, from: ui.Id, side: Side }, At { menu: u32, x: f32, y: f32 }, Window { what: u32 }, Run { id: u32 }, Copy { text: str }, Paste { id: u32 }, Top { id: ui.Id, y: f32 }, See { id: ui.Id, y: f32, h: f32 }, Roll { box: ui.Id, y: f32, fine: bool } }
 
 /// The command with this number. A number that is none, like a box's own Send, just goes to the tool.
@@ -292,6 +296,7 @@ pub fn Look.tell(mut k: Look, text: str, word: str, id: u32) {
     if k.reader { k.announcement = text.clone() }
     k.told = .Some(Told { text: text.clone(), word: word.clone(), id, until: k.now+auto.look.time.TOLD*1000000 })
 }
+/// The news goes at once, as when someone puts it away.
 pub fn Look.hush(mut k: Look) { k.told = .None }
 /// Something went wrong: say so until the person presses the word. Other news stands before it for its few
 /// seconds, then it is back. A second one waits behind the first. It takes the place of one with the same words, the same `about`
@@ -320,6 +325,8 @@ pub fn Look.has_focus(k: Look, id: ui.Id) -> bool { k.focus == id }
 /// Someone is writing in a field or a box.
 pub fn Look.is_writing(k: Look) -> bool { !k.writing.is_none() && k.writing == k.focus }
 pub fn Look.menu_open(k: Look) -> bool { k.menus.len() > 0 }
+/// A dialog of the tool is open.
+pub fn Look.asks(k: Look) -> bool { k.asking != 0 }
 /// What is typed in the menu's own field, also while the command runs that was taken from it.
 pub fn Look.menu_words(k: Look) -> str { k.menu_text.clone() }
 /// The mouse is on something a part draws by itself: its tip, and where it is in the window. Without words the last tip goes.
@@ -335,7 +342,7 @@ pub fn Look.hand(mut k: Look, id: ui.Id, to: ui.PointerCursor) { k.cursor_of = i
 pub fn Look.again(mut k: Look, ms: u64) { let t = k.now+ms*1000000; if k.wake == 0 || t < k.wake { k.wake = t } }
 /// Something is dragged from here to one of `places`: a small copy follows the mouse, and the
 /// place under it lights up. `drop` ends it and says which place it was.
-pub fn Look.carry(mut k: Look, picture: ui.ImageId, many: u64, places: Vec<ui.Id>) { k.load = .Some(Load { picture, many, places: places.clone() }) }
+pub fn Look.carry(mut k: Look, picture: ui.ImageId, many: u64, places: Vec<ui.Id>, shape: f32 = 0.0) { k.load = .Some(Load { picture, many, places: places.clone(), shape }) }
 /// The same thing goes on, and other places take it now, as when a list moves under it.
 pub fn Look.carry_to(mut k: Look, places: Vec<ui.Id>) { if k.load is .Some(l) { k.load = .Some(Load { places: places.clone(), ..l.clone() }) } }
 /// What is carried would go here if it were let go now.
