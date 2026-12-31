@@ -2,6 +2,18 @@
 
 Notable changes to Automedia. Releases also list every merged pull request.
 
+## 0.7.1 (31 Dec 2026)
+
+### Fixed
+
+- WebM exports work on every Windows PC. On processors without AVX-512, which is most of them, the first frame crashed the engine, with or without sound. Windows now encodes VP9 with the encoder in Chromium. ([#4](https://github.com/tyrannyme/automedia/issues/4))
+- A block's script can measure its layout as it runs: `getBBox()`, `getComputedTextLength()`, and `getBoundingClientRect()` return real sizes instead of zero, even in a clip that starts later. ([#16](https://github.com/tyrannyme/automedia/issues/16))
+
+### Changed
+
+- The studio runs on Electron 45, and exports render in Chromium 161. The first export after updating downloads it.
+- Compositions get Motion 13.5.1, Strudel 1.4.0, Tailwind CSS 4.3.5, and vGPU 0.3.1. Three.js stays at 0.185.1.
+
 ## 0.7.0 (25 Dec 2026)
 
 ### Changed
