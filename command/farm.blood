@@ -13,6 +13,7 @@ pub struct Work {
     time: f64
     scale:f64=1.0
     workers: u64
+    frame_seconds:u64=1800
 }
 
 struct Frame {
@@ -20,12 +21,14 @@ struct Frame {
     error: str = ""
 }
 
-fn launch(browser: str, url: str, doc: automedia.library.Composition,scale:f64) -> automedia.devtools.Page
+fn launch(browser: str, url: str, doc: automedia.library.Composition,work:Work) -> automedia.devtools.Page
     needs { automedia.devtools.Pipe,std.sys.Clock } fails { automedia.devtools.Error,std.json.Bad } {
     let .Some(pipe) = automedia.devtools.Pipe.open(browser) else { fail automedia.devtools.Error {message:"Could not launch Chromium headless shell: $browser"} }
     errdefer automedia.devtools.Pipe.close(pipe)
     let page = automedia.devtools.Page.new(pipe)
-    page.scale=scale
+    page.scale=work.scale
+    page.frame_seconds=work.frame_seconds
+    page.still_fonts=work.format!="mp4" && work.format!="webm"
     automedia.devtools.navigate(mut page,url,doc.width,doc.height,doc.background=="transparent")?
     page
 }
@@ -54,6 +57,7 @@ fn validate(mut page: automedia.devtools.Page,doc: automedia.library.Composition
             let _ = automedia.devtools.evaluate(mut page,"automedia.seek($time,$frame)",true)?
         } catch {
             automedia.devtools.Error {message} => {
+                if !page.script_error {fail automedia.devtools.Error {message}}
                 seen.push(error_core(message))
                 let seconds=if time==time.floor() {"${time.to_u64()}"} else {"$time"}
                 let brief="${message.split("\n")[0]} (seeking to ${seconds}s)"
@@ -78,7 +82,7 @@ fn validate(mut page: automedia.devtools.Page,doc: automedia.library.Composition
 fn draw(mut slot: Option<automedia.devtools.Page>,browser: str,work: Work,doc: automedia.library.Composition,index: u64,png: bool) -> Frame
     needs { automedia.devtools.Pipe,std.sys.Clock } {
     try {
-        if slot.is_none() { slot = .Some(launch(browser,work.url,doc,work.scale)?) }
+        if slot.is_none() { slot = .Some(launch(browser,work.url,doc,work)?) }
         if slot.take() is .Some(page) {
             let result = try { Frame {bytes:automedia.devtools.capture(mut page,"$index/${doc.fps}",index,png)?} } catch { automedia.devtools.Error {message} => Frame {bytes:[],error:message}, _ => Frame {bytes:[],error:"invalid frame reply"} }
             slot = .Some(move page)
@@ -163,7 +167,7 @@ fn render(work: Work) -> str
     let media = automedia.library.media(root,work.id)?
     let browser = browser(work.library)?
     if work.format=="validate" || work.format=="png" || work.format=="thumbnail" || work.format=="seam" {
-        let page = launch(browser,work.url,doc,work.scale)?
+        let page = launch(browser,work.url,doc,work)?
         defer automedia.devtools.Pipe.close(page.pipe)
         if work.format=="validate" { return validate(mut page,doc,media)? }
         let count = (doc.durationSeconds*doc.fps.to_f64()).round().clamp(1.0,864000.0).to_u64()
@@ -201,6 +205,8 @@ fn render(work: Work) -> str
 pub fn worker(config: str) -> u8
     needs { std.tasks.Tasks,automedia.devtools.Pipe,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env,std.sys.Stdio } {
     let work = std.json.decode<Work>(config) ?? { return 2 }
+    let seconds=std.num.parse_u64(std.sys.Env.var("AUTOMEDIA_FRAME_TIMEOUT_SECONDS") ?? "1800") ?? 1800
+    if seconds>0 && seconds<=86400 {work.frame_seconds=seconds}
     let reply = try { render(work)? } catch {
         automedia.devtools.Error {message} | automedia.encode.Error {message} => "{\"error\":${std.json.encode(message)}}"
         automedia.engine.Failed {code,message} => "{\"code\":${std.json.encode(code)},\"error\":${std.json.encode(message)}}"

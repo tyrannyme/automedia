@@ -16,6 +16,9 @@ pub struct Page {
     session: str = ""
     scale: f64=1.0
     sequence: u64 = 0
+    frame_seconds: u64 = 1800
+    still_fonts: bool = false
+    script_error: bool = false
     tail: std.bytes.Bytes
     scratch: std.bytes.Bytes
 }
@@ -24,15 +27,17 @@ pub fn Page.new(pipe: Handle) -> Page {
     Page { pipe: pipe.clone(), tail: std.bytes.Bytes.new(), scratch: std.bytes.Bytes.zeroed(65536) }
 }
 
+const CLOSED: str = "Chromium closed the DevTools pipe before replying. Retry the render. If it happens again, check available memory and the Chromium executable."
+
 fn send(mut page: Page, method: str, params: str) -> u64 needs { Pipe } fails { Error } {
     page.sequence += 1
     let body = "{\"id\":${page.sequence},\"method\":\"$method\",\"params\":$params${page.session}}\x00"
-    if Pipe.write(page.pipe,body) == 0 { fail Error { message: "Chromium closed the DevTools pipe" } }
+    if Pipe.write(page.pipe,body) == 0 { fail Error { message: CLOSED } }
     page.sequence
 }
 
 // Read one NUL-terminated message, retaining the start of the next one.
-fn receive(mut page: Page, deadline: u64) -> std.bytes.Bytes needs { Pipe, std.sys.Clock } fails { Error } {
+fn receive(mut page: Page, deadline: u64, timeout_message: str) -> std.bytes.Bytes needs { Pipe, std.sys.Clock } fails { Error } {
     let reply = std.bytes.Bytes.new()
     loop {
         let left = page.tail.len()
@@ -43,9 +48,10 @@ fn receive(mut page: Page, deadline: u64) -> std.bytes.Bytes needs { Pipe, std.s
             page.tail.clear()
         }
         let now = std.sys.Clock.now()
-        if now >= deadline { fail Error { message: "Chromium did not respond in time" } }
+        if now >= deadline { fail Error { message: timeout_message.clone() } }
         let n = Pipe.read(page.pipe,mut page.scratch.slice_mut(0,65536),((deadline-now)/1000000+1).to_u32())
-        if n == 0 { fail Error { message: "Chromium closed the pipe or timed out" } }
+        if n == std.u64.MAX { fail Error { message: timeout_message.clone() } }
+        if n == 0 { fail Error { message: CLOSED } }
         let data = page.scratch.view_range(0,n)
         let at = std.bytes.find_byte(data,0,n,0)
         reply.push_bytes(data[0..at])
@@ -62,15 +68,28 @@ const PUMP: str = r#"{"interval":16.666666666666668,"noDisplayUpdates":true}"#
 // wait for animation frames. Drain both replies, whichever arrives first.
 fn request(mut page: Page, method: str, params: str, pump: bool) -> std.bytes.Bytes
     needs { Pipe, std.sys.Clock } fails { Error, std.json.Bad } {
-    let deadline = std.sys.Clock.now()+60000000000
+    // A seek or navigation can run page code, and beginFrame waits for
+    // compositor work. Keep a separate short deadline for setup commands.
+    let drawing=method==BEGIN || method=="Runtime.evaluate" || method=="Page.navigate"
+    let seconds=if drawing {page.frame_seconds} else {60}
+    let deadline=std.sys.Clock.now()+seconds*1000000000
+    let timeout=if drawing {
+        "Chromium timed out after $seconds seconds during $method. Check the page for a stalled renderer or increase AUTOMEDIA_FRAME_TIMEOUT_SECONDS."
+    } else {"Chromium timed out during $method after 60 seconds. Check the Chromium executable and retry."}
     let id = send(mut page,method,params)?
     let tick = if pump { send(mut page,BEGIN,PUMP)? } else { 0 }
     let answer = std.bytes.Bytes.new()
     loop {
-        let bytes = receive(mut page,deadline)?
+        let bytes = receive(mut page,deadline,timeout)?
         let reply = std.json.Cursor.new(bytes.view_of())
         let got = reply.u64_or("id",0)?
-        if got == 0 { continue }
+        if got == 0 {
+            let event=reply.str_or("method","")?
+            if event=="Inspector.targetCrashed" || event=="Inspector.detached" || event=="Target.detachedFromTarget" {
+                fail Error {message:"Chromium lost the composition page. Check available memory and retry with fewer browser workers."}
+            }
+            continue
+        }
         if reply.get_field("error")? is .Some(e) {
             fail Error { message: "$method: ${e.field("message")?.as_str()?}" }
         }
@@ -94,11 +113,13 @@ fn field(bytes: std.bytes.Bytes, key: str) -> str fails { std.json.Bad } {
 
 pub fn evaluate(mut page: Page, js: str, pump: bool) -> str
     needs { Pipe, std.sys.Clock } fails { Error, std.json.Bad } {
+    page.script_error=false
     let params = "{\"expression\":${std.json.encode(js)},\"awaitPromise\":true,\"returnByValue\":true}"
     let bytes = request(mut page,"Runtime.evaluate",params,pump)?
     let result = std.json.Cursor.new(bytes.view_of()).field("result")?
     if result.get_field("exceptionDetails")? is .Some(e) {
         let message = if e.get_field("exception")? is .Some(x) { x.str_or("description","script threw")? } else { e.str_or("text","script threw")? }
+        page.script_error=true
         fail Error { message }
     }
     let .Some(value) = result.field("result")?.get_field("value")? else { return "null" }
@@ -114,16 +135,24 @@ pub fn navigate(mut page: Page, url: str, width: u64, height: u64, alpha: bool)
     let session = field(call(mut page,"Target.attachToTarget","{\"targetId\":\"$target\",\"flatten\":true}")?,"sessionId")?
     page.session = ",\"sessionId\":\"$session\""
     call(mut page,"Page.enable","{}")?
+    call(mut page,"Inspector.enable","{}")?
     call(mut page,"HeadlessExperimental.enable","{}")?
+    // The original still and preview pages override Chromium's generic
+    // monospace family. The video farm creates raw targets without that
+    // override. Keep the difference for existing canvas and SVG layouts.
+    if page.still_fonts {
+        let fixed=if std.os.target() is .Windows {"Consolas"} else {"Monospace"}
+        call(mut page,"Page.setFontFamilies","{\"fontFamilies\":{\"fixed\":\"$fixed\"}}")?
+    }
     let viewport=if page.scale==1.0 {""} else {",\"viewport\":{\"x\":0,\"y\":0,$size,\"scale\":${page.scale}}"}
     call(mut page,"Emulation.setDeviceMetricsOverride","{$size,\"mobile\":false,\"deviceScaleFactor\":1$viewport}")?
     if alpha { call(mut page,"Emulation.setDefaultBackgroundColorOverride",r#"{"color":{"r":0,"g":0,"b":0,"a":0}}"#)? }
     call(mut page,"Page.addScriptToEvaluateOnNewDocument","{\"source\":${std.json.encode(WATCH)}}")?
     let nav = call(mut page,"Page.navigate","{\"url\":${std.json.encode(url)}}")?
     if std.json.Cursor.new(nav.view_of()).field("result")?.opt_str("errorText")? is .Some(message) { fail Error { message } }
-    let end = std.sys.Clock.now()+60000000000
-    while (evaluate(mut page,"location.href!=='about:blank' && document.readyState==='complete' && !!window.automedia",true) ?? "false") != "true" {
-        if std.sys.Clock.now()>=end { fail Error { message: "the composition did not load" } }
+    let end = std.sys.Clock.now()+page.frame_seconds*1000000000
+    while (evaluate(mut page,"location.href!=='about:blank' && document.readyState==='complete' && !!window.automedia",true)?) != "true" {
+        if std.sys.Clock.now()>=end { fail Error { message: "The composition timed out while loading. Check scripts and external resources." } }
     }
     let _ = evaluate(mut page,"window.automedia.ready()",true)?
 }

@@ -134,15 +134,22 @@ fn route(mut store: automedia.library.Store,mut client: Client,req: Request,heal
 fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
     needs {auto.formats.Reader, std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Net } fails { std.sys.IoError,std.Malformed } {
     if !c.waiting.is_empty() {
-        let k = lookup(store.queue,c.waiting) ?? { return false }
+        let k = lookup(store.queue,c.waiting) ?? {
+            answer(mut c,"500 Internal Server Error",r#"{"code":"internal","message":"The render result is unavailable. Retry the request."}"#,true)
+            c.waiting=""
+            c.started=std.sys.Clock.now()
+            return true
+        }
         let job = store.queue.items[k].clone()
         if job.state=="checking" || job.state=="waiting" { return true }
         if job.state=="rejected" {
             let error = std.json.encode(automedia.engine.Failed {code:"validate_failed",message:job.error.clone()})
             answer(mut c,"400 Bad Request",error,true)
+        } else if job.work.format=="thumbnail" {
+            try { send_thumbnail(mut c,job.work.output)? } catch {
+                _ => response(mut c,"500 Internal Server Error",r#"{"code":"internal","message":"Thumbnail could not be read. Retry the request."}"#,"")
+            }
         } else {
-            if job.work.format=="thumbnail" {send_thumbnail(mut c,job.work.output)?}
-            else {
             let data=if job.work.format=="seam" {job.report.clone()} else if job.work.format=="validate" {
                 let ok=std.json.Cursor.new(job.report).bool_or("ok",false) ?? false
                 automedia.library.record(mut store,job.work.id,"validate","{\"ok\":$ok}") ?? ()
@@ -157,12 +164,17 @@ fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
                 job_json(store.queue,initial)
             }
             answer(mut c,"200 OK",data,false)
-            }
         }
         c.waiting=""
         c.started=std.sys.Clock.now()
     }
-    if !c.stream && std.sys.Clock.now()-c.started>60000000000 { return false }
+    // The idle deadline applies only to socket I/O, never to a pending
+    // render. Start the response clock when a reply is actually ready.
+    if !c.stream && std.sys.Clock.now()-c.started>60000000000 {
+        if !c.output.is_empty() {return false}
+        response(mut c,"408 Request Timeout",r#"{"code":"timeout","message":"Request incomplete after 60 seconds. Retry the request."}"#,"")
+        c.started=std.sys.Clock.now()
+    }
     if c.output.is_empty() {
         let got = try { std.sys.Net.recv(c.fd,mut c.input)? } catch {
             std.sys.IoError {kind:.WouldBlock,..} => return true
@@ -172,6 +184,7 @@ fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
         let .Some(req) = parse(c.input)? else { return true }
         c.input = std.bytes.Bytes.new()
         route(mut store,mut c,req,health)
+        c.started=std.sys.Clock.now()
         if !c.waiting.is_empty() { return true }
     }
     if c.stream && c.output.len()>8388608 { return false }
@@ -179,7 +192,7 @@ fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
         std.sys.IoError {kind:.WouldBlock,..} => return true
         _ => return false
     }
-    if c.sent<c.output.len() { return true }
+    if c.sent<c.output.len() { c.started=std.sys.Clock.now(); return true }
     c.sent=0
     c.output.clear()
     c.stream

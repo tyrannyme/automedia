@@ -206,6 +206,8 @@ int32_t am_pipe_write(Pipe *p, const char *data, size_t size) {
   return 1;
 }
 
+// A deadline is distinct from EOF. Reads are at most 64 KiB, so the
+// sentinel cannot collide with a byte count.
 uint64_t am_pipe_read(Pipe *p, char *data, size_t size, uint32_t wait_ms) {
 #ifdef _WIN32
   DWORD got = 0;
@@ -215,10 +217,13 @@ uint64_t am_pipe_read(Pipe *p, char *data, size_t size, uint32_t wait_ms) {
     return got;
   if (GetLastError() != ERROR_IO_PENDING)
     return 0;
-  if (WaitForSingleObject(p->ready, wait_ms) != WAIT_OBJECT_0) {
+  DWORD wait = WaitForSingleObject(p->ready, wait_ms);
+  if (wait != WAIT_OBJECT_0) {
     CancelIoEx(p->out, &read);
-    GetOverlappedResult(p->out, &read, &got, TRUE);
-    return 0;
+    if (GetOverlappedResult(p->out, &read, &got, TRUE))
+      return got;
+    return wait == WAIT_TIMEOUT && GetLastError() == ERROR_OPERATION_ABORTED
+               ? UINT64_MAX : 0;
   }
   return GetOverlappedResult(p->out, &read, &got, FALSE) ? got : 0;
 #else
@@ -227,7 +232,9 @@ uint64_t am_pipe_read(Pipe *p, char *data, size_t size, uint32_t wait_ms) {
     int rc = poll(&fd, 1, wait_ms);
     if (rc < 0 && errno == EINTR)
       continue;
-    if (rc <= 0)
+    if (!rc)
+      return UINT64_MAX;
+    if (rc < 0)
       break;
     ssize_t n = read(p->out, data, size);
     if (n < 0 && errno == EINTR)

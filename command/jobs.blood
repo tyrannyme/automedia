@@ -184,7 +184,10 @@ fn prepare(mut queue: Queue,index: u64,check: bool) -> Worker
             copy+=1
         }
     }
-    let cmd = std.sys.command(std.sys.Process.self_path()?)
+    // A running Linux daemon may have been replaced on disk. Its old
+    // pathname then ends in " (deleted)". Keep using its own worker ABI.
+    let program=if std.os.target() is .Linux {"/proc/self/exe"} else {std.sys.Process.self_path()?}
+    let cmd = std.sys.command(program)
     std.sys.arg(mut cmd,"--render-worker")
     std.sys.arg(mut cmd,std.json.encode(work))
     let child = std.sys.spawn_io(cmd,std.sys.SpawnOptions { stdin:.Null,stdout:.Null,stderr:.File {path:"$folder/log",append:false},..std.sys.SpawnOptions.piped() })?
@@ -292,6 +295,7 @@ fn tick(mut store: automedia.library.Store,mut active: Vec<Worker>) needs { std.
                 active.push_linear(move worker)
             } catch {
                 automedia.engine.Failed {message,code} => { store.queue.items[index].error=message; store.queue.items[index].code=code }
+                std.sys.IoError {kind,path} => {store.queue.items[index].error="could not start render worker: $path: ${kind.message()}"}
                 _ => { store.queue.items[index].error="could not start render worker" }
             }
             if !store.queue.items[index].error.is_empty() { store.queue.items[index].state=if check { "rejected" } else { "failed" } }

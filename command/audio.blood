@@ -46,7 +46,7 @@ fn music(work:Work,browser:str,doc:automedia.library.Composition,asset:str,durat
     needs {std.sys.Fs,std.sys.Clock,automedia.devtools.Pipe}
     fails {std.sys.IoError,automedia.devtools.Error,std.json.Bad,std.Malformed} {
     let url=work.url.replace("/index.html","/music/$asset/index.html")
-    let page=launch(browser,url,doc,1.0)?
+    let page=launch(browser,url,doc,work)?
     defer automedia.devtools.Pipe.close(page.pipe)
     let source=std.sys.Fs.read_text("${work.here}/runtime/offline.js")?.replace("%DURATION%","$duration").replace("%GAIN%","$gain")
     let result=automedia.devtools.evaluate(mut page,source,true)?
