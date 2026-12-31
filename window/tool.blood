@@ -23,7 +23,7 @@ const M_KNOB: u32 = 500
 
 /// One composition in the library. `n` is the window's own number for it.
 struct Row { n: u64, id: str, name: str, w: u64, h: u64, seconds: f64, still: bool, at: str, approved: bool, waiting: u64, answered: u64, busy: bool }
-@derive(Copy, Eq) enum Wrong { Page, Browser, Engine }
+@derive(Copy, Eq) enum Wrong { Page, Browser, Older, Engine }
 struct Trouble { what: Wrong, why: str }
 /// What is being said, about the picture that was up: at a spot when one was clicked, from 0 to 1. `about` is the remark it goes on with.
 struct Saying { text: auto.look.Text, at: Option<(f32,f32)> = .None, time: f64 = 0.0, to: f64 = 0.0, about: str = "" }
@@ -41,7 +41,8 @@ struct Pull { id: u32, x: f32 = 0.0, from: std.json.Value, to: std.json.Value }
 enum Pick { File, Project, SaveAs }
 /// Letters that came one after another while no field is open, and how things stood before the first. Each may have been a key of its own.
 @derive(Copy) struct Before { at: u64, tools: bool, panel: u32, loops: bool, all: bool, loud: bool, zoom: f32, cx: f32, cy: f32, group: u64 }
-const RUN: u64 = 300000000               // so soon after the last one a letter belongs to the same word
+const RUN: u64 = 700000000               // so soon after the last one a letter belongs to the same word
+const AT_ONCE: u64 = 200000000           // and so soon after S, which is the key for saying something
 /// What only the loop can do.
 enum Want { Strips, Copy { text: str }, Run { path: str }, Reveal { path: str }, Choose { save: bool, name: str, pick: Pick }, Send { said: Saying }, Thumb { n: u64, path: str } }
 
@@ -51,6 +52,7 @@ struct Auto {
     tool: str = ""                       // the program an agent starts
     ms: u64 = 0                          // what time it is, by the calendar
     trouble: Option<Trouble> = .None
+    flags: str = ""                      // what an agent has to add to reach this library, when it is not the usual one
     calls: Vec<Call> = []
     wants: Vec<Want> = []
     // the library
@@ -350,7 +352,7 @@ impl auto.look.Tool for Auto {
             }
             .Edit { id: _, edit } => if t.saying is .Some(s) { let enter = edit is .Enter; let q = s.clone()
                 // "slower": the S that opened the box was the first letter of a word
-                if t.said_key != 0 { if edit is .Put { text } { if k.pressed_at-t.said_key < RUN*2/3 && text.len() == 1 && text.byte(0) >= 97 && text.byte(0) <= 122 && q.text.is_empty() { q.text = words_put(mut k,"s") } }; t.said_key = 0 }
+                if t.said_key != 0 { if edit is .Put { text } { if k.pressed_at-t.said_key < AT_ONCE && text.len() == 1 && text.byte(0) >= 97 && text.byte(0) <= 122 && q.text.is_empty() { q.text = words_put(mut k,"s") } }; t.said_key = 0 }
                 let _ = q.text.edit(mut k,WORDS,edit); t.saying = .Some(q); if enter { t.run(mut k,SEND) } }
             .Enter { id } => {
                 if id == NAMING { t.run(mut k,NAMED) }
@@ -409,7 +411,7 @@ fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
         BEFORE | AFTER => { if t.nth() is .Some(i) { let j = if id == AFTER { i+1 } else if i > 0 { i-1 } else { 0 }; if j < t.rows.len() { let to = t.rows[j].id.clone(); t.to(to) } }; return }
         NEW => { t.tape.playing = false; t.saying = .None; t.reading = ""; t.trash = .None; t.looked = ""; t.wall = true; t.fresh = true; t.hall.choose_none(); t.hangs(); t.wants.push(.Strips); k.scroll_to(hall_id().child("list"),0.0); return }
         BRING => { t.wants.push(.Choose { save: false, name: "", pick: .Project }); return }
-        CONNECT => { t.wants.push(.Copy { text: "Automedia makes films, animations and pictures on this computer. Its MCP server speaks over stdio: \"${t.tool}\" mcp" }); k.tell("Copied. Give it to your agent.","",0); return }
+        CONNECT => { t.wants.push(.Copy { text: "Automedia makes films, animations and pictures on this computer. Its MCP server speaks over stdio: \"${t.tool}\" mcp${t.flags}" }); k.tell("Copied. Give it to your agent.","",0); return }
         TRASH => { t.tape.playing = false; t.call(.Trash,"windowTrash","{}"); return }
         NEWEST | BY_NAME | MY_ORDER => { t.sort = id; t.hangs(); return }
         ENTER | EVERY | LEFT | RIGHT | UP | DOWN | LOOK_FOR => { t.walks(mut k,id); return }

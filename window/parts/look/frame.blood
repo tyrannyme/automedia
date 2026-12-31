@@ -332,12 +332,14 @@ fn tip_box(mut v: ui.View<Do>, id: str, tip: str, much: f32) {
 // ---- the search: every command with its key, and what the tool finds
 enum Line { Head { name: str }, Row { c: Command }, Thing { f: Found }, None { words: str } }
 fn Found.tall(f: Found) -> f32 { if f.picture.is_none() { auto.look.size.ROW } else { auto.look.size.PICTURE_ROW } }
+// Without a word the search says what can be done now. The rest is found by its name.
+fn Command.waits_here(c: Command) -> bool { c.group.len() > 0 && c.away.len() == 0 && !c.off && c.id != auto.look.SEARCH }
 fn hits<T: Tool>(t: T, k: Look) -> Vec<Line> {
     let out: Vec<Line> = []; let q = std.text.ascii_lower_str(k.text.trim())
     if q.len() == 0 {
         let groups: Vec<str> = []
-        for c in k.commands { if c.group.len() > 0 && !groups.contains(c.group) { groups.push(c.group.clone()) } }
-        for g in groups { out.push(.Head { name: g.clone() }); for c in k.commands { if c.group == g { out.push(.Row { c: c.clone() }) } } }
+        for c in k.commands { if c.waits_here() && !groups.contains(c.group) { groups.push(c.group.clone()) } }
+        for g in groups { out.push(.Head { name: g.clone() }); for c in k.commands { if c.waits_here() && c.group == g { out.push(.Row { c: c.clone() }) } } }
         return out
     }
     let n: u64 = 0

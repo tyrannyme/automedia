@@ -191,7 +191,7 @@ fn Auto.exporting(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f
             let m = t.made[i]; let on = t.made_at == .Some(i); let faint = if on { auto.look.color.text() } else { auto.look.color.soft() }
             auto.look.press(mut v,k,"m ${m.name}",ui.Box { h: .Fixed(43.0), gap: 8.0, pad: ui.Insets.xy(10.0,0.0) },auto.look.lane(on),auto.look.Does { what: .Nth { id: MADE, n: i } }) { mut v =>
                 auto.look.icon(mut v,"i",if m.format == "mp3" || m.format == "wav" || m.format == "ogg" { auto.look.icon.SOUND } else if m.format == "png" { auto.look.icon.PICTURE } else { auto.look.icon.PLAY },auto.look.size.ICON_ROW,faint)
-                v.col("w",ui.Box { w: .Fixed(w-42.0), h: .Hug }) { mut v => auto.look.words(mut v,"n",auto.look.cut(mut v,m.name,auto.look.type.BODY,w-42.0),auto.look.type.BODY,auto.look.color.text()); auto.look.words(mut v,"a","${called(m.format)}, ${size_of(m.bytes)}, ${ago_ms(t.ms,m.at)}",auto.look.type.SMALL,faint) }
+                v.col("w",ui.Box { w: .Fixed(w-42.0), h: .Hug }) { mut v => auto.look.words(mut v,"n",cut_inside(mut v,m.name,auto.look.type.BODY,w-42.0),auto.look.type.BODY,auto.look.color.text()); auto.look.words(mut v,"a","${called(m.format)}, ${size_of(m.bytes)}, ${ago_ms(t.ms,m.at)}",auto.look.type.SMALL,faint) }
             }
             if on { v.row("acts ${m.name}",ui.Box { h: .Fixed(34.0), align: .Center, gap: 6.0, pad: ui.Insets { left: 10.0 } }) { mut v => for (id,name) in [(PLAY_FILE,"Play it"),(SHOW_FILE,"Show it"),(COPY_PATH,"Copy its path")] { auto.look.button(mut v,k,"b$id",name,false,auto.look.Does { what: .Run { id } }) } } }
         } } }
@@ -228,4 +228,16 @@ test "what a composition can't become, it says why" {
 test "the same thing many times is one line" {
     let l: Vec<std.json.Value> = []; for p in ["a.js","b.js","c.js"] { l.push(std.json.Value.parse("{\"operation\":\"write_file\",\"at\":\"t\",\"detail\":{\"path\":\"blocks/$p\"}}") ?? .Null) }
     let h = happened(l); assert h.len() == 1 && h[0].0 == "3 files written"; assert happened(l.slice(0,1))[0].0 == "Your agent wrote a.js"
+}
+
+/// A name that is too long loses its middle: what tells two files of one film apart stands at the end.
+fn cut_inside(mut v: ui.View<auto.look.Do>, name: str, t: auto.look.type.Type, w: f32) -> str {
+    if auto.look.cut(mut v,name,t,w) == name { return name.clone() }
+    let l: Vec<str> = []; let p: u64 = 0; while p < name.len() { let q = name.next_grapheme(p); l.push(name[p..q].clone()); p = q }
+    let n = l.len()
+    while n > 4 {
+        n -= 1; let a = n/2; let s = "${std.text.join(l.slice(0,a),"")}…${std.text.join(l.slice(l.len()-(n-a),l.len()),"")}"
+        if auto.look.cut(mut v,s,t,w) == s { return s }
+    }
+    auto.look.cut(mut v,name,t,w)
 }

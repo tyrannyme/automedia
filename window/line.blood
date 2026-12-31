@@ -11,6 +11,8 @@ enum Came {
     /// It answers again after it was gone.
     Back
     Lost { why: str }
+    /// Another version has the library, and is busy.
+    Waits { why: str }
     /// The whole sound of a composition, for the turn it was asked in. Loudness goes from 0 to 255.
     Sound { turn: u64, pcm: Vec<i16>, peaks: Vec<u8> }
     /// The picture for the wall. One without points isn't there.
@@ -38,8 +40,8 @@ fn ask(port: u16, name: str, input: str) -> Result<std.json.Value,(str,str)> nee
 }
 
 /// Answers the window's calls in their order. The engine is started when it is not there.
-fn line(place: Place, host: u64, calls: std.sync.Channel<Call>, came: std.sync.Channel<Came>) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, Wake } {
-    let port = place.target.port; let lost = !link(place,came); Wake.wake(host)
+fn line(place: Place, host: u64, closing: std.sync.Atomic<bool>, calls: std.sync.Channel<Call>, came: std.sync.Channel<Came>) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, Wake } {
+    let port = place.target.port; let lost = !link(place,host,closing,came); Wake.wake(host)
     loop {
         let c = try { calls.recv()? } catch { _ => return }
         for again in 0..2u64 {
@@ -47,7 +49,7 @@ fn line(place: Place, host: u64, calls: std.sync.Channel<Call>, came: std.sync.C
             match r {
                 .Ok(value) => { if lost { lost = false; let _ = came.send(.Back) }; let _ = came.send(.Answer { tag: c.tag.clone(), value }); break }
                 .Err((code,why)) => {
-                    if code == "engine_unavailable" && again == 0 { lost = !link(place,came); if !lost { continue } }
+                    if code == "engine_unavailable" && again == 0 { lost = !link(place,host,closing,came); if !lost { continue } }
                     let _ = came.send(.Wrong { tag: c.tag.clone(), code, why }); break
                 }
             }
@@ -55,8 +57,32 @@ fn line(place: Place, host: u64, calls: std.sync.Channel<Call>, came: std.sync.C
         Wake.wake(host)
     }
 }
-fn link(place: Place, came: std.sync.Channel<Came>) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
-    try { automedia.engine.connect(place.target,place.install)?; true } catch { automedia.engine.Failed { message, .. } => { let _ = came.send(.Lost { why: message }); false } }
+/// The engine is there, and it is this window's own. One of another version is replaced when it has nothing to do; until
+/// then the window waits, because it can't work with that one.
+fn link(place: Place, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, Wake } {
+    let waited = false
+    while !closing.load(.SeqCst) {
+        try {
+            automedia.engine.connect(place.target,place.install)?; let older = ""
+            if automedia.engine.find(place.target.port)? is .Some(h) { if h.version != place.install.version { older = h.version.clone() } }
+            if older == "" { if waited { let _ = came.send(.Back) }; return true }
+            let _ = came.send(.Waits { why: "Version $older makes a file at the moment." }); waited = true
+        } catch { automedia.engine.Failed { message, .. } => { let _ = came.send(.Lost { why: message }); return false } }
+        Wake.wake(host); std.sys.Clock.sleep(std.time.millis(500))
+    }
+    false
+}
+/// The port where this library's engine is or can be. The one that was asked for may belong to something else: the
+/// engine of another library, or a program that isn't Automedia.
+fn settled(target: automedia.engine.Target) -> u16 needs { std.sys.Net, std.tasks.Tasks } {
+    let free: Option<u16> = .None
+    for i in 0..20u32 {
+        let n = target.port.to_u32()+i; if n > 65535 { break }; let port = n.to_u16()
+        let empty = try { let fd = std.sys.Net.listen(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f000001 }, port },std.sys.ListenOptions {})?; std.sys.Net.close_quiet(move fd); true } catch { _ => false }
+        if empty { if free is .None { free = .Some(port) }; continue }
+        if (automedia.engine.find(port) ?? .None) is .Some(h) { if h.library == target.library { return port } }
+    }
+    free ?? target.port
 }
 /// Hears what changes in the library, whoever changes it.
 fn listen(port: u16, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) needs { std.sys.Net, std.sys.Clock, std.tasks.Tasks, Wake } {

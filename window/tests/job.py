@@ -100,10 +100,12 @@ def job(folder, pictures):
 
         # words typed with no field open are meant for the agent, and never run as keys
         w = window(folder, library, "typed", ["key M", "wait 50", "click 40 200", "type approve, delete and export it", "wait 100", shot("typed-beside"), "key Enter", "wait 600",
-            "key v", "wait 30", "key a", "wait 30", "key r", "wait 30", "key y", "wait 30", "type  the clouds a bit", "wait 100", shot("typed-nowhere"), "key Enter", "wait 600"], dict(AUTOMEDIA_TEST_OPEN=str(log)))
+            "key v", "wait 30", "key a", "wait 30", "key r", "wait 30", "key y", "wait 30", "type  the clouds a bit", "wait 100", shot("typed-nowhere"), "key Enter", "wait 600",
+            "key m", "wait 500", "key a", "wait 400", "key k", "wait 400", "key e", "type  it warmer", "wait 100", shot("typed-slowly"), "key Enter", "wait 600"], dict(AUTOMEDIA_TEST_OPEN=str(log)))
         assert w.wait(30) == 0, (folder / "typed.log").read_text()
         now = api("windowOpen", compositionId="loop")
-        assert [(r["text"], r["marks"]) for r in now["remarks"]][-2:] == [("approve, delete and export it", []), ("vary the clouds a bit", [])], now["remarks"]
+        assert [(r["text"], r["marks"]) for r in now["remarks"]][-3:] == [("approve, delete and export it", []), ("vary the clouds a bit", []), ("make it warmer", [])], now["remarks"]
+        assert json.loads((library / "window.json").read_text())["tools"], "the M of “make” is taken back"
         assert len(api("listExports", compositionId="loop")) == 1
         w = window(folder, library, "new", ["key Ctrl N", "wait 500", shot("new"), "click 400 220", "wait 1500", shot("new-made")])
         assert w.wait(30) == 0, (folder / "new.log").read_text()

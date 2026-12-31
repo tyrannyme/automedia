@@ -17,41 +17,41 @@ fn Auto.all_commands(t: Auto) -> Vec<auto.look.Command> {
         auto.look.Command { id: EXPORT, name: "Export", key: "Ctrl E", tip: "Make a file of it", icon: auto.look.icon.FOLDER, group: "Composition", away: film.clone(), off: none || empty, on: t.panel == EXPORT }
         auto.look.Command { id: VALUES, name: "Values", key: "V", tip: "Name, size, length, and what the composition lets you change", icon: auto.look.icon.FACTS, group: "Composition", away: film.clone(), off: none, on: t.panel == VALUES }
         auto.look.Command { id: REMARKS, name: "Remarks", key: "D", tip: "What you said, what your agent answered, and what happened", icon: auto.look.icon.REMARKS, group: "Composition", away: film.clone(), off: none, on: t.panel == REMARKS }
-        auto.look.Command { id: FILES, name: "Show the files", key: "Ctrl Shift F", tip: "Its folder, for your own editor", group: "Composition", away: film.clone(), off: none }
+        auto.look.Command { id: FILES, name: "Show the files", key: "Ctrl Shift F", tip: "Its folder, for your own editor", icon: auto.look.icon.FOLDER, group: "Composition", away: film.clone(), off: none }
         auto.look.Command { id: ADD, name: "Add a picture, video or sound…", key: "Ctrl I", tip: "Or drop the file on the window", icon: auto.look.icon.ADD, group: "Composition", away: film.clone(), off: none }
-        auto.look.Command { id: SAVE, name: "Save as one file…", key: "Ctrl S", tip: "To give to someone else who has Automedia", group: "Composition", away: film.clone(), off: none }
+        auto.look.Command { id: SAVE, name: "Save as one file…", key: "Ctrl S", tip: "To give to someone else who has Automedia", icon: auto.look.icon.PACK, group: "Composition", away: film.clone(), off: none }
         auto.look.Command { id: CUT, name: "Cut in two at the needle", key: "C", icon: auto.look.icon.SPLIT, group: "Layer", away: film.clone(), off: !picked, first: layer.clone() }
         auto.look.Command { id: TWICE, name: "Copy the layer", key: "Ctrl D", icon: auto.look.icon.DUPLICATE, group: "Layer", away: film.clone(), off: !picked, first: layer.clone() }
-        auto.look.Command { id: NAME, name: "Rename the layer…", key: "F2", group: "Layer", away: film.clone(), off: !picked, first: layer.clone() }
+        auto.look.Command { id: NAME, name: "Rename the layer…", key: "F2", icon: auto.look.icon.WRITE, group: "Layer", away: film.clone(), off: !picked, first: layer.clone() }
         auto.look.Command { id: MUTE, name: if mute { "Let it be heard" } else { "Silence the layer" }, key: "Q", icon: auto.look.icon.SILENT, group: "Layer", away: film.clone(), off: !picked || !loud, on: mute, first: layer.clone() }
         auto.look.Command { id: DELETE, name: "Delete the layer", key: "Del", icon: auto.look.icon.BIN, group: "Layer", away: film.clone(), off: !picked, first: layer.clone() }
-        auto.look.Command { id: CLOSE_GAP, name: "Delete it and close the gap", key: "Shift Del", group: "Layer", away: film.clone(), off: !picked, first: layer.clone() }
+        auto.look.Command { id: CLOSE_GAP, name: "Delete it and close the gap", key: "Shift Del", icon: auto.look.icon.BIN, group: "Layer", away: film.clone(), off: !picked, first: layer.clone() }
         auto.look.Command { id: DESELECT, name: "Pick nothing", key: "Ctrl Shift A", icon: auto.look.icon.DESELECT, group: "Layer", away: film.clone(), off: !picked && t.tape.stretch is .None }
-        auto.look.Command { id: LIBRARY, name: "All compositions", key: "Backspace", icon: auto.look.icon.GRID, group: "Go to", on: t.wall && !gone }
+        auto.look.Command { id: LIBRARY, name: "All compositions", key: "Backspace", icon: auto.look.icon.GRID, group: "Go to", on: t.wall && !gone, off: t.wall && !gone && !t.fresh && t.open is .None }
         auto.look.Command { id: BEFORE, name: "Previous composition", key: "Ctrl ←", icon: auto.look.icon.LEFT, group: "Go to", away: film.clone(), off: none || at == 0 }
         auto.look.Command { id: AFTER, name: "Next composition", key: "Ctrl →", icon: auto.look.icon.RIGHT, group: "Go to", away: film.clone(), off: none || at+1 >= t.rows.len() }
-        auto.look.Command { id: LAST, name: "The one before", key: "Ctrl Tab", tip: "Go between the last two", group: "Go to", off: t.before == "" }
+        auto.look.Command { id: LAST, name: "The one before", key: "Ctrl Tab", tip: "Go between the last two", icon: auto.look.icon.BOTH, group: "Go to", off: t.before == "" }
         auto.look.Command { id: TRASH, name: "What was deleted", tip: "Click one to put it back", icon: auto.look.icon.BIN, group: "Go to", on: t.trash is .Some(_) }
         auto.look.Command { id: TOOLS, name: if t.tools { "Fewer tools" } else { "More tools" }, key: "M", tip: if t.half { "It plays at half size now, and is sharp when it stops" } else { "Export, repeat, sound, and a file of yours" }, icon: auto.look.icon.TOOLS, group: "View", away: film.clone(), on: t.tools }
-        auto.look.Command { id: PICTURE, name: "The whole picture", key: "F", tip: "The wheel looks closer", group: "View", away: film.clone(), off: none || t.zoom <= 1.0 }
-        auto.look.Command { id: REAL, name: "Its real size", key: "1", group: "View", away: film.clone(), off: none }
+        auto.look.Command { id: PICTURE, name: "The whole picture", key: "F", tip: "The wheel looks closer", icon: auto.look.icon.PICTURE, group: "View", away: film.clone(), off: none || t.zoom <= 1.0 }
+        auto.look.Command { id: REAL, name: "Its real size", key: "1", icon: auto.look.icon.SIZE, group: "View", away: film.clone(), off: none }
         auto.look.Command { id: NEW, name: "New composition", key: "Ctrl N", icon: auto.look.icon.ADD, group: "Library", on: t.fresh }
-        auto.look.Command { id: BRING, name: "Open a saved file…", key: "Ctrl O", tip: "One that was saved with Automedia. Or drop it on the window", group: "Library" }
-        auto.look.Command { id: CONNECT, name: "Copy what your agent needs", tip: "So that it can use Automedia", group: "Library" }
-        auto.look.Command { id: ENTER, name: if t.fresh { "Begin with it" } else if gone { "Put it back" } else { "Open" }, key: "↵", group: "Library", away: hall.clone(), off: chosen == 0, first: one.clone() }
+        auto.look.Command { id: BRING, name: "Open a saved file…", key: "Ctrl O", tip: "One that was saved with Automedia. Or drop it on the window", icon: auto.look.icon.FOLDER, group: "Library" }
+        auto.look.Command { id: CONNECT, name: "Copy what your agent needs", tip: "So that it can use Automedia", icon: auto.look.icon.TOOLS, group: "Library" }
+        auto.look.Command { id: ENTER, name: if t.fresh { "Begin with it" } else if gone { "Put it back" } else { "Open" }, key: "↵", icon: if gone { auto.look.icon.UNDO } else { auto.look.icon.PLAY }, group: "Library", away: hall.clone(), off: chosen == 0, first: one.clone() }
         auto.look.Command { id: COPY, name: "Copy the composition", icon: auto.look.icon.DUPLICATE, group: "Library", away: if gone { "in the library" } else { "" }, off: if t.wall { chosen == 0 } else { none }, first: one.clone() }
-        auto.look.Command { id: RENAME, name: "Rename the composition…", key: if t.wall { "F2" } else { "" }, group: "Library", away: if gone { "in the library" } else { "" }, off: if t.wall { chosen != 1 } else { none }, first: one.clone() }
+        auto.look.Command { id: RENAME, name: "Rename the composition…", key: if t.wall { "F2" } else { "" }, icon: auto.look.icon.WRITE, group: "Library", away: if gone { "in the library" } else { "" }, off: if t.wall { chosen != 1 } else { none }, first: one.clone() }
         auto.look.Command { id: THROW, name: if chosen > 1 && t.wall { "Delete these $chosen" } else { "Delete the composition" }, key: if t.wall { "Del" } else { "" }, icon: auto.look.icon.BIN, group: "Library", away: if gone { "in the library" } else { "" }, off: if t.wall { chosen == 0 } else { none }, first: one.clone() }
-        auto.look.Command { id: FIRST, name: "Put first in my order", group: "Library", away: if gone { "in the library" } else { "" }, off: if t.wall { chosen == 0 } else { none }, first: one.clone() }
+        auto.look.Command { id: FIRST, name: "Put first in my order", icon: auto.look.icon.UP, group: "Library", away: if gone { "in the library" } else { "" }, off: if t.wall { chosen == 0 } else { none }, first: one.clone() }
         auto.look.Command { id: EVERY, name: "Choose all", key: "Ctrl A", icon: auto.look.icon.ALL, group: "Library", away: hall.clone() }
-        auto.look.Command { id: LOOK_FOR, name: "Look for one", key: "/", group: "Library", away: hall.clone() }
-        auto.look.Command { id: NEWEST, name: "Newest first", group: "Library", away: hall.clone(), on: t.sort == NEWEST }
-        auto.look.Command { id: BY_NAME, name: "By name", group: "Library", away: hall.clone(), on: t.sort == BY_NAME }
-        auto.look.Command { id: MY_ORDER, name: "My order", group: "Library", away: hall.clone(), on: t.sort == MY_ORDER }
-        auto.look.Command { id: LEFT, name: "Left", key: "←", away: hall.clone() }
-        auto.look.Command { id: RIGHT, name: "Right", key: "→", away: hall.clone() }
-        auto.look.Command { id: UP, name: "Up", key: "↑", away: hall.clone() }
-        auto.look.Command { id: DOWN, name: "Down", key: "↓", away: hall.clone() }
+        auto.look.Command { id: LOOK_FOR, name: "Look for one", key: "/", icon: auto.look.icon.SEARCH, group: "Library", away: hall.clone() }
+        auto.look.Command { id: NEWEST, name: "Newest first", icon: auto.look.icon.DOWN, group: "Library", away: hall.clone(), on: t.sort == NEWEST }
+        auto.look.Command { id: BY_NAME, name: "By name", icon: auto.look.icon.FILTER, group: "Library", away: hall.clone(), on: t.sort == BY_NAME }
+        auto.look.Command { id: MY_ORDER, name: "My order", icon: auto.look.icon.MOVE, group: "Library", away: hall.clone(), on: t.sort == MY_ORDER }
+        auto.look.Command { id: LEFT, name: "Left", key: "←", icon: auto.look.icon.LEFT, away: hall.clone() }
+        auto.look.Command { id: RIGHT, name: "Right", key: "→", icon: auto.look.icon.RIGHT, away: hall.clone() }
+        auto.look.Command { id: UP, name: "Up", key: "↑", icon: auto.look.icon.UP, away: hall.clone() }
+        auto.look.Command { id: DOWN, name: "Down", key: "↓", icon: auto.look.icon.DOWN, away: hall.clone() }
         auto.look.Command { id: UNDO, name: "Undo", key: "Ctrl Z", icon: auto.look.icon.UNDO, group: "Edit", off: t.undo.len() == 0 }
         auto.look.Command { id: REDO, name: "Redo", key: "Ctrl Shift Z", also: "Ctrl Y", icon: auto.look.icon.REDO, group: "Edit", off: t.redo.len() == 0 }
     ]
@@ -59,19 +59,24 @@ fn Auto.all_commands(t: Auto) -> Vec<auto.look.Command> {
     // each place has its own: what belongs to the other isn't listed
     let here: Vec<auto.look.Command> = []; for c in l { if c.away == "" { here.push(c.clone()) } }; here
 }
+/// Every row has the icon that it has elsewhere. What a value can be stays a plain list.
 fn Auto.menus(t: Auto, k: auto.look.Look, which: u32) -> Vec<auto.look.Item> {
+    let l = t.menus_of(k,which); if which >= M_KNOB { return l }
+    for i in 0..l.len() { if l[i].id != 0 && l[i].icon.ink == 0 { l[i].icon = k.command(l[i].id).icon } }; l
+}
+fn Auto.menus_of(t: Auto, k: auto.look.Look, which: u32) -> Vec<auto.look.Item> {
     let bar = auto.look.line()
     if which >= M_KNOB { let l: Vec<auto.look.Item> = []; if t.open is .Some(o) { let i = (which-M_KNOB).to_u64(); if i < o.knobs.len() { let q = o.knobs[i].clone(); let now = part(q,"value"); let n: u64 = 0; for x in list_in(q,"options") { l.push(auto.look.Item { id: KNOB+i.to_u32(), n: .Some(n), name: words_of(x,"label"), on: part(x,"value") == now }); n += 1 } } }; return l }
     match which {
         // the first four are the same in every tool
-        auto.look.MENU => { let l = [k.item(auto.look.SEARCH), bar.clone(), auto.look.Item { name: "File", sub: M_FILE }, auto.look.Item { name: "Edit", sub: M_CHANGE }, auto.look.Item { name: "View", sub: M_VIEW }, bar.clone(), auto.look.Item { name: if t.wall { "Compositions" } else { "Composition" }, sub: M_HALL }]; if !t.wall { l.push(auto.look.Item { name: "Time", sub: M_TIME }); l.push(auto.look.Item { name: "Layer", sub: M_EDIT }) }; l }
+        auto.look.MENU => { let l = [k.item(auto.look.SEARCH), bar.clone(), auto.look.Item { name: "File", icon: auto.look.icon.FOLDER, sub: M_FILE }, auto.look.Item { name: "Edit", icon: auto.look.icon.UNDO, sub: M_CHANGE }, auto.look.Item { name: "View", icon: auto.look.icon.EYE, sub: M_VIEW }, bar.clone(), auto.look.Item { name: if t.wall { "Compositions" } else { "Composition" }, icon: auto.look.icon.PICTURE, sub: M_HALL }]; if !t.wall { l.push(auto.look.Item { name: "Time", icon: auto.look.icon.PLAY, sub: M_TIME }); l.push(auto.look.Item { name: "Layer", icon: auto.look.icon.ALL, sub: M_EDIT }) }; l }
         M_FILE => { let l = [k.item(NEW), k.item(BRING)]; if !t.wall { l.append_move([bar.clone(), k.item(ADD), k.item(FILES), bar.clone(), k.item(SAVE), k.item(EXPORT)]) }; l.push(bar.clone()); l.push(k.item(CONNECT)); l }
         M_CHANGE => { let l = [k.item(UNDO), k.item(REDO), bar.clone()]; if t.wall { l.push(k.item(EVERY)) } else { l.push(k.item(DESELECT)) }; l.push(k.item(TRASH)); l }
         M_TIME => [k.item(TIME+auto.time.PLAY), k.item(TIME+auto.time.REPEAT), k.item(SOUND), bar.clone(), k.item(TIME+auto.time.BACK), k.item(TIME+auto.time.ON), k.item(TIME+auto.time.BEFORE), k.item(TIME+auto.time.AFTER), k.item(TIME+auto.time.START), k.item(TIME+auto.time.END), bar.clone(), k.item(MARK), bar.clone(), k.item(TIME+auto.time.CLOSER), k.item(TIME+auto.time.FURTHER), k.item(TIME+auto.time.WHOLE)]
         M_VIEW => if t.wall { [k.item(LIBRARY), k.item(LAST), bar.clone(), k.item(NEWEST), k.item(BY_NAME), k.item(MY_ORDER), bar.clone(), k.item(auto.look.FULL)] }
             else { let l = [k.item(LIBRARY), k.item(BEFORE), k.item(AFTER), k.item(LAST), bar.clone(), k.item(VALUES), k.item(REMARKS), k.item(TOOLS)]; if t.tape.layers.len() > 0 { l.push(k.item(TIME+auto.time.LAYERS)) }; l.append_move([bar.clone(), k.item(PICTURE), k.item(REAL), k.item(auto.look.FULL)]); l }
         M_EDIT | M_LAYER => { let l = [k.item(CUT), k.item(TWICE), k.item(NAME), k.item(MUTE), bar.clone(), k.item(DELETE), k.item(CLOSE_GAP)]; if which == M_EDIT { l.push(bar.clone()); l.push(k.item(DESELECT)) } else { l.push(bar.clone()); l.push(k.item(SAY)); l.push(k.item(VALUES)) }; l }
-        M_PART => [auto.look.Item { id: MARK_NAME, name: "Rename this part…" }, auto.look.Item { id: MARK_BIN, name: "Take its name away" }, bar.clone(), k.item(MARK), k.item(SAY)]
+        M_PART => [auto.look.Item { id: MARK_NAME, name: "Rename this part…", icon: auto.look.icon.WRITE }, auto.look.Item { id: MARK_BIN, name: "Take its name away", icon: auto.look.icon.CLOSE }, bar.clone(), k.item(MARK), k.item(SAY)]
         M_TAPE => [k.item(SAY), k.item(MARK), k.item(ADD), bar.clone(), k.item(TIME+auto.time.WHOLE)]
         M_STAGE => [k.item(SAY), bar.clone(), k.item(PICTURE), k.item(REAL), k.item(auto.look.FULL), bar.clone(), k.item(ADD), k.item(FILES)]
         M_TILE => if t.trash is .Some(_) || t.fresh { [k.item(ENTER)] } else { [k.item(ENTER), bar.clone(), k.item(COPY), k.item(RENAME), k.item(FIRST), bar.clone(), k.item(THROW)] }

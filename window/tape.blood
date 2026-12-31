@@ -119,7 +119,7 @@ fn answer(key: str, icon: auto.look.icon.Icon, name: str, kind: auto.look.Kind, 
 /// What the person can say to it, in shorter words where the room is small. One that can't be drawn is not there to be approved.
 fn Auto.answers(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, room: f32) -> Vec<Answer> {
     let _ = k; let .Some(o) = t.open else { return [] }; let icon = auto.look.icon.WRITE
-    let sets: Vec<Vec<Answer>> = if t.trouble is .Some(q) { if q.what == .Page { [[answer("say",icon,"Tell your agent",.Mark,SAY)]] } else { [[answer("again",auto.look.icon.TURN,"Try again",.Plain,AGAIN)]] } }
+    let sets: Vec<Vec<Answer>> = if t.trouble is .Some(q) { if q.what == .Older { [] } else if q.what == .Page { [[answer("say",icon,"Tell your agent",.Mark,SAY)]] } else { [[answer("again",auto.look.icon.TURN,"Try again",.Plain,AGAIN)]] } }
         else if o.empty() { [[answer("say",icon,"Say what to make",.Mark,SAY)]] }
         else if o.approved {
             let ok: Answer = answer("approve",auto.look.icon.APPROVE,"Approved",.Given,APPROVE); let out: Answer = answer("export",auto.look.icon.FOLDER,"Export",.Plain,EXPORT)

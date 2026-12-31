@@ -31,9 +31,11 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
         what = if a.file != "" { try { automedia.options.absolute(a.file,std.sys.Fs.resolve(".")?) } catch { _ => a.file.clone() } } else if a.open != "" { std.path.join(std.path.join(library,"compositions"),a.open) } else { "" }
         if auto.desktop.launch(window_id(library,port),what) is .Delivered { return 0 }
     }
+    port = settled(place.target); place.target.port = port
+    let flags = if port == automedia.options.port(.None) { "" } else { " --port $port" }; if library != automedia.options.absolute(automedia.options.default_library(),"/") { flags = "$flags --library \"$library\"" }
     let aside = std.sys.Env.var(if std.os.windows() { "TEMP" } else { "XDG_RUNTIME_DIR" }) ?? "/tmp"
     let program = try { automedia.player.program(library)? } catch { _ => "" }
-    let t = Auto { place: "http://127.0.0.1:$port", library: library.clone(), tool: place.install.bundle.clone(), old_rows: true }
+    let t = Auto { place: "http://127.0.0.1:$port", library: library.clone(), tool: place.install.bundle.clone(), flags, old_rows: true }
     if program == "" { t.trouble = .Some(Trouble { what: .Browser, why: "It could not be fetched." }) }
     let memory = std.path.join(library,"window.json"); let last = t.remembers(try { std.sys.Fs.read_text(memory)? } catch { _ => "" })
     let first = if a.open != "" { a.open.clone() } else { last }; if first != "" { t.to(first) } else { t.wall = true }
@@ -45,7 +47,7 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     let reel = std.sync.Mutex.new(Reel {}); let closing = std.sync.Atomic.new(false)
     let painters = std.num.clamp(std.num.min<u64>(std.tasks.Tasks.width()/4,automedia.devtools.Pipe.memory_gib()/4),1,6)
     scope {
-        let one = fork { line(place,host,calls,came) }; let two = fork { listen(port,host,closing,came) }; let three = fork { tuner(program,aside,here,library,host,tunes,came) }
+        let one = fork { line(place,host,closing,calls,came) }; let two = fork { listen(port,host,closing,came) }; let three = fork { tuner(program,aside,here,library,host,tunes,came) }
         let four = fork { std.tasks.parallel_for(painters) { _ => painter(program,host,reel,paint,seen,unpack) } }; let five = fork { std.tasks.parallel_for(READERS) { _ => reader(host,reel,unpack,seen) } }; let six = fork { shelf(aside,log,host,chores,came) }
         let live = Live { off: script.len() > 0, file: if a.file != "" { what } else { "" }, mute: a.mute || script.len() > 0, painters, measure: a.measure, times: a.times.clone(), memory: memory.clone(), strips_in: std.path.join(std.path.join(here,"runtime"),"strips"), path: Vec.filled<u8>(65536,0) }
         while true {
@@ -149,7 +151,8 @@ fn Live.hear(mut l: Live, mut w: auto.look.Opened<Auto>, chores: std.sync.Channe
         .Wrong { tag, code, why } => { if l.waits > 0 { l.waits -= 1 }; w.app.tool.refused(mut w.app.look,tag,code,why) }
         .Changed { id, what, value } => w.app.tool.changed(mut w.app.look,id,what,value)
         .Lost { why } => w.app.tool.trouble = .Some(Trouble { what: .Engine, why })
-        .Back => { if w.app.tool.trouble is .Some(q) { if q.what == .Engine { w.app.tool.trouble = .None } }; w.app.tool.stale = true; w.app.tool.old_rows = true }
+        .Waits { why } => { w.app.tool.trouble = .Some(Trouble { what: .Older, why }); w.changed() }
+        .Back => { if w.app.tool.trouble is .Some(q) { if q.what == .Engine || q.what == .Older { w.app.tool.trouble = .None } }; w.app.tool.stale = true; w.app.tool.old_rows = true }
         .Sound { turn, pcm, peaks } => if turn == l.tune { l.pcm = move pcm; let wave = auto.time.Wave { rate: 100.0 }; wave.more(peaks.view_of()); w.app.tool.tape.waves = [wave]; l.set = -1.0 }
         .Thumb { n, dots } => { if l.thumbs > 0 { l.thumbs -= 1 }; if dots.w > 0 { let old = w.app.tool.thumbs.get_cloned(n) ?? ui.ImageId.none(); w.app.tool.thumbs.insert(n,w.sh.replace_image(old,dots.px,dots.w,dots.h)) }; if l.thumbs == 0 || l.thumbs%16 == 0 { w.app.tool.hangs() } }
         .New { all } => { l.strips.clear(); if l.thumbs > 0 { l.thumbs -= 1 }; l.thumbs += all.len(); w.app.tool.examples = all; w.app.tool.hangs() }
@@ -348,6 +351,7 @@ fn Live.settle(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Chann
     std.sys.Stdio.eprintln("waited in vain: ${l.waits} answers, ${l.thumbs} for the wall, picture ${w.app.tool.at()} (up: ${w.app.tool.shown_at ?? 999999}); the reel is at $at, has $kept, draws $busy, $ready ready, $small small to come, $failed failed; turn ${l.film}; ready ${w.app.tool.ready}, stale ${w.app.tool.stale}, old ${w.app.tool.old_rows}, asks ${w.app.tool.calls.len()}, wants ${w.app.tool.wants.len()}")
 }
 fn Live.rests(mut l: Live, mut w: auto.look.Opened<Auto>) -> bool {
+    if w.app.tool.trouble is .Some(q) { if q.what == .Older { return true } }
     if l.waits > 0 || l.thumbs > 0 || w.app.tool.calls.len() > 0 || w.app.tool.wants.len() > 0 || !w.app.tool.ready || w.app.tool.stale || w.app.tool.old_rows { return false }
     if w.app.tool.trouble is .Some(_) || w.app.tool.wall || w.app.tool.tape.playing { return true }
     let .Some(o) = w.app.tool.open else { return true }; if o.empty() { return true }

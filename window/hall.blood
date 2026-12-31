@@ -53,8 +53,8 @@ fn Auto.library_wall(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
     v.stack("work",ui.Box { h: .Fill }) { mut v =>
         let clear = if t.looked != "" { auto.look.Few { name: "Show all", does: auto.look.Does { what: .Write { id: LOOKED, text: "" } } } } else { few("All compositions",LIBRARY) }
         auto.wall.wall(mut v,k,"hall",HALL,t.hall,if t.looked != "" { "Nothing is called that" } else if t.fresh { "The examples are not beside Automedia. Install it again" } else { "Nothing was deleted" },clear)
-        let n = t.hall.chosen.len(); let hint = if n > 0 || t.open is .Some(_) || gone || t.fresh { "" } else { "Click one to open it" }
-        auto.look.dock(mut v,k,hint) { mut v => if n > 0 {
+        let n = t.hall.chosen.len()
+        auto.look.dock(mut v,k,"") { mut v => if n > 0 {
             auto.look.answer(mut v,k,"open",if gone { auto.look.icon.UNDO } else if t.fresh { auto.look.icon.ADD } else { auto.look.icon.PLAY },if gone { if n > 1 { "Put these $n back" } else { "Put it back" } } else if t.fresh { "Begin with it" } else { "Open" },.Plain,auto.look.does(k,ENTER))
             if !gone && !t.fresh { let l: Vec<auto.look.Few> = [few("Copy",COPY)]; if n == 1 { l.push(few("Rename",RENAME)) }; l.push(few(if n > 1 { "Delete $n" } else { "Delete" },THROW)); auto.look.few(mut v,k,"few",l) }
         } }
@@ -69,7 +69,7 @@ fn Auto.library_wall(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
 fn Auto.nothing(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, empty: bool) {
     let st = v.style(ui.Style { bg: .Some(auto.look.color.work()) })
     v.stack("work",ui.Box { h: .Fill, style: st }) { mut v =>
-        if t.trouble is .Some(q) { let (a,b,c) = q.words(); wrong(mut v,a,b,c,k.w); auto.look.dock(mut v,k,"") { mut v => auto.look.answer(mut v,k,"again",auto.look.icon.TURN,"Try again",.Plain,auto.look.does(k,AGAIN)) }; return }
+        if t.trouble is .Some(q) { let (a,b,c) = q.words(); wrong(mut v,a,b,c,k.w); if q.what == .Older { return }; auto.look.dock(mut v,k,"") { mut v => auto.look.answer(mut v,k,"again",auto.look.icon.TURN,"Try again",.Plain,auto.look.does(k,AGAIN)) }; return }
         if !empty { return }
         let room = std.num.min<f32>(520.0,k.w-60.0)
         v.col("none",ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { bottom: 90.0 } }) { mut v => v.col("in",ui.Box { w: .Fixed(room), h: .Hug, gap: 10.0 }) { mut v =>
