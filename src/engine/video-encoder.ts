@@ -104,8 +104,11 @@ export function encoderChoices(
       },
     ];
   }
-  // 38 at quality 1, 12 at 100, on H.264's 0-51 scale; x264's own default, 23, is about 60.
-  const quantizer = String(Math.round(38 - (quality - 1) * (26 / 99)));
+  // On the examples, 20 at the default saved about 30% over 17.
+  // Keep the full range for drafts (38) and maximum detail (12).
+  const quantizer = String(
+    Math.round(quality <= 80 ? 38 - (quality - 1) * (18 / 79) : 20 - (quality - 80) * (8 / 20)),
+  );
   const level = h264Level(width, height, fps);
   return [
     {

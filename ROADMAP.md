@@ -5,7 +5,6 @@ Follow-ups from the move off FFmpeg to Mediabunny, `modern-gif`, and `wasm-webp`
 ## Export fidelity
 
 - **Gapless MP3.** MP3 exports start about 23 ms late. LAME's encoder delay is left in the stream because Mediabunny's MP3 muxer writes a Xing frame without the LAME tag that tells decoders to skip it. FFmpeg wrote that tag. Fix it in the muxer (encoder delay and padding in the LAME extension) and extend the onset test in `src/main/export-verify.test.ts` to MP3.
-- **Constant-quality MP4.** MP4 still maps quality to a bitrate (`250k + quality × 50k`). The old `libopenh264` undershot that badly; the new H.264 encoder honors it, so busy compositions export up to about 5× larger than before (with better picture). Switch MP4 to a quantizer like WebM already does, and pick the mapping by comparing size against PSNR on the examples.
 - **Source sample rate.** Audio now always exports at 48 kHz. FFmpeg kept the first source's rate (often 44.1 kHz). This is harmless; keep it unless a user needs the source rate.
 
 ## Upstream
@@ -18,7 +17,6 @@ Follow-ups from the move off FFmpeg to Mediabunny, `modern-gif`, and `wasm-webp`
 
 - **Large animated exports.** GIF and WebP hold every frame in memory, and libwebp's wasm heap caps animated WebP at about 1.5 GB of raw frames (about 20 s of 1080p at 30 fps). Larger WebP exports fail up front with `export_too_large`. A streaming WebP encoder would lift the cap.
 - **Frame decode off the main thread.** Video export decodes each screencast PNG to RGBA on the Electron main process. Move `decodePng` to a worker if long exports make the UI stutter.
-- **Hardware video encoding.** Video encodes with `prefer-software`, because auto-selected hardware encoders (NVENC here) reject small frames and differ per machine. Try hardware first above a minimum size and fall back to software when opening the encoder fails.
 
 ## UI
 
