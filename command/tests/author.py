@@ -1,0 +1,56 @@
+"""Exercise CLI and MCP on an empty temporary library with an isolated engine."""
+import json
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+with tempfile.TemporaryDirectory() as folder:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = str(sock.getsockname()[1])
+    command = [str(Path(sys.argv[1]).resolve()), "--library", folder, "--port", port]
+
+    def run(*args, stdin=None, status=0):
+        p = subprocess.run(command + list(args), text=True, capture_output=True, timeout=20, input=stdin)
+        assert p.returncode == status, (args, p.returncode, p.stdout, p.stderr)
+        return p.stderr if status else p.stdout
+
+    assert "create_composition" in run("create_compositoin", status=2)
+    assert "compositionId" in run("check", status=2)
+    assert "object" in run("create", "--input", "[]", status=2)
+    assert "unknown" in run("window_approve", status=2).lower()
+    assert "--input" in run("list", "--inpt", "{}", status=2)
+    assert "compositionId" in run("show", "--input", '{"compositoinId":"X"}', status=2)
+    assert "no engine" in run("status")
+    with subprocess.Popen(command + ["daemon"], stderr=subprocess.PIPE, text=True) as engine:
+        try:
+            for _ in range(100):
+                if str(engine.pid) in run("status"):
+                    break
+                time.sleep(.04)
+            else:
+                raise AssertionError("private engine failed to start")
+            item = json.loads(run("create", "--input", "-", "--json", stdin='{"name":"Dawn"}'))
+            data = json.dumps({"compositionId": item["compositionId"]})
+            assert json.loads(run("show", "--input", data, "--json"))["name"] == "Dawn"
+            assert "not_found" in run("show", "--input", '{"compositionId":"missing"}', status=1)
+            with subprocess.Popen(command + ["mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as relay:
+                def ask(method, params):
+                    print(json.dumps(dict(jsonrpc="2.0", method=method, id=1, params=params)), file=relay.stdin, flush=True)
+                    return json.loads(relay.stdout.readline())["result"]
+
+                names = [t["name"] for t in ask("tools/list", {})["tools"]]
+                assert names.count("guide") == 1 and not any(n.startswith("window") for n in names)
+                page = ask("tools/call", {"name":"guide", "arguments":{}})
+                assert page["content"][0]["text"] == run("guide").strip()
+                assert ask("tools/call", {"name":"list_compositions"})["structuredContent"]["result"] == json.loads(run("list", "--json"))["result"]
+                relay.stdin.close()
+                assert relay.wait(timeout=10) == 0
+        finally:
+            if engine.poll() is None:
+                engine.terminate()
+                engine.wait(timeout=10)
+print("authoring: ok")

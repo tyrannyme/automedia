@@ -52,3 +52,15 @@ test "an answer ends where it says, or else when the connection closes" {
     assert length("HTTP/1.1 200 OK\r\nContent-Length: 12\r\n") == .None
     assert length("HTTP/1.1 200 OK\r\nconnection: close\r\n\r\ncontent-length: 3") == .Some(std.u64.MAX)
 }
+
+test "the authoring CLI uses the same names and JSON arguments as the tools" {
+    let o=automedia.options.parse(["create_composition","--input","{\"name\":\"Boat\"}","--json"])?
+    assert o.command=="create_composition" && o.json
+    assert o.values.get("--input")?=="{\"name\":\"Boat\"}"
+    let facts=std.json.Cursor.new(r#"{"tools":{"tools":[{"name":"create_composition"}]}}"#)
+    assert automedia.author.suggestion(facts,"create_compositoin")?.contains("create_composition")
+    let catalog=automedia.author.catalog(facts)?
+    assert std.json.Cursor.new(catalog).field("tools")?.decode<Vec<std.json.Value>>()?.len()==2
+    let result=automedia.author.guide_result(facts,std.json.Cursor.new(r#"{"arguments":{"topic":"operations"}}"#))?
+    assert result.contains("create_composition")
+}

@@ -4,6 +4,7 @@ namespace automedia.options
 pub struct Options {
     command: str = ""
     archive: str = ""
+    json: bool = false
     help: bool = false
     version: bool = false
     /// Every option that takes a value, by name.
@@ -13,7 +14,7 @@ pub struct Options {
 /// The command line doesn't make sense.
 pub struct Wrong { message: str }
 
-const VALUES: str = " --library --id --port --idle-minutes --export-slots --render-slots "
+const VALUES: str = " --input --library --id --port --idle-minutes --export-slots --render-slots "
 
 pub fn parse(args: Vec<str>) -> Options fails { Wrong } {
     let o = Options { values: Map.new<str, str>() }
@@ -27,17 +28,20 @@ pub fn parse(args: Vec<str>) -> Options fails { Wrong } {
             continue
         }
         if a == "--" { only_words = true; continue }
+        if a == "--json" { o.json=true; continue }
+        if a == "--text" { o.json=false; continue }
         if a == "-h" || a == "--help" { o.help = true; continue }
         if a == "-v" || a == "--version" { o.version = true; continue }
         let equals = a.find("=") ?? a.len()
         let name: str = a[0..equals].clone()
         if !VALUES.contains(" $name ") {
-            fail Wrong { message: "Unknown option '$name'" }
+            let hint=if auto.command.nearest(name,VALUES.trim().split(" ")) is .Some(key) { ". Did you mean '$key'?" } else { "" }
+            fail Wrong { message: "Unknown option '$name'$hint" }
         }
         if equals < a.len() {
             o.values.insert(name, a[equals + 1..a.len()].clone())
         } else {
-            if i == args.len() || args[i].starts_with("-") { fail Wrong { message: "Option '$name <value>' argument missing" } }
+            if i == args.len() || (args[i].starts_with("-") && !(name=="--input" && args[i]=="-")) { fail Wrong { message: "Option '$name <value>' argument missing" } }
             o.values.insert(name, args[i].clone())
             i += 1
         }

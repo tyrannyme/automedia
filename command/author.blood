@@ -1,0 +1,153 @@
+namespace automedia.author
+
+const START: str = r##"Run automedia NAME --input 'JSON' --json or call NAME with the same object in MCP.
+Use --input - for stdin. Run automedia NAME --help for its fields.
+Read remark_list {} first on return. Read the project's style before writing.
+create_composition {"name":"Dawn"} gives compositionId. Replace C below with it.
+update_settings {"compositionId":"C","width":320,"height":180,"fps":24,"durationSeconds":10,"background":"#000000"}
+create_block {"compositionId":"C","name":"Title"} returns a track.
+put_track {"compositionId":"C","track":TRACK} with the returned track's duration set to 10.
+read_file {"compositionId":"C","path":"blocks/ASSET/index.html"} using the track's asset.
+write_file with compositionId, path, encoding "utf8", expectedEtag from read_file and content.
+validate {"compositionId":"C"} then remark_wait {"compositionId":"C","holder":"editor","waitSeconds":0}.
+Edit, validate again and remark_answer with remark, holder and text.
+start_export {"compositionId":"C","format":"mp4","path":"dawn.mp4"} gives jobId.
+get_export {"jobId":"JOB"} reports phase, frame and frames. Stop on completed, failed, rejected or canceled.
+guide list shows topics. guide operations lists every name."##
+
+fn book() -> auto.command.Book {
+    auto.command.Book { name:"automedia", start:START, topics:[
+        auto.command.Topic { name:"settings", about:"Size and time", body:"update_settings takes compositionId, width, height, fps, durationSeconds and background. Durations are seconds. Use an opaque colour for MP4." }
+        auto.command.Topic { name:"block", about:"Make a title", body:"create_block returns a track with asset A. Read blocks/A/index.html. In write_file set content to '<body style=\"background:black;color:white\">Dawn</body>' and use the etag from read_file as expectedEtag. Keep any scripts the block needs." }
+        auto.command.Topic { name:"tracks", about:"Set the length", body:"get_media lists tracks. Copy the full track to put_track with the same id and compositionId outside track. Set start, duration and trimStart in seconds. A new block starts at three seconds long." }
+        auto.command.Topic { name:"remarks", about:"Read, change and answer", body:"remark_list takes nothing. Use remark_wait with compositionId, holder and waitSeconds to take a remark. Use its id as remark. Both remark_show and remark_answer require the same holder. Check the edit before answering with text. Only the person approves." }
+        auto.command.Topic { name:"edit", about:"Change one file", body:"list_files with compositionId gives paths. read_file takes compositionId and path. write_file also takes content, encoding and expectedEtag. If the file changed, read it again before editing. Run validate with compositionId." }
+        auto.command.Topic { name:"export", about:"Write a film", body:"start_export takes compositionId, format and optional path. For mp4 use an opaque background. Save jobId and use get_export with jobId. Stop when phase is completed, failed, rejected or canceled. Check the final path." }
+        auto.command.Topic { name:"status", about:"Resume a job", body:"workspace_status lists active work. get_export takes jobId. automedia status reports the engine. Use remark_list for what the person said." }
+        auto.command.Topic { name:"operations", about:"All operation names", body:"" }
+    ] }
+}
+
+fn names(facts: std.json.Cursor) -> Vec<str> fails { std.json.Bad } {
+    let result: Vec<str> = []
+    for t in facts.field("tools")?.field("tools")?.decode<Vec<std.json.Value>>()? {
+        result.push((t.get("name") ?? .Null).as_str() ?? "")
+    }
+    result
+}
+
+fn page(facts: std.json.Cursor, topic: str) -> auto.command.Answer fails { std.json.Bad } {
+    if topic=="operations" { return auto.command.Answer { text:std.text.join(names(facts)?," ") } }
+    auto.command.guide(book(),topic)
+}
+
+// Both the direct server and the stdio relay advertise the same extra tool.
+pub fn catalog(facts: std.json.Cursor) -> str fails { std.json.Bad } {
+    let rows=std.text.from_utf8_lossy(facts.field("tools")?.field("tools")?.raw()?).trim()
+    let guide=std.json.encode(auto.command.tools(book())[0])
+    if rows=="[]" { return "{\"tools\":[$guide]}" }
+    "{\"tools\":[$guide,${rows[1..]}}"
+}
+
+pub fn guide_result(facts: std.json.Cursor, params: std.json.Cursor) -> str fails { std.json.Bad } {
+    let topic=try {
+        if params.get_field("arguments")? is .Some(a) { a.str_or("topic","")? } else { "" }
+    } catch { std.json.Bad { .. } => return r#"{"isError":true,"content":[{"type":"text","text":"Expected a topic name. Try guide with topic list."}]}"# }
+    let answer=page(facts,topic)?
+    let text=if answer.ok { answer.text.clone() } else { "${answer.errors[0].message} Try guide with topic list." }
+    "{\"isError\":${!answer.ok},\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(text)}}]}"
+}
+
+fn alias(name: str) -> str {
+    match name {
+        "list" => "list_compositions"
+        "show" => "get_composition"
+        "create" => "create_composition"
+        "edit" => "update_settings"
+        "check" => "validate"
+        "export" => "start_export"
+        _ => name.clone()
+    }
+}
+
+fn usage(message: str, next: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("bad_input: $message  Try $next")
+    2
+}
+
+pub fn suggestion(facts: std.json.Cursor, word: str) -> str fails {std.json.Bad} {
+    let choices=names(facts)?
+    choices.push("guide")
+    if auto.command.nearest(word,choices) is .Some(hit) { return " Did you mean '$hit'?" }
+    ""
+}
+
+fn short(data: str) -> str {
+    if data.len()<=1000 { return data.clone() }
+    let n=data.floor_char_boundary(1000)
+    "${data[0..n]}… (${data.len()-n} bytes omitted, use --json for all)"
+}
+
+pub fn invoke(o: automedia.options.Options, facts: std.json.Cursor, target: automedia.engine.Target, install: automedia.engine.Install, cwd: str) -> u8
+    needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks }
+    fails { automedia.engine.Failed, std.sys.IoError, std.json.Bad, std.Malformed } {
+    let name=alias(o.command)
+    if name=="guide" {
+        let a=page(facts,o.archive)?
+        if !a.ok { return usage(a.errors[0].message,a.errors[0].next) }
+        std.sys.Stdio.write_out("${auto.command.render(a,o.json)}\n")?
+        return 0
+    }
+    let schema=""
+    for t in facts.field("tools")?.field("tools")?.decode<Vec<std.json.Value>>()? {
+        if (t.get("name") ?? .Null).as_str()==.Some(name.clone()) {
+            schema=(t.get("inputSchema") ?? .Null).encode()
+            break
+        }
+    }
+    if schema=="" { return usage("Unknown command '$name'.${suggestion(facts,name)?}","automedia guide operations") }
+    let help="automedia $name --help"
+    if o.help {
+        std.sys.Stdio.write_out("automedia $name --input 'JSON' [--json]\n$schema\n")?
+        return 0
+    }
+    if o.archive!="" { return usage("Use --input for the arguments to $name",help) }
+    let input=o.values.get("--input") ?? "{}"
+    if input=="-" { input=std.sys.Stdio.read_all_bytes(16777216)?.to_str()? }
+    let args=std.json.Value.parse(input) ?? return usage("Expected JSON for $name",help)
+    if !args.is_object() { return usage("Expected an object for $name",help) }
+    let spec=std.json.Cursor.new(schema)
+    let fields=spec.field("properties")?.decode<Map<str,std.json.Value>>()?
+    let seen=Set.new<str>()
+    if args is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let k=keys.get(i)
+            if !seen.insert(k.clone()) { return usage("Repeated '$k' for $name",help) }
+            if !fields.contains(k) {
+                let hint=if auto.command.nearest(k,fields.keys_view()) is .Some(key) { " Did you mean '$key'?" } else { "" }
+                return usage("Unknown '$k' for $name.$hint",help)
+            }
+        }
+    }
+    let missing: Vec<str> = []
+    if spec.get_field("required")? is .Some(keys) {
+        for k in keys.decode<Vec<str>>()? { if args.get_view(k).is_none() { missing.push(k.clone()) } }
+    }
+    if !missing.is_empty() { return usage("Missing ${std.text.join(missing,", ")} for $name",help) }
+    automedia.engine.connect(target,install)?
+    let headers="Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\nx-automedia-cwd: "
+    std.enc.push_percent(mut headers,cwd,.Component)
+    headers.push("\r\n")
+    let body="{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":${std.json.encode(name)},\"arguments\":${args.encode()}}}"
+    let got=automedia.engine.request(target.port,"POST /mcp",headers,body)?
+    let (kind,raw)=automedia.relay.result_of(got)?
+    let response=std.json.Cursor.new(raw)
+    if kind=="error" || response.bool_or("isError",false)? {
+        let err=if response.get_field("structuredContent")? is .Some(e) { e } else { response }
+        std.sys.Stdio.eprintln("${err.str_or("code","failed")?}: ${err.str_or("message","operation failed")?}. Try $help")
+        return 1
+    }
+    let data=std.text.from_utf8_lossy(response.field("structuredContent")?.raw()?)
+    std.sys.Stdio.write_out("${if o.json { data.clone() } else { short(data) }}\n")?
+    0
+}

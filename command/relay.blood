@@ -79,16 +79,21 @@ fn take(line: str, shared: Shared, manifest: str) -> Option<str> needs { std.sys
     let facts = std.json.Cursor.new(manifest)
     match method {
         "tools/call" => {
+            let params=message.field("params")?
+            if params.str_or("name","")?=="guide" {
+                reply(id,"result",automedia.author.guide_result(facts,params)?,shared)
+                return .None
+            }
             shared.waiting.with { mut w => w.insert(id.clone()) }
             return .Some(id)
         }
-        "tools/list" => reply(id, "result", text(facts.field("tools")?)?, shared)
+        "tools/list" => reply(id, "result", automedia.author.catalog(facts)?, shared)
         "ping" => reply(id, "result", "{}", shared)
         "initialize" => {
             let asked = message.field("params")?.str_or("protocolVersion", "")?
             let versions: Vec<str> = facts.field("protocolVersions")?.decode<Vec<str>>()?
             let version: str = if versions.contains(asked) { asked } else { versions[0].clone() }
-            reply(id, "result", "{\"protocolVersion\":${std.json.encode(version)},\"capabilities\":${text(facts.field("capabilities")?)?},\"serverInfo\":${text(facts.field("serverInfo")?)?}}", shared)
+            reply(id, "result", "{\"protocolVersion\":${std.json.encode(version)},\"instructions\":${std.json.encode(auto.command.instructions())},\"capabilities\":${text(facts.field("capabilities")?)?},\"serverInfo\":${text(facts.field("serverInfo")?)?}}", shared)
         }
         _ => reply(id, "error", "{\"code\":-32601,\"message\":\"Method not found\"}", shared)
     }
@@ -140,7 +145,7 @@ fn post(line: str, shared: Shared) -> automedia.engine.Reply needs { std.sys.Net
 }
 
 /// The result or error in the engine's answer, which comes as one server-sent event.
-fn result_of(got: automedia.engine.Reply) -> (str, str) fails { std.json.Bad } {
+pub fn result_of(got: automedia.engine.Reply) -> (str, str) fails { std.json.Bad } {
     let from = if got.body.starts_with("data: ") { 6 } else { (try { got.body.find("\ndata: ")? + 7 } catch { std.NotFound { .. } => 0 }) }
     let answer = std.json.Cursor.new(got.body[from..got.body.len()])
     if raw(answer, "result")? is .Some(r) { return ("result", r) }

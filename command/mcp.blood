@@ -69,18 +69,19 @@ fn mcp(mut store:automedia.library.Store,mut c:Client,req:Request)
         let version=if versions.contains(v) { v.clone() } else { versions[0].clone() }
         let caps=std.text.from_utf8_lossy(facts.field("capabilities")?.raw()?)
         let info=std.text.from_utf8_lossy(facts.field("serverInfo")?.raw()?)
-        event_reply(mut c,"result","{\"protocolVersion\":${std.json.encode(version)},\"capabilities\":$caps,\"serverInfo\":$info}")
+        event_reply(mut c,"result","{\"protocolVersion\":${std.json.encode(version)},\"instructions\":${std.json.encode(auto.command.instructions())},\"capabilities\":$caps,\"serverInfo\":$info}")
         return
     }
-    if method=="tools/list" { event_reply(mut c,"result",std.text.from_utf8_lossy(facts.field("tools")?.raw()?)); return }
+    if method=="tools/list" { event_reply(mut c,"result",automedia.author.catalog(facts)?); return }
     if method!="tools/call" { event_reply(mut c,"error",r#"{"code":-32601,"message":"Method not found"}"#); return }
     let params=message.field("params")?
     let name=params.field("name")?.as_str()?
+    if name=="guide" { event_reply(mut c,"result",automedia.author.guide_result(facts,params)?); return }
     let allowed=false
     for t in facts.field("tools")?.field("tools")?.decode<Vec<std.json.Value>>()? {
         if automedia.library.string(t,"name")==name { allowed=true; break }
     }
-    if !allowed { event_reply(mut c,"error","{\"code\":-32602,\"message\":${std.json.encode("Tool $name not found")}}"); return }
+    if !allowed { event_reply(mut c,"error","{\"code\":-32602,\"message\":${std.json.encode("Tool $name not found.${automedia.author.suggestion(facts,name)?} Try guide with topic operations.")}}"); return }
     let pieces=name.split("_")
     let op=pieces[0].clone()
     for i in 1..pieces.len() {
