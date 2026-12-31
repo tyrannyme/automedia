@@ -88,12 +88,17 @@ fn api(mut store: automedia.library.Store,mut client: Client,req: Request)
                 let job=store.queue.items[k].clone()
                 automedia.library.record(mut store,job.work.id,"cancel_export","{\"jobId\":\"${job.id}\"}")?
                 if job.state=="loading" || job.state=="probing" {store.queue.items[k].name=""}
+                // A running one is stopped first; its folder goes then.
+                if job.state=="queued" || job.state=="waiting" {clears(job)} else {forgets(job)}
                 store.queue.items[k].state="canceled"
                 let event=Vec.new<str>()
                 changed(store,mut event,k)
                 for e in move event { store.events.push(move e) }
             }
             job_json(store.queue,store.queue.items[k])
+        } else if name=="windowBrowser" {
+            if !store.queue.known && store.queue.amiss.is_empty() || args.bool_or("again",false)? { store.queue.wanted=true; store.queue.amiss="" }
+            coming(store.queue)
         } else if name=="listExportJobs" { jobs(store.queue,"") }
         else { automedia.library.run(mut store,name,input)? }
         if name=="remarkWait" && data=="{}" && client.until==0 {
@@ -230,7 +235,7 @@ fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
 }
 
 pub fn serve(library: str,port: u16,version: str,idle: u64,slots:u64,light:u64,width:u64)
-    needs {auto.formats.Reader, std.sys.Fs,std.sys.Net,std.sys.Process,std.sys.Stdio,std.sys.Clock,std.sys.Random }
+    needs {auto.formats.Reader, std.sys.Env, std.sys.Fs,std.sys.Net,std.sys.Process,std.sys.Stdio,std.sys.Clock,std.sys.Random }
     fails { std.sys.IoError,automedia.engine.Failed,std.json.Bad,std.Malformed } {
     let root = std.path.join(library,"compositions")
     std.sys.Fs.make_dir_all(root)?
@@ -247,6 +252,7 @@ pub fn serve(library: str,port: u16,version: str,idle: u64,slots:u64,light:u64,w
     defer { Vec.drain_with(move active) { move w => terminate(move w) } }
     let here = std.path.parent_in(std.path.host_flavor(),std.sys.Process.self_path()?) ?? "."
     store.queue=Queue {items:[],library:library.clone(),here,base:"http://127.0.0.1:$actual",slots,light,width}
+    takes_up(mut store.queue)
     let pid = std.sys.Process.pid()
     let bundle=std.sys.Process.self_path()?
     let builtAt=std.sys.Fs.stat(bundle)?.modified.ns.to_f64()/1000000.0

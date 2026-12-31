@@ -1,0 +1,88 @@
+// Exports outlive the engine: each is a file in its own folder until it is done, and an engine that starts goes on with
+// those it finds. Its frames are kept beside it (automedia.render.Kept).
+namespace automedia.server
+
+@derive(std.Json)
+struct Saved { version: u64, id: str, owner: str, composition: str, format: str, quality: u64, time: f64, destination: str, there: str, extra: str, name: str, at: i64, tries: u64, drawn: u64 }
+
+const TRIES: u64 = 5                     // so often it begins without one new frame, then it gives up
+
+fn job_file(j: Job) -> str { "${j.work.home}/job" }
+fn save(j: Job) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let w = j.work.clone()
+    let s = Saved { version: 1, id: j.id.clone(), owner: j.owner.clone(), composition: w.id.clone(), format: w.format.clone(), quality: w.quality, time: w.time, destination: j.destination.clone(), there: j.there.clone(), extra: j.extra.clone(), name: j.name.clone(), at: j.at, tries: j.tries, drawn: j.drawn }
+    std.sys.Fs.write_durable(job_file(j),std.json.encode(s),.Ordered)?
+}
+/// It isn't begun again. The rest of the folder goes when nobody works in it any more.
+fn forgets(j: Job) needs { std.sys.Fs } { if !j.work.home.is_empty() { std.sys.Fs.remove(job_file(j)) ?? () } }
+fn clears(j: Job) needs { std.sys.Fs } { forgets(j); std.sys.Fs.remove_tree(if j.work.home.is_empty() { j.work.scratch } else { j.work.home }) ?? () }
+
+/// A file somebody changed isn't the one that was there when the export was asked for. "" when there is none.
+fn stamp(path: str) -> str needs { std.sys.Fs } { try { let s = std.sys.Fs.stat(path)?; "${s.len} ${s.modified.ns}" } catch { _ => "" } }
+
+/// Counts a beginning. One that dies again and again at the same place isn't tried for ever.
+fn begins(mut j: Job) needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed } {
+    let drawn = try { std.sys.Fs.stat("${j.work.home}/frames")?.len } catch { _ => 0u64 }
+    if drawn > j.drawn { j.drawn = drawn; j.tries = 0 }
+    j.tries += 1; if j.tries > TRIES { fail automedia.engine.Failed { code: "render_stopped", message: "The render stopped $TRIES times at the same place. This computer may not have enough memory for it." } }
+    save(j)?
+}
+/// What the exports of an engine that is gone have come to. The folder holds nothing else, so what has no job is thrown away.
+fn takes_up(mut q: Queue) needs { std.sys.Fs } {
+    let all: Vec<Job> = []; let folder = "${q.library}/cache/work"; let root = "${q.library}/compositions"
+    for e in std.sys.Fs.list(folder) ?? [] {
+        if !(e.kind is .Dir) || !(e.name == "browser" || e.name.len() == 13 && e.name.starts_with("j")) { continue }
+        let home = "$folder/${e.name}"
+        try {
+            let s = std.json.decode<Saved>(std.sys.Fs.read_text("$home/job")?)?; let doc = automedia.library.get(root,s.composition)?
+            if s.version != 1 || s.id != e.name { fail std.Malformed { at: 0 } }
+            let work = automedia.render.Work { library: q.library.clone(), here: q.here.clone(), url: "${q.base}/compositions/${s.composition}/content/index.html", id: s.composition.clone(), scratch: home.clone(), home: home.clone(), format: s.format.clone(), output: "", quality: s.quality, time: s.time, workers: if s.format == "mp4" || s.format == "webm" { q.width } else { 1 } }
+            let j = Job { id: s.id.clone(), owner: s.owner, work, frames: frames_of(doc), extra: s.extra, destination: s.destination, there: s.there, at: s.at, tries: s.tries, drawn: s.drawn, again: true }
+            // it was whole, and only its copy was missing
+            let index = std.json.decode<Map<str,str>>(std.sys.Fs.read_text("$root/${s.composition}/exports/.exports.json") ?? "{}") ?? Map.new<str,str>()
+            let file = ""; for name in index.keys_view() { if (index.get(name) ?? "") == s.id { file = name.clone() } }
+            if file != "" { j.name = file.clone(); delivers(mut j,"$root/${s.composition}/exports/$file")?; clears(j); continue }
+            all.push(j)
+        } catch { _ => { std.sys.Fs.remove_tree(home) ?? () } }
+    }
+    all.sort_by { a, b => if a.at < b.at { .Less } else if a.at > b.at { .Greater } else { .Equal } }
+    for j in all { q.items.push(j.clone()) }
+}
+fn frames_of(doc: automedia.library.Composition) -> u64 { (doc.durationSeconds*doc.fps.to_f64()).round().clamp(1.0,864000.0).to_u64() }
+
+/// The copy that was asked for. What somebody put there meanwhile stays: then it goes beside that, by another name.
+fn delivers(mut j: Job, from: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if j.destination.is_empty() { return }; let to = j.destination.clone()
+    std.sys.Fs.make_dir_all(std.path.parent_in(std.path.host_flavor(),to) ?? ".")?
+    if stamp(to) != j.there {
+        let (base,end) = if (try to.rsplit_once(".")) is .Ok(p) { if p.after.contains("/") || p.after.contains("\\") { (to.clone(),"") } else { (p.before.clone(),".${p.after}") } } else { (to.clone(),"") }
+        let n: u64 = 2; while std.sys.Fs.exists("$base-$n$end")? { n += 1 }; to = "$base-$n$end"
+    }
+    let _ = std.sys.Fs.copy_file(from,to)?; j.delivered = to
+}
+
+// ---- the browser, which is fetched once
+fn fetch_folder(q: Queue) -> str { "${q.library}/cache/work/browser" }
+/// Looks for the browser, and has it fetched when it isn't there.
+fn fetches(mut q: Queue, mut active: Vec<Worker>) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    // a wrong path is told by whoever tries to draw with it
+    if q.fetching { return }; if (automedia.render.found(q.library) ?? "?") != "" { q.known = true; return }
+    let folder = fetch_folder(q); let work = automedia.render.Work { library: q.library.clone(), here: q.here.clone(), url: "", id: "", scratch: folder.clone(), engine: std.sys.Process.pid().to_u64(), format: "browser", output: "", quality: 0, time: 0.0, workers: 1 }
+    q.amiss = ""
+    try { std.sys.Fs.remove_tree(folder)?; std.sys.Fs.make_dir_all(folder)?; let child = employs(work)?; active.push_linear(Worker { id: "browser", child: move child }); q.fetching = true } catch { std.sys.IoError { kind, path } => { q.amiss = "$path: ${kind.message()}"; gives_up(mut q) } }
+}
+/// It is there, or it can't be had: then nothing that waits can be drawn.
+fn arrived(mut q: Queue) needs { std.sys.Fs } {
+    q.fetching = false; let reply = std.json.Cursor.new(std.sys.Fs.read_text("${fetch_folder(q)}/reply") ?? r#"{"error":"The hidden browser could not be fetched."}"#)
+    q.amiss = reply.str_or("error","") ?? "The hidden browser could not be fetched."; q.known = q.amiss == ""; std.sys.Fs.remove_tree(fetch_folder(q)) ?? (); if !q.known { gives_up(mut q) }
+}
+fn gives_up(mut q: Queue) needs { std.sys.Fs } {
+    for i in 0..q.items.len() { if q.items[i].state == "waiting" || q.items[i].state == "queued" {
+        let light = q.items[i].state == "waiting" && !q.items[i].again; q.items[i].error = q.amiss.clone(); q.items[i].state = if light { "rejected" } else { "failed" }; clears(q.items[i])
+    } }
+}
+/// How far it is, for the window.
+fn coming(q: Queue) -> str needs { std.sys.Fs } {
+    let (got,whole) = if q.known { (0u64,0u64) } else { automedia.render.fetched(q.library) }
+    "{\"ready\":${q.known},\"got\":$got,\"whole\":$whole,\"error\":${std.json.encode(q.amiss)}}"
+}

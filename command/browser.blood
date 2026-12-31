@@ -1,54 +1,83 @@
+// The hidden browser that draws. It isn't in the package: the first time something is drawn it is fetched, once for a library.
 namespace automedia.render
 
-fn tool(program: str, args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError, automedia.engine.Failed } {
-    let cmd = std.sys.command(program)
-    for a in args { std.sys.arg(mut cmd,a) }
-    cmd.timeout_ns = 240000000000
-    let out = std.sys.Process.run_status(cmd)?
-    if !(out.status is .Code(0)) { fail automedia.engine.Failed {code:"capture_failed",message:"$program: ${out.stderr}"} }
+// Each platform's pinned archive is the same Chrome for Testing revision the page runtime is tested with.
+const VERSION: str = "161.0.8219.4"
+struct Archive { arch: str, exe: str, bytes: u64, digest: str }
+fn archive() -> Archive {
+    if std.os.target() is .Windows { Archive { arch: "win64", exe: "chrome-headless-shell.exe", bytes: 145688335, digest: "2a8b03eba5c794105abffad9547d80c92264b30057a6191925bfe45e582234f3" } }
+    else { Archive { arch: "linux64", exe: "chrome-headless-shell", bytes: 138014538, digest: "5a72bbd73f9031eaca95a604d8e0c2a88286bf35109f2036928ca28c0152a430" } }
 }
+fn amiss(message: str) -> automedia.engine.Failed { automedia.engine.Failed { code: "capture_failed", message: message.clone() } }
 
-// Each platform's pinned archive is the same Chrome for Testing revision
-// the page runtime is tested with. Extract off to one side, then publish.
-pub fn browser(library: str) -> str needs { std.sys.Env,std.sys.Process,std.sys.Fs }
-    fails { std.sys.IoError,automedia.engine.Failed } {
+/// The browser this computer has for drawing, or "" when it must be fetched first.
+pub fn found(library: str) -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed } {
     let explicit = std.sys.Env.var("AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH") ?? ""
     if !explicit.is_empty() {
-        if !std.path.OsPath.from_str(explicit).is_absolute() { fail automedia.engine.Failed {code:"capture_failed",message:"AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH must be an absolute executable path."} }
-        if !std.sys.Fs.exists(explicit)? || !(std.sys.Fs.stat(explicit)?.kind is .File) {
-            fail automedia.engine.Failed {code:"capture_failed",message:"AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH is not an accessible executable file: $explicit"}
-        }
+        if !std.path.OsPath.from_str(explicit).is_absolute() { fail amiss("AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH must be an absolute executable path.") }
+        if !std.sys.Fs.exists(explicit)? || !(std.sys.Fs.stat(explicit)?.kind is .File) { fail amiss("AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH is not an accessible executable file: $explicit") }
         return explicit
     }
-    let win = std.os.target() is .Windows
-    let arch = if win { "win64" } else { "linux64" }
-    let folder = "chrome-headless-shell-$arch"
-    let exe = if win { "chrome-headless-shell.exe" } else { "chrome-headless-shell" }
-    let cache = if win { std.sys.Env.var("LOCALAPPDATA") ?? "" } else { std.sys.Env.var("XDG_CACHE_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.cache" }
-    let existing = "$cache/ms-playwright/chromium_headless_shell-1260/$folder/$exe"
+    let a = archive()
+    let cache = if std.os.target() is .Windows { std.sys.Env.var("LOCALAPPDATA") ?? "" } else { std.sys.Env.var("XDG_CACHE_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.cache" }
+    let existing = "$cache/ms-playwright/chromium_headless_shell-1260/chrome-headless-shell-${a.arch}/${a.exe}"
     if std.sys.Fs.exists(existing)? { return existing }
-    let version = "161.0.8219.4"
-    let base = "$library/cache/chromium"
-    let path = "$base/$version/$exe"
-    if std.sys.Fs.exists(path)? { return path }
-    if !(std.sys.Env.var("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD") ?? "").is_empty() {
-        fail automedia.engine.Failed {code:"capture_failed",message:"Chromium headless shell is missing and automatic downloads are disabled"}
-    }
-    std.sys.Fs.make_dir_all(base)?
-    let lock = std.sys.Fs.open("$base/.install",.ReadWriteCreateNoFollow)?
-    defer std.sys.Fs.close_quiet(move lock)
+    let path = "$library/cache/chromium/$VERSION/${a.exe}"
+    if std.sys.Fs.exists(path)? { path } else { "" }
+}
+/// How much of it has come, and how much there is.
+pub fn fetched(library: str) -> (u64,u64) needs { std.sys.Fs } { (try { std.sys.Fs.stat("$library/cache/chromium/$VERSION.part")?.len } catch { _ => 0u64 },archive().bytes) }
+
+/// The browser, fetched when it isn't there yet. What came of it stays when this is stopped, and the next call goes on from there.
+pub fn browser(library: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, automedia.engine.Failed } {
+    let there = found(library)?; if there != "" { return there }
+    if !(std.sys.Env.var("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD") ?? "").is_empty() { fail amiss("Chromium headless shell is missing and automatic downloads are disabled") }
+    let a = archive(); let base = "$library/cache/chromium"; std.sys.Fs.make_dir_all(base)?
+    let lock = std.sys.Fs.open("$base/.install",.ReadWriteCreateNoFollow)?; defer std.sys.Fs.close_quiet(move lock)
     std.sys.Fs.lock(lock,.Exclusive)?
-    if std.sys.Fs.exists(path)? { return path }
-    let tmp = "$base/installing"
-    if std.sys.Fs.exists(tmp)? { std.sys.Fs.remove_tree(tmp)? }
-    std.sys.Fs.create_dir_mode(tmp,448)?
-    defer std.sys.Fs.remove_tree(tmp) ?? ()
-    let zip = "$tmp/chrome.zip"
-    tool("curl",["-fsSL","--retry","2","-o",zip.clone(),"https://storage.googleapis.com/chrome-for-testing-public/$version/$arch/$folder.zip"])?
-    let digest = if win { "2a8b03eba5c794105abffad9547d80c92264b30057a6191925bfe45e582234f3" } else { "5a72bbd73f9031eaca95a604d8e0c2a88286bf35109f2036928ca28c0152a430" }
-    if std.enc.hex_32(std.crypto.sha256(std.sys.Fs.read(zip)?))!=digest { fail automedia.engine.Failed {code:"capture_failed",message:"unexpected Chromium archive digest"} }
-    if win { tool("tar",["-xf",zip.clone(),"-C",tmp.clone()])? }
-    else { tool("unzip",["-q",zip.clone(),"-d",tmp.clone()])? }
-    std.sys.Fs.rename("$tmp/$folder","$base/$version")?
+    let path = "$base/$VERSION/${a.exe}"; if std.sys.Fs.exists(path)? { return path }
+    let part = "$base/$VERSION.part"; let from = std.sys.Env.var("AUTOMEDIA_BROWSER_SOURCE") ?? "https://storage.googleapis.com/chrome-for-testing-public"; let url = "$from/$VERSION/${a.arch}/chrome-headless-shell-${a.arch}.zip"
+    // what lies there from before may be damaged: then once more from the start
+    for again in [true,false] {
+        load(url,part,a.bytes)?
+        if std.enc.hex_32(std.crypto.sha256(std.sys.Fs.read(part)?)) == a.digest { break }
+        std.sys.Fs.remove(part)?; if !again { fail amiss("The hidden browser that came is not the right one.") }
+    }
+    let tmp = "$base/installing"; std.sys.Fs.remove_tree(tmp)?; std.sys.Fs.create_dir_mode(tmp,448)?; defer std.sys.Fs.remove_tree(tmp) ?? ()
+    unpack(part,tmp)?
+    std.sys.Fs.rename("$tmp/chrome-headless-shell-${a.arch}","$base/$VERSION")?; std.sys.Fs.remove(part) ?? ()
     path
+}
+/// It comes through a pipe, so that whatever loads it ends with this program.
+fn load(url: str, part: str, whole: u64) needs { std.sys.Process, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, automedia.engine.Failed } {
+    let why = ""; let tries: u64 = 0; let wget = false
+    let fd = std.sys.Fs.open(part,.ReadWriteCreateNoFollow)?; defer std.sys.Fs.close_quiet(move fd)
+    loop {
+        let at = std.sys.Fs.size(fd)?; if at == whole { return }; if at > whole { std.sys.Fs.truncate(fd,0)?; at = 0 }
+        if tries == 4 { fail amiss(if why == "" { "The hidden browser could not be fetched." } else { why }) }
+        if tries > 0 { std.sys.Clock.sleep(std.time.millis(1000*tries.to_i64())) }; tries += 1
+        let cmd = std.sys.command(if wget { "wget" } else { "curl" }); let args: Vec<str> = if wget { ["-q","-O","-","--timeout=45","--tries=1","--header=Range: bytes=$at-",url.clone()] } else { ["-fsSL","--connect-timeout","20","--speed-limit","500","--speed-time","45","-C","$at","-o","-",url.clone()] }
+        for x in args { std.sys.arg(mut cmd,x) }
+        let child = try { std.sys.spawn_io(cmd,std.sys.SpawnOptions { stdin: .Null, ..std.sys.SpawnOptions.piped() })? } catch { std.sys.IoError { kind, .. } => {
+            if !wget { wget = true; tries = 0; continue }; fail amiss("The hidden browser could not be fetched: this computer has neither curl nor wget (${kind.message()}).") } }
+        let bytes = std.bytes.Bytes.new(); let from = at
+        let full = false; while !full && (child.read_stdout_some(mut bytes) ?? 0) > 0 { at += std.sys.Fs.write_at(fd,at,bytes.view_of()) ?? { full = true; 0u64 }; bytes.clear() }
+        if full { std.sys.IoChild.abort(move child); fail amiss("There is no room on the disk for the hidden browser.") }
+        let out = std.sys.IoChild.close(move child)?; if at > from { tries = 1 }
+        if !(out.status is .Code(0)) { let l = out.stderr.trim().split("\n"); why = "The hidden browser could not be fetched. ${l[l.len()-1].trim()}" }
+    }
+}
+fn unpack(file: str, folder: str) needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed } {
+    try {
+        let most: u64 = 1073741824; let opts = zip.Options { max_entries: 10000, max_archive_bytes: most, max_entry_bytes: most, max_inflate_bytes: most, max_inflated_bytes: most }
+        let all = zip.Archive.from_bytes_with(std.sys.Fs.read(file)?,opts)?; let i: u64 = 0
+        for e in all.entries() {
+            let to = "$folder/${e.path}"; if e.path.contains("..") { fail amiss("The hidden browser that came is not the right one.") }
+            if e.path.ends_with("/") { std.sys.Fs.make_dir_all(to)? } else {
+                std.sys.Fs.make_dir_all(std.path.parent_in(std.path.host_flavor(),to) ?? folder.clone())?
+                let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(to),.CreateNew,493)?; defer std.sys.Fs.close_quiet(move fd); std.sys.Fs.write_all(fd,all.bytes_at(i,opts)?)?
+            }
+            i += 1
+        }
+    } catch { std.sys.IoError { kind, path } => { fail std.sys.IoError { kind, path } }, automedia.engine.Failed { code, message } => { fail automedia.engine.Failed { code, message } }, _ => { fail amiss("The hidden browser could not be unpacked.") } }
 }

@@ -16,7 +16,7 @@ pub struct Film {
 pub struct Browser { page: automedia.devtools.Page }
 
 /// The browser this engine draws with. The first call on a new computer downloads it.
-pub fn program(library: str) -> str needs { std.sys.Env,std.sys.Process,std.sys.Fs }
+pub fn program(library: str) -> str needs { std.sys.Env,std.sys.Process,std.sys.Fs,std.sys.Clock }
     fails { std.sys.IoError,automedia.engine.Failed,std.json.Bad } { automedia.render.browser(library)? }
 
 /// Nobody waits half an hour in a window, as an export does.

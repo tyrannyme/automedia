@@ -7,6 +7,8 @@ pub struct Work {
     url: str
     id: str
     scratch: str
+    home: str=""                         // where its frames are kept until the file is whole
+    engine: u64=0
     format: str
     output: str
     quality: u64
@@ -123,6 +125,14 @@ fn flush(mut w:Writer,index:u64,move bytes:Vec<u8>,work:Work,total:u64)
     }
 }
 
+// What an earlier run drew of this film, or nothing when that can't be kept.
+fn before(browser: str,work: Work,doc: automedia.library.Composition,png: bool) -> Kept needs { automedia.devtools.Pipe,std.sys.Fs } {
+    if work.home.is_empty() { return Kept.none() }
+    let kept = try { Kept.open("${work.home}/frames",print_of(work,doc,browser,png)?,automedia.devtools.Pipe.free(work.home))? } catch { _ => return Kept.none() }
+    std.sys.Fs.write_atomic("${work.scratch}/kept","${kept.was} ${kept.changed}") ?? ()
+    kept
+}
+
 fn farm(move child: std.sys.IoChild,browser: str,work: Work,doc: automedia.library.Composition)
     needs { std.tasks.Tasks,automedia.devtools.Pipe,std.sys.Clock,std.sys.Fs,std.sys.Process }
     fails { std.sys.IoError,automedia.devtools.Error,automedia.encode.Error } {
@@ -130,6 +140,7 @@ fn farm(move child: std.sys.IoChild,browser: str,work: Work,doc: automedia.libra
     let count = (doc.durationSeconds*doc.fps.to_f64()).round().clamp(1.0,864000.0).to_u64()
     let memory=automedia.devtools.Pipe.memory_gib().to_f64().clamp(1.0,16.0)
     let width = work.workers.to_f64().clamp(1.0,memory).clamp(1.0,count.to_f64()).to_u64()
+    let shelf=std.sync.Mutex.new(before(browser,work,doc,png))
     let writer=std.sync.Mutex.new(Writer {child:move child,pending:Vec.filled<Option<Vec<u8>>>(width*4,.None)})
     std.tasks.parallel_for(width) { _ =>
         let page:Option<automedia.devtools.Page>=.None
@@ -142,7 +153,13 @@ fn farm(move child: std.sys.IoChild,browser: str,work: Work,doc: automedia.libra
             }
             if index==count { break }
             if index>count { std.sys.Clock.sleep(std.time.millis(1)); continue }
-            let result=draw(mut page,browser,work,doc,index,png)
+            let old=shelf.with { mut s => s.take(index) }
+            let whole=if old is .Some((bytes,seal)) { sealed(bytes,index)==seal } else { false }
+            let result=if whole { Frame {bytes:if move old is .Some((bytes,_)) {bytes} else {[]}} } else { draw(mut page,browser,work,doc,index,png) }
+            if !whole && result.error.is_empty() {
+                let seal=sealed(result.bytes,index)
+                shelf.with { mut s => s.put(index,result.bytes,seal) }
+            }
             writer.with { mut w =>
                 if w.error.is_empty() {
                     if result.error.is_empty() {
@@ -154,14 +171,19 @@ fn farm(move child: std.sys.IoChild,browser: str,work: Work,doc: automedia.libra
             }
         }
     }
+    Kept.close(std.sync.Mutex.into_inner(move shelf))
     let Writer {child:encoder,error,..}=std.sync.Mutex.into_inner(move writer)
     if !error.is_empty() { std.sys.IoChild.abort(move encoder); fail automedia.devtools.Error {message:error} }
     automedia.encode.finish(move encoder)?
 }
 
+/// A browser that went away says nothing about the film: another try goes on where this one was.
+fn lost(message: str) -> bool { message==automedia.devtools.CLOSED || message.starts_with("Chromium lost the composition page") }
+
 fn render(work: Work) -> str
     needs { std.tasks.Tasks,automedia.devtools.Pipe,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env }
     fails { std.sys.IoError,automedia.devtools.Error,automedia.engine.Failed,std.json.Bad,std.Malformed,automedia.encode.Error } {
+    if work.format=="browser" { let _=browser(work.library)?; return "{}" }
     let root = "${work.library}/compositions"
     let doc = automedia.library.get(root,work.id)?
     let media = automedia.library.media(root,work.id)?
@@ -209,10 +231,11 @@ fn render(work: Work) -> str
 pub fn worker(config: str) -> u8
     needs { std.tasks.Tasks,automedia.devtools.Pipe,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env,std.sys.Stdio } {
     let work = std.json.decode<Work>(config) ?? { return 2 }
+    if automedia.devtools.Pipe.bound(work.engine)==0 { return 3 }
     let seconds=std.num.parse_u64(std.sys.Env.var("AUTOMEDIA_FRAME_TIMEOUT_SECONDS") ?? "1800") ?? 1800
     if seconds>0 && seconds<=86400 {work.frame_seconds=seconds}
     let reply = try { render(work)? } catch {
-        automedia.devtools.Error {message} | automedia.encode.Error {message} => "{\"error\":${std.json.encode(message)}}"
+        automedia.devtools.Error {message} | automedia.encode.Error {message} => "{\"error\":${std.json.encode(message)},\"again\":${lost(message)}}"
         automedia.engine.Failed {code,message} => "{\"code\":${std.json.encode(code)},\"error\":${std.json.encode(message)}}"
         std.sys.IoError {kind,path} => "{\"error\":${std.json.encode("$path: ${kind.message()}")}}"
         _ => "{\"error\":\"invalid render data\"}"

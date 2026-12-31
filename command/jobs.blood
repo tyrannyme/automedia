@@ -14,6 +14,14 @@ struct Job {
     error: str = ""
     frame: u64 = 0
     frames: u64
+    there: str = ""                      // how the file at the destination was when this was asked for
+    delivered: str = ""
+    at: i64 = 0
+    tries: u64 = 0
+    drawn: u64 = 0                       // how much of it lay on the disk the last time it began
+    again: bool = false                  // it was begun by an engine that is gone
+    resumed: u64 = 0                     // so many frames were there already
+    over: bool = false                   // the film was changed, so they are drawn anew
 }
 
 linear struct Worker { id: str, child: std.sys.IoChild }
@@ -27,6 +35,11 @@ pub struct Queue {
     slots: u64
     light: u64
     width: u64
+    known: bool = false                  // there is a browser to draw with
+    fetching: bool = false
+    wanted: bool = false                 // the window asks for it
+    amiss: str = ""                      // why it could not be fetched
+    runs: u64 = 0
     last: str = ""
     last_light: str = ""
 }
@@ -50,7 +63,12 @@ fn slug(name: str) -> str {
 
 fn job_json(queue: Queue,j: Job) -> str {
     let w = j.work.clone()
-    let json = "{\"id\":\"${j.id}\",\"compositionId\":\"${w.id}\",\"format\":\"${w.format}\",\"phase\":\"${j.state}\"${j.extra}"
+    let state = if j.state=="waiting" || j.state=="checking" { "queued" } else { j.state.clone() }
+    let json = "{\"id\":\"${j.id}\",\"compositionId\":\"${w.id}\",\"format\":\"${w.format}\",\"phase\":\"$state\"${j.extra}"
+    if j.again { json.push(",\"goesOn\":true") }
+    if j.resumed>0 { json.push(",\"resumedFrom\":${j.resumed}") }
+    if j.over { json.push(",\"startedOver\":true") }
+    if !j.delivered.is_empty() && j.delivered!=j.destination { json.push(",\"savedAs\":${std.json.encode(j.delivered)}") }
     if j.frame>0 || (w.format=="gif" || w.format=="webp" || w.format=="mp4" || w.format=="webm") && !j.name.is_empty() && j.state!="loading" && j.state!="probing" { json.push(",\"frame\":${j.frame},\"frames\":${j.frames}") }
     if !j.name.is_empty() && j.state!="loading" && j.state!="probing" {
         let path = std.path.normalize_in(std.path.host_flavor(),"${queue.library}/compositions/${w.id}/exports/${j.name}")
@@ -62,7 +80,7 @@ fn job_json(queue: Queue,j: Job) -> str {
 }
 
 fn visible(j: Job) -> bool {
-    !preview(j.work.format) && j.state!="waiting" && j.state!="checking" && j.state!="rejected"
+    !preview(j.work.format) && (j.again || j.state!="waiting" && j.state!="checking") && j.state!="rejected"
 }
 
 fn changed(store: automedia.library.Store,mut events: Vec<str>,index: u64) {
@@ -132,10 +150,9 @@ fn schedule(mut q: Queue,req: std.json.Cursor,owner: str,checking: bool) -> str
     let scratch = "${q.library}/cache/work/$token"
     let work = automedia.render.Work {
         library:q.library.clone(),here:q.here.clone(),url:"${q.base}/compositions/$id/content/index.html",
-        id,format:fmt.clone(),quality,time,scratch:scratch.clone(),output:"$scratch/export.$fmt",workers:if video { q.width } else { 1 }
+        id,format:fmt.clone(),quality,time,scratch:scratch.clone(),home:if checking {""} else {scratch.clone()},output:"$scratch/export.$fmt",workers:if video { q.width } else { 1 }
     }
-    let frames = (doc.durationSeconds*doc.fps.to_f64()).round().clamp(1.0,864000.0).to_u64()
-    q.items.push(Job {id:token.clone(),owner:owner.clone(),work,frames,extra,destination})
+    q.items.push(Job {id:token.clone(),owner:owner.clone(),work,frames:frames_of(doc),extra,there:if destination.is_empty() {""} else {stamp(destination)},destination,at:std.sys.Clock.wall().ns})
     token
 }
 
@@ -155,10 +172,29 @@ fn next(queue: Queue,check: bool) -> Option<u64> {
     if after.is_some() {after} else {first}
 }
 
+fn employs(work: automedia.render.Work) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    // A running Linux daemon may have been replaced on disk. Its old
+    // pathname then ends in " (deleted)". Keep using its own worker ABI.
+    let program=if std.os.target() is .Linux {"/proc/self/exe"} else {std.sys.Process.self_path()?}
+    let cmd = std.sys.command(program)
+    std.sys.arg(mut cmd,"--render-worker")
+    std.sys.arg(mut cmd,std.json.encode(work))
+    std.sys.spawn_io(cmd,std.sys.SpawnOptions { stdin:.Null,stdout:.Null,stderr:.File {path:"${work.scratch}/log",append:false},..std.sys.SpawnOptions.piped() })?
+}
+
 fn prepare(mut queue: Queue,index: u64,check: bool) -> Worker
     needs { std.sys.Fs,std.sys.Process } fails { std.sys.IoError,automedia.engine.Failed,std.Malformed,std.json.Bad } {
     let j = queue.items[index].clone()
     let work = j.work.clone()
+    work.engine=std.sys.Process.pid().to_u64()
+    if !check {
+        begins(mut queue.items[index])?
+        // What an earlier run still has open stays its own.
+        for f in std.sys.Fs.list(work.home)? { if f.name.starts_with("run-") { std.sys.Fs.remove_tree("${work.home}/${f.name}") ?? () } }
+        queue.runs+=1
+        work.scratch="${work.home}/run-${work.engine}-${queue.runs}"
+        work.output="${work.scratch}/export.${work.format}"
+    }
     let folder = work.scratch.clone()
     std.sys.Fs.make_dir_all(folder)?
     if std.sys.Fs.exists("$folder/reply")? { std.sys.Fs.remove("$folder/reply")? }
@@ -179,29 +215,23 @@ fn prepare(mut queue: Queue,index: u64,check: bool) -> Worker
             }
             if !taken && !std.sys.Fs.exists("${work.library}/compositions/${work.id}/exports/$name")? {
                 queue.items[index].name=name
+                save(queue.items[index])?
                 break
             }
             copy+=1
         }
     }
-    // A running Linux daemon may have been replaced on disk. Its old
-    // pathname then ends in " (deleted)". Keep using its own worker ABI.
-    let program=if std.os.target() is .Linux {"/proc/self/exe"} else {std.sys.Process.self_path()?}
-    let cmd = std.sys.command(program)
-    std.sys.arg(mut cmd,"--render-worker")
-    std.sys.arg(mut cmd,std.json.encode(work))
-    let child = std.sys.spawn_io(cmd,std.sys.SpawnOptions { stdin:.Null,stdout:.Null,stderr:.File {path:"$folder/log",append:false},..std.sys.SpawnOptions.piped() })?
+    let child = employs(work)?
+    queue.items[index].work.scratch=folder.clone()
+    queue.items[index].work.output=work.output.clone()
     queue.items[index].state = if check { "checking" } else { "loading" }
     Worker {id:j.id.clone(),child:move child}
 }
 
-fn publish(j: Job) needs { std.sys.Fs } fails { std.sys.IoError,std.json.Bad,std.Malformed,automedia.engine.Failed } {
+fn publish(mut j: Job) needs { std.sys.Fs } fails { std.sys.IoError,std.json.Bad,std.Malformed,automedia.engine.Failed } {
     let root = "${j.work.library}/compositions"
     let path=automedia.library.publish_export(root,j.work.id,j.name,j.work.output,j.id)?
-    if !j.destination.is_empty() {
-        std.sys.Fs.make_dir_all(std.path.parent_in(std.path.host_flavor(),j.destination) ?? ".")?
-        let _ = std.sys.Fs.copy_file(path,j.destination)?
-    }
+    delivers(mut j,path)?
 }
 
 fn done(mut job: Job) needs { std.sys.Fs } {
@@ -232,31 +262,47 @@ fn done(mut job: Job) needs { std.sys.Fs } {
     }
     if checking { job.report=reply.clone() }
     else if error.is_empty() {
-        try { publish(job)? } catch {
+        try { publish(mut job)? } catch {
             std.sys.IoError {kind,path} => { error="$path: ${kind.message()}" }
             _ => { error="could not publish export" }
         }
     }
     job.error=error.clone()
-    job.state = if !error.is_empty() { if checking { "rejected" } else { "failed" } }
+    job.state = if !error.is_empty() { if checking && !job.again { "rejected" } else { "failed" } }
         else if checking && !preview(job.work.format) { "queued" } else { "completed" }
-    if job.state!="queued" { std.sys.Fs.remove_tree(job.work.scratch) ?? () }
+    if job.state=="queued" { save(job) ?? () } else { clears(job) }
 }
 
-fn tick(mut store: automedia.library.Store,mut active: Vec<Worker>) needs { std.sys.Fs,std.sys.Process } {
+fn tick(mut store: automedia.library.Store,mut active: Vec<Worker>) needs { std.sys.Fs,std.sys.Process,std.sys.Env } {
     let remaining = Vec.new_linear<Worker>()
     let light:u64=0
     let heavy:u64=0
     let events:Vec<str>=[]
     while active.len_linear()>0 {
         let w = active.pop_linear() ?? { break }
+        if w.id=="browser" {
+            if (w.child.try_wait() ?? .Some(.Code(1))).is_none() { remaining.push_linear(move w); continue }
+            let Worker {child,..} = move w
+            let _ = std.sys.IoChild.close_exit(move child) ?? .Code(1)
+            arrived(mut store.queue)
+            for i in 0..store.queue.items.len() { if store.queue.items[i].state=="failed" { changed(store,mut events,i) } }
+            events.push("{\"type\":\"browser\",\"compositionId\":\"\",\"payload\":${coming(store.queue)}}")
+            continue
+        }
         let index = lookup(store.queue,w.id) ?? { terminate(move w); continue }
         let state = store.queue.items[index].state.clone()
         let folder = store.queue.items[index].work.scratch.clone()
         if state=="canceled" {
             terminate(move w)
-            std.sys.Fs.remove_tree(folder) ?? ()
+            clears(store.queue.items[index])
             continue
+        }
+        if state!="checking" && store.queue.items[index].frame==0 && store.queue.items[index].resumed==0 {
+            let kept=(std.sys.Fs.read_text("$folder/kept") ?? "").split(" ")
+            if kept.len()==2 {
+                store.queue.items[index].resumed=std.num.parse_u64(kept[0]) ?? 0
+                store.queue.items[index].over=kept[1]=="true"
+            }
         }
         if state=="loading" || state=="probing" {
             store.queue.items[index].state=if state=="loading" {"probing"} else {"capturing"}
@@ -269,6 +315,14 @@ fn tick(mut store: automedia.library.Store,mut active: Vec<Worker>) needs { std.
         if (w.child.try_wait() ?? .Some(.Code(1))).is_some() {
             let Worker {child,..} = move w
             let _ = std.sys.IoChild.close_exit(move child) ?? .Code(1)
+            // Only the worker is gone, or its browser: the next one goes on from what is there.
+            if state!="checking" && (std.sys.Fs.read_text("$folder/reply") ?? r#""again":true}"#).ends_with(r#""again":true}"#) {
+                store.queue.items[index].state="queued"
+                store.queue.items[index].again=true
+                store.queue.items[index].resumed=0
+                changed(store,mut events,index)
+                continue
+            }
             if state!="checking" {
                 if store.queue.items[index].work.format!="png" {
                     store.queue.items[index].state="encoding"
@@ -286,7 +340,13 @@ fn tick(mut store: automedia.library.Store,mut active: Vec<Worker>) needs { std.
     }
     while remaining.len_linear()>0 { active.push_linear(remaining.pop_linear() ?? { break }) }
     Vec.drain_with(move remaining) { move w => terminate(move w) }
-    for check in [true,false] {
+    // Nothing can be drawn without the browser: what waits needs it first.
+    if !store.queue.known {
+        let waits=std.mem.replace(mut store.queue.wanted,false)
+        for j in store.queue.items { if j.state=="waiting" || j.state=="queued" { waits=true; break } }
+        if waits { fetches(mut store.queue,mut active) }
+    }
+    if store.queue.known { for check in [true,false] {
         let slots = if check { store.queue.light-light } else { store.queue.slots-heavy }
         for _ in 0..slots {
             let .Some(index) = next(store.queue,check) else { break }
@@ -298,10 +358,10 @@ fn tick(mut store: automedia.library.Store,mut active: Vec<Worker>) needs { std.
                 std.sys.IoError {kind,path} => {store.queue.items[index].error="could not start render worker: $path: ${kind.message()}"}
                 _ => { store.queue.items[index].error="could not start render worker" }
             }
-            if !store.queue.items[index].error.is_empty() { store.queue.items[index].state=if check { "rejected" } else { "failed" } }
+            if !store.queue.items[index].error.is_empty() { clears(store.queue.items[index]); store.queue.items[index].state=if check { "rejected" } else { "failed" } }
             changed(store,mut events,index)
         }
-    }
+    } }
     for event in move events { store.events.push(move event) }
 }
 

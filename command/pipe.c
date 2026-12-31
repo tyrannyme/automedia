@@ -19,7 +19,9 @@ typedef struct Pipe {
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
 extern char **environ;
@@ -87,6 +89,38 @@ static int response_pipe(Pipe *p, HANDLE *output, SECURITY_ATTRIBUTES *sa) {
   return 1;
 }
 #endif
+
+// A worker ends with the engine that started it. On Windows the engine's job
+// object sees to that.
+int32_t am_pipe_bound(uint64_t engine) {
+#ifndef _WIN32
+  prctl(PR_SET_PDEATHSIG, SIGKILL);
+  return !engine || (uint64_t)getppid() == engine;
+#else
+  (void)engine;
+  return 1;
+#endif
+}
+
+uint64_t am_pipe_free(const char *path, size_t n) {
+  char name[4096];
+  if (n >= sizeof name)
+    return 0;
+  memcpy(name, path, n);
+  name[n] = 0;
+#ifdef _WIN32
+  wchar_t wide[4096];
+  ULARGE_INTEGER left;
+  if (MultiByteToWideChar(CP_UTF8, 0, name, -1, wide, 4096) &&
+      GetDiskFreeSpaceExW(wide, &left, NULL, NULL))
+    return left.QuadPart;
+#else
+  struct statvfs s;
+  if (!statvfs(name, &s))
+    return (uint64_t)s.f_bavail * s.f_frsize;
+#endif
+  return 0;
+}
 
 // Every browser that runs, so that a program that closes needn't wait for one
 // that is busy or silent.

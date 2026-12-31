@@ -4,6 +4,10 @@ namespace automedia.devtools
 
 pub shareable extern service Pipe {
     fn memory_gib() -> u64 = "am_pipe_memory_gib"
+    /// This program ends with `engine`, which started it. False when that one is gone already.
+    fn bound(engine: u64) -> i32 = "am_pipe_bound"
+    /// Bytes that are free where `folder` is.
+    fn free(folder: [u8]) -> u64 = "am_pipe_free"
     fn open(path: [u8]) -> Option<Handle> = "am_pipe_open"
     fn write(h: Handle, data: [u8]) -> i32 = "am_pipe_write"
     fn read(h: Handle, mut data: [u8], timeout: u32) -> u64 = "am_pipe_read"
