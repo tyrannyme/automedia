@@ -3,7 +3,7 @@ import path from "node:path";
 import { decodeFrames } from "modern-gif";
 import { AppError } from "@shared/errors.ts";
 import { Decoder, Demuxer, FilterAPI, type Frame } from "node-av";
-import { decodePng } from "./png.ts";
+import { decodePngOffThread } from "./png.ts";
 import { decodeWebp } from "./animation.ts";
 
 /**
@@ -16,7 +16,7 @@ export async function decodeRgba(filePath: string, timeSeconds?: number): Promis
     return decodeVideoFrame(filePath, timeSeconds);
   }
   const bytes = await readFile(filePath);
-  if (extension === "png") return Buffer.from(decodePng(bytes).data);
+  if (extension === "png") return Buffer.from((await decodePngOffThread(bytes)).data);
   if (extension === "webp") return Buffer.from((await decodeWebp(bytes)).data);
   if (extension === "gif") {
     const [first] = decodeFrames(bytes, { range: [0, 0] });

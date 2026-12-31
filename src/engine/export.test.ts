@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { AppError } from "@shared/errors.ts";
 import type { Composition } from "@shared/schemas.ts";
 import { CompositionStore } from "./store.ts";
-import { frameDelays } from "./export-capture.ts";
+import { frameDelay } from "./export-capture.ts";
 import {
   exportFileExists,
   exportFileName,
@@ -49,6 +49,9 @@ async function resize(
   const composition = await store.create();
   return store.updateSettings({ compositionId: composition.id, width, height });
 }
+
+const frameDelays = (length: number, fps: number, unit: number) =>
+  Array.from({ length }, (_, i) => frameDelay(i, fps, unit));
 
 describe("ExportQueue", () => {
   it("keeps GIF and WebP frame delays on the composition clock", () => {

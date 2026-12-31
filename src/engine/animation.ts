@@ -1,33 +1,55 @@
+import { open } from "node:fs/promises";
 import { AppError } from "@shared/errors.ts";
-import { loadWebp, maxAnimatedWebpBytes, type AnimationFrame } from "./animation-encode.ts";
-import { encodeAnimationOffThread } from "./codecs.ts";
+import { loadWebp } from "./animation-encode.ts";
+import { encodeFrameOffThread } from "./codecs.ts";
 import type { RgbaImage } from "./png-decode.ts";
 
-export { maxAnimatedWebpBytes, type AnimationFrame };
-
-/**
- * Encodes a looping GIF with one palette built from every frame, on a codec
- * worker. Takes ownership of the frames: their pixels move to the worker.
- */
-export function encodeGif(
-  width: number,
-  height: number,
-  frames: readonly AnimationFrame[],
-): Promise<Uint8Array> {
-  return encodeAnimationOffThread({ format: "gif", width, height, frames, quality: undefined });
+function webpHeader(width: number, height: number): Buffer {
+  const header = Buffer.alloc(44);
+  header.write("RIFF");
+  header.write("WEBPVP8X", 8);
+  header.writeUInt32LE(10, 16);
+  header[20] = 0x12; // animation and alpha
+  header.writeUIntLE(width - 1, 24, 3);
+  header.writeUIntLE(height - 1, 27, 3);
+  header.write("ANIM", 30);
+  header.writeUInt32LE(6, 34); // transparent background, loop forever
+  return header;
 }
 
-/**
- * Encodes an animated, lossless WebP on a codec worker. `quality` is
- * libwebp's lossless effort (0-100). Takes ownership of the frames.
- */
-export function encodeAnimatedWebp(
-  width: number,
-  height: number,
-  frames: readonly AnimationFrame[],
-  quality = 75,
-): Promise<Uint8Array> {
-  return encodeAnimationOffThread({ format: "webp", width, height, frames, quality });
+/** Await each write before requesting another screenshot, even on a slow disk. */
+export async function writeAnimation(
+  outputPath: string,
+  format: "gif" | "webp",
+  size: { width: number; height: number },
+  quality: number | undefined,
+  frames: AsyncIterable<{ png: Uint8Array; durationMs: number }>,
+): Promise<void> {
+  await using file = await open(outputPath, "w");
+  let length = 0;
+  if (format === "webp") {
+    const header = webpHeader(size.width, size.height);
+    await file.writeFile(header);
+    length = header.length;
+  }
+  let first = true;
+  for await (const frame of frames) {
+    const bytes = await encodeFrameOffThread({ format, ...frame, quality, first });
+    length += bytes.length;
+    if (format === "webp" && length > 0xffff_fffe) {
+      throw new AppError("export_too_large", "Encoded WebP exceeds the 4 GiB file limit");
+    }
+    await file.writeFile(bytes);
+    first = false;
+  }
+  if (first) throw new AppError("encode_failed", "No animation frames captured");
+  if (format === "gif") {
+    await file.writeFile(new Uint8Array([0x3b]));
+  } else {
+    const sizeField = Buffer.alloc(4);
+    sizeField.writeUInt32LE(length - 8);
+    await file.write(sizeField, 0, 4, 4);
+  }
 }
 
 /** Decodes the first frame of a still or animated WebP. */

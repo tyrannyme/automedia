@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { AppError } from "@shared/errors.ts";
-import type { AnimationRequest, CodecReply, CodecRequest } from "./codec-worker.ts";
+import type { AnimationRequest } from "./animation-encode.ts";
+import type { CodecReply, CodecRequest } from "./codec-worker.ts";
 import type { RgbaImage } from "./png-decode.ts";
 import { defaultHeavySlots } from "./render-pool.ts";
 
@@ -15,7 +16,7 @@ type Pending = {
 /** Requests without an id; the pool numbers them. */
 type CodecJob =
   | { kind: "decodePng"; bytes: Uint8Array }
-  | ({ kind: "encodeAnimation" } & AnimationRequest);
+  | ({ kind: "encodeFrame" } & AnimationRequest);
 
 /**
  * The engine serves every agent from one event loop. A 1080p frame takes
@@ -93,10 +94,9 @@ export async function decodePngOffThread(bytes: Uint8Array): Promise<RgbaImage> 
   return reply.image;
 }
 
-/** Takes ownership of the frames: their pixel buffers move to the worker. */
-export async function encodeAnimationOffThread(request: AnimationRequest): Promise<Uint8Array> {
-  const transfer = request.frames.map((frame) => frame.rgba.buffer);
-  const reply = await codecWorkers().run({ kind: "encodeAnimation", ...request }, transfer);
+export async function encodeFrameOffThread(request: AnimationRequest): Promise<Uint8Array> {
+  const png = new Uint8Array(request.png);
+  const reply = await codecWorkers().run({ kind: "encodeFrame", ...request, png }, [png.buffer]);
   if (reply.kind !== "bytes") throw failure(reply);
   return reply.bytes;
 }

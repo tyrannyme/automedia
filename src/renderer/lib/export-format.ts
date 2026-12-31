@@ -35,9 +35,6 @@ export const exportSampleRate = 48_000;
 const exportChannels = 2;
 /** RIFF, fmt and data chunk headers of a plain 16-bit PCM WAV. */
 const wavHeaderBytes = 44;
-/** Mirrors maxAnimatedWebpBytes in animation-encode.ts; a test keeps them equal. */
-export const maxAnimatedWebpFrameBytes = 1.5 * 1024 ** 3;
-
 /**
  * The bitrate the engine encodes at, in kbps (export-audio.ts audioEncoding).
  * MP4 and WebM sound is fixed; MP3 and OGG follow quality. WAV has none.
@@ -94,19 +91,6 @@ function videoBlock(composition: ExportSubject | null, format: "mp4" | "webm"): 
   return null;
 }
 
-/** Why animated WebP cannot hold this composition, or null when it can. */
-export function webpBlock(composition: ExportSubject | null): ExportBlock | null {
-  if (!composition) return null;
-  const frames = frameCount(composition.durationSeconds, composition.fps);
-  if (frames * composition.width * composition.height * 4 <= maxAnimatedWebpFrameBytes) {
-    return null;
-  }
-  return {
-    title: "Too many frames for animated WebP.",
-    detail: "Shorten it, lower its size or frame rate, or export GIF or video.",
-  };
-}
-
 /** Why the audio formats have nothing to export, or null when they do. */
 export function audioBlock(tracks: ExportTracks | null): ExportBlock | null {
   if (!tracks || exportExpectsAudio(tracks)) return null;
@@ -119,7 +103,6 @@ export function audioBlock(tracks: ExportTracks | null): ExportBlock | null {
 export type ExportBlocks = {
   mp4: ExportBlock | null;
   webm: ExportBlock | null;
-  webp: ExportBlock | null;
   audio: ExportBlock | null;
 };
 
@@ -130,13 +113,12 @@ export function exportBlocks(
   return {
     mp4: videoBlock(composition, "mp4"),
     webm: videoBlock(composition, "webm"),
-    webp: webpBlock(composition),
     audio: audioBlock(tracks),
   };
 }
 
 export function exportFormatBlock(format: ExportFormat, blocks: ExportBlocks): ExportBlock | null {
-  if (isVideoExportFormat(format) || format === "webp") return blocks[format];
+  if (isVideoExportFormat(format)) return blocks[format];
   if (isAudioExportFormat(format)) return blocks.audio;
   return null;
 }
@@ -146,7 +128,7 @@ export function defaultExportFormat(last: ExportFormat, blocks: ExportBlocks): E
   if (!exportFormatBlock(last, blocks)) return last;
   if (!blocks.mp4) return "mp4";
   if (!blocks.webm) return "webm";
-  return blocks.webp ? "png" : "webp";
+  return "webp";
 }
 
 /** Slider label: WebP is lossless, so its number is encoder effort, not quality. */

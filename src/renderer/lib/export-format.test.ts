@@ -1,7 +1,6 @@
 import { nextExportFileName } from "@shared/export-name.ts";
 import { describe, expect, it } from "vitest";
 import { audioEncoding } from "../../engine/export-audio.ts";
-import { maxAnimatedWebpBytes } from "../../engine/animation-encode.ts";
 import {
   audibleTrackNames,
   exportAge,
@@ -20,9 +19,7 @@ import {
   exportQualityLabel,
   exportSpecLine,
   formatBytes,
-  maxAnimatedWebpFrameBytes,
   nearestEvenSize,
-  webpBlock,
 } from "./export-format.ts";
 
 const fourChords = {
@@ -96,12 +93,12 @@ describe("blocked formats", () => {
     expect(audioBlock([{ ...chords[1]!, mute: true }])).not.toBeNull();
   });
 
-  it("blocks animated WebP past the engine's frame budget", () => {
-    expect(maxAnimatedWebpFrameBytes).toBe(maxAnimatedWebpBytes);
-    expect(webpBlock(fourChords)).toBeNull();
-    expect(
-      webpBlock({ ...fourChords, width: 3840, height: 2160, durationSeconds: 60 }),
-    ).not.toBeNull();
+  it("allows long animated WebP exports", () => {
+    const large = exportBlocks(
+      { ...fourChords, width: 3840, height: 2160, durationSeconds: 60 },
+      [],
+    );
+    expect(exportFormatBlock("webp", large)).toBeNull();
   });
 
   it("maps each format to its block", () => {

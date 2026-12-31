@@ -1,86 +1,73 @@
 import { Encoder as GifEncoder } from "modern-gif";
 import createWebpModule, { type WebpModule } from "wasm-webp/dist/esm/webp-wasm.js";
 import { CodecError } from "./codec-error.ts";
-
-/** Runs on codec workers: encoding a long animation takes seconds of CPU. */
-
-export type AnimationFrame = {
-  /** Non-premultiplied RGBA at the animation size. */
-  rgba: Uint8Array<ArrayBuffer>;
-  durationMs: number;
-};
-
-/**
- * Encodes a looping GIF with one palette built from every frame, like the old
- * `palettegen=stats_mode=full`. GIF stores delays in centiseconds, so
- * durations should be multiples of 10.
- */
-export async function encodeGif(
-  width: number,
-  height: number,
-  frames: readonly AnimationFrame[],
-): Promise<Uint8Array> {
-  const encoder = new GifEncoder({ width, height, looped: true });
-  for (const frame of frames) {
-    await encoder.encode({ data: binaryAlpha(frame.rgba), delay: frame.durationMs });
-  }
-  return new Uint8Array(await encoder.flush());
-}
-
-/**
- * GIF has no partial transparency. Like FFmpeg's `paletteuse` (threshold
- * 128), pixels at least half opaque keep their color at full opacity and the
- * rest become transparent. modern-gif would otherwise blend them onto white.
- */
-function binaryAlpha(rgba: Uint8Array): Uint8ClampedArray<ArrayBuffer> {
-  const out = new Uint8ClampedArray(rgba);
-  for (let alpha = 3; alpha < out.length; alpha += 4) {
-    out[alpha] = (out[alpha] ?? 0) >= 128 ? 255 : 0;
-  }
-  return out;
-}
-
-/**
- * libwebp's animation encoder takes every frame at once, and the wasm build
- * caps its heap at 2 GiB. Leave room for the encoder's own buffers.
- */
-export const maxAnimatedWebpBytes = 1.5 * 1024 ** 3;
+import { decodePngSync } from "./png-decode.ts";
 
 let webpModule: Promise<WebpModule> | undefined;
 
 export function loadWebp(): Promise<WebpModule> {
-  const loaded = webpModule ?? createWebpModule();
-  webpModule = loaded;
-  return loaded;
+  webpModule ??= createWebpModule();
+  return webpModule;
 }
 
-/**
- * Encodes an animated, lossless WebP. `quality` is libwebp's lossless effort
- * (0-100), matching the old `-lossless 1 -quality` export.
- */
-export async function encodeAnimatedWebp(
-  width: number,
-  height: number,
-  frames: readonly AnimationFrame[],
-  quality = 75,
-): Promise<Uint8Array> {
-  const webp = await loadWebp();
-  const vector = new webp.VectorWebPAnimationFrame();
-  try {
-    for (const frame of frames) {
-      vector.push_back({
-        data: frame.rgba,
-        duration: frame.durationMs,
-        config: { lossless: 1, quality },
-        has_config: true,
-      });
+export type AnimationRequest = {
+  format: "gif" | "webp";
+  png: Uint8Array;
+  durationMs: number;
+  quality: number | undefined;
+  first: boolean;
+};
+
+/** Keep the decoded pixels on the worker. Only compressed bytes cross the port. */
+export async function encodeFrame(request: AnimationRequest): Promise<Uint8Array> {
+  const { width, height, data } = decodePngSync(request.png);
+  if (request.format === "webp") {
+    const webp = await loadWebp();
+    const still = webp.encode(data, width, height, true, {
+      lossless: 1,
+      quality: request.quality ?? 75,
+    });
+    if (
+      !still ||
+      Buffer.from(still.buffer, still.byteOffset, still.length).toString("ascii", 12, 16) !== "VP8L"
+    ) {
+      throw new CodecError("encode_failed", "Expected a lossless WebP frame");
     }
-    const encoded = webp.encodeAnimation(width, height, true, vector);
-    if (!encoded || encoded.length === 0) {
-      throw new CodecError("encode_failed", "WebP encoder produced no output");
-    }
-    return encoded.slice();
-  } finally {
-    vector.delete();
+    // Strip the still's RIFF wrapper. ANMF stores a full canvas at (0, 0)
+    // and replaces the previous pixels, including fully transparent ones.
+    const frame = Buffer.alloc(24 + still.length - 12);
+    frame.write("ANMF");
+    frame.writeUInt32LE(frame.length - 8, 4);
+    frame.writeUIntLE(width - 1, 14, 3);
+    frame.writeUIntLE(height - 1, 17, 3);
+    frame.writeUIntLE(request.durationMs, 20, 3);
+    frame[23] = 2;
+    frame.set(still.subarray(12), 24);
+    return frame;
   }
+
+  // Binary alpha, with the same 50% threshold as the original GIF export.
+  for (let i = 3; i < data.length; i += 4) data[i] = data[i]! >= 128 ? 255 : 0;
+  const gif = new GifEncoder({ width, height, looped: request.first });
+  await gif.encode({
+    data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length),
+    delay: request.durationMs,
+  });
+  const bytes = new Uint8Array(await gif.flush());
+  // Only the first frame supplies the screen descriptor, global palette and
+  // loop extension. Each subsequent frame moves its palette after its image
+  // descriptor as a local colour table. Each disposes to transparent.
+  if (request.first) return bytes.subarray(0, -1);
+  const palette = bytes.subarray(13, 13 + 256 * 3);
+  const body = bytes.subarray(13 + palette.length, -1);
+  const descriptorEnd = 8 + 10; // graphic control extension + image descriptor
+  if (body[0] !== 0x21 || body[1] !== 0xf9 || body[8] !== 0x2c || body[17] !== 0) {
+    throw new CodecError("encode_failed", "Unexpected GIF frame header");
+  }
+  body[17] = 0x87; // local table, 256 entries
+  const frame = new Uint8Array(body.length + palette.length);
+  frame.set(body.subarray(0, descriptorEnd));
+  frame.set(palette, descriptorEnd);
+  frame.set(body.subarray(descriptorEnd), descriptorEnd + palette.length);
+  return frame;
 }

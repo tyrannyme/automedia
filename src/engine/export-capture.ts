@@ -1,4 +1,3 @@
-import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "playwright";
 import { AppError, throwIfCanceled } from "@shared/errors.ts";
@@ -42,7 +41,6 @@ import {
 } from "./mediabunny.ts";
 import { finishMp3 } from "./mp3.ts";
 import { seekInjectedRuntime, waitForPaint } from "./page-runtime.ts";
-import { decodePngOffThread, type RgbaImage } from "./png.ts";
 import type { RenderPool } from "./render-pool.ts";
 import { prepareSeekProxies } from "./seek-proxies.ts";
 import type { CompositionStore } from "./store.ts";
@@ -53,12 +51,7 @@ import {
   type EncodedFrame,
   type FrameConverter,
 } from "./video-encoder.ts";
-import {
-  encodeAnimatedWebp,
-  encodeGif,
-  maxAnimatedWebpBytes,
-  type AnimationFrame,
-} from "./animation.ts";
+import { writeAnimation } from "./animation.ts";
 
 async function withPage<T>(
   pool: RenderPool,
@@ -77,12 +70,6 @@ async function withPage<T>(
     }
     return run(page);
   });
-}
-
-async function screenshotRgba(page: Page, composition: Composition): Promise<RgbaImage> {
-  return decodePngOffThread(
-    await page.screenshot({ omitBackground: composition.background === "transparent" }),
-  );
 }
 
 export async function capturePng(
@@ -116,9 +103,9 @@ export async function capturePng(
  * rather than each frame keeps the total length exact: 30 fps in GIF's
  * centiseconds becomes 30, 40, 30, 30, 40, ... instead of drifting.
  */
-export function frameDelays(totalFrames: number, fps: number, unitMs: number): number[] {
+export function frameDelay(index: number, fps: number, unitMs: number): number {
   const at = (frame: number) => Math.round((frame * 1000) / fps / unitMs) * unitMs;
-  return Array.from({ length: totalFrames }, (_, frame) => at(frame + 1) - at(frame));
+  return at(index + 1) - at(index);
 }
 
 /** Frames captured so far, of the composition's total. */
@@ -135,40 +122,30 @@ export async function captureStillSequence(
   onProgress: CaptureProgress = () => undefined,
 ): Promise<void> {
   const totalFrames = frameCount(composition.durationSeconds, composition.fps);
-  const frameBytes = composition.width * composition.height * 4;
-  if (job.format === "webp" && totalFrames * frameBytes > maxAnimatedWebpBytes) {
-    throw new AppError(
-      "export_too_large",
-      "animated WebP is limited to about 1.5 GB of frames; shorten the composition, lower its size or fps, or export GIF or video",
-    );
+  const format = job.format === "gif" ? "gif" : "webp";
+  const unit = format === "gif" ? 10 : 1;
+  async function* capture(page: Page) {
+    for (let frame = 0; frame < totalFrames; frame += 1) {
+      throwIfCanceled(isCanceled);
+      await seekInjectedRuntime(page, timeFromFrame(frame, composition.fps), frame);
+      throwIfCanceled(isCanceled);
+      await waitForPaint(page);
+      const png = await page.screenshot({
+        omitBackground: composition.background === "transparent",
+      });
+      throwIfCanceled(isCanceled);
+      if (frame === totalFrames - 1) setEncodingPhase();
+      yield { png, durationMs: frameDelay(frame, composition.fps, unit) };
+      onProgress(frame + 1, totalFrames);
+    }
   }
-  // GIF delays are centiseconds; WebP delays are milliseconds.
-  const delays = frameDelays(totalFrames, composition.fps, job.format === "gif" ? 10 : 1);
-  const frames: AnimationFrame[] = [];
   await withPage(
     pool,
     composition,
-    async (page) => {
-      for (let frame = 0; frame < totalFrames; frame += 1) {
-        throwIfCanceled(isCanceled);
-        await seekInjectedRuntime(page, timeFromFrame(frame, composition.fps), frame);
-        throwIfCanceled(isCanceled);
-        await waitForPaint(page);
-        const { data } = await screenshotRgba(page, composition);
-        frames.push({ rgba: data, durationMs: delays[frame] ?? 0 });
-        onProgress(frame + 1, totalFrames);
-      }
-    },
+    (page) => writeAnimation(outputPath, format, composition, job.quality, capture(page)),
     loopbackUrl,
   );
   throwIfCanceled(isCanceled);
-  setEncodingPhase();
-  const encoded =
-    job.format === "gif"
-      ? await encodeGif(composition.width, composition.height, frames)
-      : await encodeAnimatedWebp(composition.width, composition.height, frames, job.quality);
-  throwIfCanceled(isCanceled);
-  await writeFile(outputPath, encoded);
 }
 
 function audioEncodingConfig(format: AudioExportFormat, quality?: number): AudioEncodingConfig {

@@ -10,12 +10,7 @@ Follow-ups from the move off FFmpeg to Mediabunny, `modern-gif`, and `wasm-webp`
 
 - **libvpx in node-av's Windows builds.** It is compiled for AVX-512 without checking the processor, so VP9 crashes on one without it. We encode VP9 in Chromium on Windows instead (`src/engine/chromium-vp9.ts`). Report it, and go back to node-av once a build checks.
 - **`modern-gif` cropping.** Its transparent-border crop scans columns with `y < bottom` instead of `y <= bottom`. A frame whose visible content is a single row, or whose bottom content row reaches past the rows above, loses pixels. This is rare in real renders. Report it, or pad around it if it shows up.
-- **`wasm-webp` packaging.** The package entry points do not resolve under Node ESM, and `decodeRGBA` returns a view into freed wasm memory. We load the Emscripten factory directly and decode through `decodeAnimation`, in `src/main/animation.ts` and `src/types/wasm-webp.d.ts`.
-
-## Scale
-
-- **Large animated exports.** GIF and WebP hold every frame in memory, and libwebp's wasm heap caps animated WebP at about 1.5 GB of raw frames (about 20 s of 1080p at 30 fps). Larger WebP exports fail up front with `export_too_large`. A streaming WebP encoder would lift the cap.
-- **Frame decode off the main thread.** Video export decodes each screencast PNG to RGBA on the Electron main process. Move `decodePng` to a worker if long exports make the UI stutter.
+- **`wasm-webp` packaging.** The package entry points do not resolve under Node ESM, and `decodeRGBA` returns a view into freed wasm memory. We load the Emscripten factory directly and decode through `decodeAnimation`, in `src/engine/animation.ts` and `src/types/wasm-webp.d.ts`.
 
 ## UI
 

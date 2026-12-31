@@ -1,5 +1,5 @@
 import { parentPort } from "node:worker_threads";
-import { encodeAnimatedWebp, encodeGif, type AnimationFrame } from "./animation-encode.ts";
+import { encodeFrame, type AnimationRequest } from "./animation-encode.ts";
 import { CodecError } from "./codec-error.ts";
 import { decodePngSync, type RgbaImage } from "./png-decode.ts";
 
@@ -8,17 +8,9 @@ import { decodePngSync, type RgbaImage } from "./png-decode.ts";
  * stalls other agents' requests. Imports only modules that need no aliases.
  */
 
-export type AnimationRequest = {
-  format: "gif" | "webp";
-  width: number;
-  height: number;
-  frames: readonly AnimationFrame[];
-  quality: number | undefined;
-};
-
 export type CodecRequest =
   | { id: number; kind: "decodePng"; bytes: Uint8Array }
-  | ({ id: number; kind: "encodeAnimation" } & AnimationRequest);
+  | ({ id: number; kind: "encodeFrame" } & AnimationRequest);
 
 export type CodecReply =
   | { id: number; kind: "image"; image: RgbaImage }
@@ -29,10 +21,7 @@ async function handle(request: CodecRequest): Promise<CodecReply> {
   if (request.kind === "decodePng") {
     return { id: request.id, kind: "image", image: decodePngSync(request.bytes) };
   }
-  const bytes =
-    request.format === "gif"
-      ? await encodeGif(request.width, request.height, request.frames)
-      : await encodeAnimatedWebp(request.width, request.height, request.frames, request.quality);
+  const bytes = await encodeFrame(request);
   return { id: request.id, kind: "bytes", bytes };
 }
 

@@ -4,13 +4,6 @@
 declare module "wasm-webp/dist/esm/webp-wasm.js" {
   export type WebpFrameConfig = { lossless: number; quality: number };
 
-  export type WebpAnimationFrame = {
-    data: Uint8Array;
-    duration: number;
-    config: WebpFrameConfig;
-    has_config: boolean;
-  };
-
   export type WebpDecodedFrame = {
     width: number;
     height: number;
@@ -18,18 +11,13 @@ declare module "wasm-webp/dist/esm/webp-wasm.js" {
     data: Uint8Array;
   };
 
-  export type WebpFrameVector = {
-    push_back(frame: WebpAnimationFrame): void;
-    delete(): void;
-  };
-
   export type WebpModule = {
-    VectorWebPAnimationFrame: new () => WebpFrameVector;
-    encodeAnimation(
+    encode(
+      data: Uint8Array,
       width: number,
       height: number,
       hasAlpha: boolean,
-      frames: WebpFrameVector,
+      config: WebpFrameConfig,
     ): Uint8Array | null;
     /** Returns views into wasm memory; copy before the next call. */
     decodeAnimation(data: Uint8Array, hasAlpha: boolean): WebpDecodedFrame[] | null;
