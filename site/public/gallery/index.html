@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Automedia: Gallery</title>
+    <meta name="description" content="Twelve videos, animations and stills made with Automedia. Open one to read its source and download the file it exported." />
+    <meta name="theme-color" content="#131316" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="canonical" href="https://automedia.tyranny.me/gallery/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Automedia" />
+    <meta property="og:url" content="https://automedia.tyranny.me/gallery/" />
+    <meta property="og:title" content="Automedia: Gallery" />
+    <meta property="og:description" content="Twelve videos, animations and stills made with Automedia. Open one to read its source and download the file it exported." />
+    <meta property="og:image" content="https://automedia.tyranny.me/art/v1/share.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preload" href="/fonts/instrument-sans-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/gallery.css" />
+    <script type="module" src="/gallery.js"></script>
+  </head>
+  <body class="page">
+    <header class="top">
+      <a href="/" aria-label="Automedia"><img src="/automedia.svg" width="48" height="48" alt="" /></a>
+      <div><a href="/#get">CLI and MCP</a><a href="https://github.com/tyrannyme/automedia/blob/main/docs/reference.md">Docs</a><a href="https://github.com/tyrannyme/automedia">Source</a></div>
+    </header>
+    <main>
+      <h1>Gallery</h1>
+      <p class="lead">Twelve compositions, each written in HTML, CSS and JavaScript. Every frame was rendered by Automedia. Open one to read its source and download the file.</p>
+      <div class="grid">
+        <a class="card" href="/gallery/opener.mp4">
+          <span class="card-media"><img src="/gallery/opener.png" width="1280" height="720" alt="" loading="lazy" /></span>
+          <span class="card-body"><b>Opener</b><small>1280×720 · 6s</small><span>The mark snaps together, the timeline fills, and the playhead runs the whole reel. Canvas 2D on the frame clock.</span></span>
+        </a>
+        <a class="card" href="/gallery/aurora.mp4">
+          <span class="card-media"><img src="/gallery/aurora.png" width="1280" height="720" alt="" loading="lazy" /></span>
+          <span class="card-body"><b>Aurora</b><small>1280×720 · 6s</small><span>A WGSL fragment shader on vGPU: curtains of light over a ridge line, deterministic on every frame.</span></span>
+        </a>
+        <a class="card" href="/gallery/knot.mp4">
+          <span class="card-media"><img src="/gallery/knot.png" width="1280" height="720" alt="" loading="lazy" /></span>
+          <span class="card-body"><b>Chrome knot</b><small>1280×720 · 6s</small><span>Three.js with physical materials and orbiting lights. The renderer reads the frame clock, so every export lands on the same frame.</span></span>
+        </a>
+        <a class="card" href="/gallery/kinetic.mp4">
+          <span class="card-media"><img src="/gallery/kinetic.png" width="1280" height="720" alt="" loading="lazy" /></span>
+          <span class="card-body"><b>Kinetic type</b><small>1280×720 · 6s</small><span>Motion springs and staggers, paused and set from the frame clock. Scrub anywhere and the layout is exact.</span></span>
+        </a>
+        <a class="card" href="/gallery/chart.mp4">
+          <span class="card-media"><img src="/gallery/chart.png" width="1280" height="720" alt="" loading="lazy" /></span>
+          <span class="card-body"><b>Data story</b><small>1280×720 · 6s</small><span>An SVG chart that draws itself: lines trace in, the totals count up, and the callout lands on the peak.</span></span>
+        </a>
+        <a class="card" href="/gallery/swarm.mp4">
+          <span class="card-media"><img src="/gallery/swarm.png" width="1280" height="720" alt="" loading="lazy" /></span>
+          <span class="card-body"><b>Swarm</b><small>1280×720 · 8s</small><span>Six thousand particles on closed orbits, each position a pure function of time. Additive canvas, no simulation state to drift.</span></span>
+        </a>
+        <a class="card" href="/gallery/promo.mp4">
+          <span class="card-media"><img src="/gallery/promo.png" width="1280" height="720" alt="" loading="lazy" /></span>
+          <span class="card-body"><b>Agent run</b><small>1280×720 · 7s</small><span>Tailwind utilities for the layout, the Web Animations API for motion. Every animation is paused and set to the frame time.</span></span>
+        </a>
+        <a class="card" href="/gallery/story.mp4">
+          <span class="card-media"><img src="/gallery/story.png" width="720" height="1280" alt="" loading="lazy" /></span>
+          <span class="card-body"><b>Launch story</b><small>720×1280 · 6s</small><span>A 9:16 story for the feed. Countdown, confetti burst, title card. Confetti is seeded, so every export lands the same.</span></span>
+        </a>
+        <a class="card" href="/gallery/poster-1.mp4">
+          <span class="card-media variants"><img src="/gallery/poster-1.png" width="720" height="900" alt="" loading="lazy" /><img src="/gallery/poster-2.png" width="720" height="900" alt="" loading="lazy" /><img src="/gallery/poster-3.png" width="720" height="900" alt="" loading="lazy" /><img src="/gallery/poster-4.png" width="720" height="900" alt="" loading="lazy" /></span>
+          <span class="card-body"><b>One template, four posters</b><small>720×900 · 4s</small><span>One composition with color, select, and range controls. Each poster is the same source exported with different control values.</span></span>
+        </a>
+        <a class="card" href="/gallery/sticker.webp">
+          <span class="card-media alpha"><img src="/gallery/sticker.png" width="480" height="480" alt="" loading="lazy" /></span>
+          <span class="card-body"><b>Sticker</b><small>480×480 · 3s</small><span>Transparent background, exported as an animated WebP with alpha. Drop it on anything.</span></span>
+        </a>
+        <a class="card" href="/gallery/keyframes.mp4">
+          <span class="card-media"><img src="/gallery/keyframes.png" width="1280" height="720" alt="" loading="lazy" /></span>
+          <span class="card-body"><b>Pure CSS</b><small>1280×720 · 4s</small><span>No script at all. CSS keyframes with staggered delays, and the frame clock seeks them exactly.</span></span>
+        </a>
+        <a class="card" href="/gallery/beat.mp4">
+          <span class="card-media"><img src="/gallery/beat.png" width="1280" height="720" alt="" loading="lazy" /></span>
+          <span class="card-body"><b>Four chords</b><small>1280×720 · 8s</small><span>A Strudel music clip under a visual block. The pattern is code, the visuals follow the same tempo, and the MP4 carries both. Sound on.</span></span>
+        </a>
+      </div>
+    </main>
+    <dialog class="viewer" aria-labelledby="viewer-title">
+      <div class="viewer-media"></div>
+      <div class="viewer-side">
+        <div class="viewer-head">
+          <h2 id="viewer-title"></h2>
+          <button class="close" type="button" aria-label="Close" autofocus><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19" /></svg></button>
+        </div>
+        <p class="about"></p>
+        <dl class="stats"></dl>
+        <div class="file-tabs" role="tablist" aria-label="Source files"></div>
+        <pre class="source" tabindex="0"><code></code></pre>
+        <div class="viewer-actions"></div>
+      </div>
+    </dialog>
+  </body>
+</html>

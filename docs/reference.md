@@ -150,7 +150,9 @@ AUTOMEDIA_LOOPBACK_PORT=49000 AUTOMEDIA_CDP_PORT=49001 pnpm dev
 
 ## Website
 
-`site/` is [automedia.tyranny.me](https://automedia.tyranny.me): a static page served by a Cloudflare Worker. Every animation on it is a composition under `site/gallery/<id>/` (`meta.json`, `body.html`, `style.css`, `script.js`, plus any extra files) rendered through the real export queue into `site/public/gallery/`, along with the `gallery.json` manifest the page reads:
+`site/` is [automedia.tyranny.me](https://automedia.tyranny.me): static files served by a Cloudflare Worker, with no build step. `site/public/index.html` holds all the text and works without scripts. `room.js` and `stage.js` draw the room live in WebGL 2. Where that is missing or too slow, `steps.js` shows pictures drawn ahead by `site/stills.cjs`. Files in `site/public/art/v1/` are cached for a year, so when one changes, start a `v2` folder.
+
+Every animation in the [gallery](https://automedia.tyranny.me/gallery/) is a composition under `site/gallery/<id>/` (`meta.json`, `body.html`, `style.css`, `script.js`, plus any extra files) rendered through the real export queue into `site/public/gallery/`, along with the `gallery.json` manifest the page reads. The cards in `site/public/gallery/index.html` are what a visitor without scripts sees, so keep them in step:
 
 ```bash
 SITE_GALLERY=1 pnpm exec vitest run src/engine/write-site-gallery.test.ts
