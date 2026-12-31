@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build on x86-64 Linux with GCC, GNU make, pkg-config and NASM. The windows
 # target also needs the x86_64-w64-mingw32 GCC and binutils toolchain.
-# For a Linux build that runs from glibc 2.35 on: make the older files with window/tools/linux/sysroot out/jammy, then
-# AUTO_SYSROOT=$PWD/out/jammy PATH=$PWD/window/tools/linux:$PATH command/build-codecs linux
+# For a Linux build that runs from glibc 2.35 on, in Bash: source window/tools/linux/environment, then
+# PATH=$PWD/window/tools/linux:$PATH command/build-codecs linux
 set -euo pipefail
 target=${1:?linux or windows}
 base=$(realpath -m "${2:-out/codecs}")

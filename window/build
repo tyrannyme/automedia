@@ -26,7 +26,7 @@ chmod +x "$prefix/bin/wgpu-clang"
 stage=out/window/ir; rm -rf "$stage"
 mode=--release; if [[ ${1:-} == --dev ]]; then mode=--dev; fi
 if [[ $mode == --dev ]]; then AUTO_GIO_FLAGS=$(pkg-config --cflags-only-I gio-2.0)
-else AUTO_SYSROOT=$PWD/out/jammy; source window/tools/linux/environment; AUTO_GIO_FLAGS=; fi      # what is released runs from glibc 2.35 on
+else source window/tools/linux/environment; AUTO_GIO_FLAGS=; fi      # what is released runs from glibc 2.35 on
 export BLOOD_CC="$prefix/bin/wgpu-clang" BLOOD_JOBS=$jobs AUTO_GIO_FLAGS
 nice -n 19 blood build automedia.window.main $mode --emit ir -o "$stage"
 shell=$(echo "$stage"/native/p*/linux/shell_linux.c); root=$(dirname "$(dirname "$shell")")

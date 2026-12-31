@@ -2,7 +2,7 @@
 # window/build-engine: build the engine for Linux to out/native/automedia, to run from glibc 2.35 on.
 set -eu
 cd "$(dirname "$0")/.."
-AUTO_SYSROOT=$PWD/out/jammy; source window/tools/linux/environment
+source window/tools/linux/environment
 # Blood packs the program's relocations in a way that glibc 2.35 can't read yet.
 cat > out/engine-cc <<'CC'
 #!/bin/bash
