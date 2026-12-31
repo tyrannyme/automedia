@@ -1,6 +1,6 @@
 namespace automedia.server
 
-fn preview(format:str) -> bool {format=="validate" || format=="seam" || format=="thumbnail"}
+fn preview(format:str) -> bool {format=="validate" || format=="seam" || format=="thumbnail" || format=="kind"}
 
 fn thumb(mut store:automedia.library.Store,id:str,query:str) -> (str,str)
     needs {std.sys.Fs,std.sys.Random,std.sys.Clock}
@@ -56,12 +56,13 @@ fn send_thumbnail(mut c:Client,path:str) needs {std.sys.Fs} fails {std.sys.IoErr
 // Backfill on the first live viewer, then debounce only edits to that
 // composition. Headless editing does not start a browser.
 struct Pending { id:str, due:u64 }
-struct Watch { live:bool=false, pending:Vec<Pending>, looked:u64=0 }
+struct Watch { live:bool=false, pending:Vec<Pending>, unknown:Vec<Pending>=[], looked:u64=0 }
 
 fn watch(mut w:Watch,mut store:automedia.library.Store,live:bool,now:u64)
     needs {std.sys.Fs,std.sys.Random,std.sys.Clock} {
     if !live {
         w.pending.clear()
+        w.unknown.clear()
         store.looks_at=.None
         w.live=false
         return
@@ -77,7 +78,7 @@ fn watch(mut w:Watch,mut store:automedia.library.Store,live:bool,now:u64)
             }
         }
         all.sort()
-        for (_,id) in all {w.pending.push(Pending {id:id.clone(),due:now})}
+        for (_,id) in all {w.pending.push(Pending {id:id.clone(),due:now}); w.unknown.push(Pending {id:id.clone(),due:now})}
     }
     for raw in store.events {
         let e=std.json.Cursor.new(raw)
@@ -88,7 +89,13 @@ fn watch(mut w:Watch,mut store:automedia.library.Store,live:bool,now:u64)
         for i in 0..w.pending.len() {
             if w.pending[i].id==id {let _=w.pending.remove(i) ?? {break}; break}
         }
-        if op!="delete_composition" {w.pending.push(Pending {id,due:now+500000000})}
+        for i in 0..w.unknown.len() {
+            if w.unknown[i].id==id {let _=w.unknown.remove(i) ?? {break}; break}
+        }
+        if op!="delete_composition" {
+            w.pending.push(Pending {id:id.clone(),due:now+500000000})
+            w.unknown.push(Pending {id,due:now+3000000000})      // whoever works on it is likely not done yet
+        }
     }
     // Somebody changes the files of the open one without the engine: the window hears of it.
     if now>=w.looked+1000000000 {
@@ -109,10 +116,29 @@ fn watch(mut w:Watch,mut store:automedia.library.Store,live:bool,now:u64)
             w.pending.insert(0,item) ?? ()
         }
     }
-    if w.pending.is_empty() || w.pending[0].due>now {return}
     for j in store.queue.items {
-        if j.work.format=="thumbnail" && (j.state=="waiting" || j.state=="checking") {return}
+        if (j.work.format=="thumbnail" || j.work.format=="kind") && (j.state=="waiting" || j.state=="checking") {return}
     }
-    let item=w.pending.remove(0) ?? {return}
-    let _=thumb(mut store,item.id,"") ?? ("","")
+    if !w.pending.is_empty() && w.pending[0].due<=now {
+        let item=w.pending.remove(0) ?? {return}
+        let _=thumb(mut store,item.id,"") ?? ("","")
+        return
+    }
+    // The pictures for the wall are done: now what each one is.
+    if w.unknown.is_empty() || w.unknown[0].due>now {return}
+    let item=w.unknown.remove(0) ?? {return}
+    looks_at(mut store,item.id) ?? ()
+}
+
+/// Has somebody look at what a composition is, when nobody said it.
+fn looks_at(mut store:automedia.library.Store,id:str)
+    needs {std.sys.Fs,std.sys.Random,std.sys.Clock}
+    fails {std.sys.IoError,std.json.Bad,std.Malformed,automedia.engine.Failed,std.os.Errno} {
+    let doc=automedia.library.load_document(store.root,id)?
+    if !automedia.library.unknown(store.root,doc) || doc.width*doc.height>67108864 {return}
+    let _=schedule(mut store.queue,std.json.Cursor.new("{\"compositionId\":\"$id\"}"),"studio",true)?
+    let index=store.queue.items.len()-1
+    store.queue.items[index].work.format="kind"
+    store.queue.items[index].work.scale=std.num.min<f64>(1.0,480.0/std.num.max<u64>(doc.width,doc.height).to_f64())
+    store.queue.items[index].revision=doc.updatedAt.clone()
 }

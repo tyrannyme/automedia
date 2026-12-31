@@ -15,7 +15,7 @@ fn window_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { a
     if name == "windowLibrary" {
         let rows: Vec<str> = []
         for id in order(root)?.ids {
-            let doc = try { load_document(root,id)? } catch { _ => continue }; let row = std.json.encode(doc)
+            let doc = try { load_document(root,id)? } catch { _ => continue }; let row = told(root,doc)
             let waiting = 0u64; let answered = 0u64; for r in remarks_of(mut store,id)? { if r.state == "waiting" { waiting += 1 } else if r.state == "answered" { answered += 1 } }
             rows.push("${row[0..row.len()-1]},\"lease\":${std.json.encode(lease(store,id))},\"approved\":${approved(root,doc)},\"tune\":${only_sound(root,id)},\"waiting\":$waiting,\"answered\":$answered}")
         }
@@ -45,7 +45,7 @@ fn window_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { a
         let ids: Vec<str> = []; for x in order(root)?.ids { if x != id { ids.push(x.clone()) } }
         ids.insert(std.num.min<u64>(req.u64_or("index",0)?,ids.len()),id.clone()) ?? ()
         let edit = begin(root)?; stage(mut edit,".order.json",std.json.encode_pretty(Order { ids }))?; commit(edit)?
-        announce(mut store,id,"create_composition","{}"); return std.json.encode(get(root,id)?)
+        announce(mut store,id,"create_composition","{}"); return told(root,get(root,id)?)
     }
     let doc = load_document(root,id)?
     if name == "windowOpen" { return everything(mut store,doc)? }
@@ -127,13 +127,13 @@ fn everything(mut store: Store, doc: Composition) -> str needs { std.sys.Fs, std
     // `files` changes with every file, `content` only with those the page is made of
     let all = look_of(root,id)?; let print = printed(all); let content: Vec<str> = []; for x in all { if !x.starts_with("$id/media.json ") && !x.starts_with("$id/controls.json ") { content.push(x.clone()) } }; store.looks_at = .Some((id.clone(),print.clone()))
     let log = activity(root,id)?; let late: Vec<str> = []; for i in (if log.len() > 40 { log.len()-40 } else { 0 })..log.len() { late.push(log[i].encode()) }
-    "{\"about\":${std.json.encode(doc)},\"media\":${std.json.encode(m)},\"controls\":${std.json.encode(controls(root,id)?)},\"lost\":${std.json.encode(lost)},\"remarks\":[${std.text.join(said,",")}],\"activity\":[${std.text.join(late,",")}],\"folder\":${std.json.encode("$root/$id")},\"approved\":${approved(root,doc)},\"files\":\"$print\",\"content\":\"${printed(content)}\",\"lease\":${std.json.encode(lease(store,id))}}"
+    "{\"about\":${told(root,doc)},\"media\":${std.json.encode(m)},\"controls\":${std.json.encode(controls(root,id)?)},\"lost\":${std.json.encode(lost)},\"remarks\":[${std.text.join(said,",")}],\"activity\":[${std.text.join(late,",")}],\"folder\":${std.json.encode("$root/$id")},\"approved\":${approved(root,doc)},\"files\":\"$print\",\"content\":\"${printed(content)}\",\"lease\":${std.json.encode(lease(store,id))}}"
 }
 
 /// One thing the person changed: a track, a marker, a control or a setting. Null is for one that isn't there. Turned round it is the way back.
 @derive(std.Json)
 struct ByHand { kind: str, id: str, from: std.json.Value, to: std.json.Value }
-const SETTINGS: [str; 6] = ["name","width","height","fps","durationSeconds","background"]
+const SETTINGS: [str; 7] = ["name","kind","width","height","fps","durationSeconds","background"]
 
 /// All of the changes or none: what stands there now must be what the person saw, or already what they want.
 fn edited(mut store: Store, move doc: Composition, changes: Vec<ByHand>, say: str) needs { auto.formats.Reader, std.sys.Process, std.sys.Fs, std.sys.Clock }
@@ -143,7 +143,7 @@ fn edited(mut store: Store, move doc: Composition, changes: Vec<ByHand>, say: st
     if changes.len() == 0 { fail wrong("nothing is changed") }
     for c in changes {
         if c.kind == "setting" {
-            let known = false; for s in SETTINGS { if s == c.id { known = true } }; if !known || c.to is .Null { fail wrong("unknown setting ${c.id}") }
+            let known = false; for s in SETTINGS { if s == c.id { known = true } }; if !known || (c.to is .Null && c.id != "kind") { fail wrong("unknown setting ${c.id}") }
             same(about.get(c.id) ?? .Null,c)?; set.push("${std.json.encode(c.id)}:${c.to.encode()}"); continue
         }
         if !(c.to is .Null) && string(c.to,"id") != c.id { fail wrong("a change must keep its id") }

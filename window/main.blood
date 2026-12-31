@@ -103,8 +103,10 @@ struct Live {
     path: Vec<u8>                        // room for the path of a dropped file
     file: str = ""                      // the file this window was started with
     looked: u64 = 0                     // when it last looked which pictures are in sight
-    kept: str = ""
+    kept: str = ""                       // what is on the disk of it, and not only on its way there
+    keeping: bool = false
     kept_at: u64 = 0
+    unkept: bool = false                 // it said that words couldn't be written
     choosing: Option<Pick> = .None       // the desktop asks for a file
     measure: f64 = 0.0
     done: bool = false
@@ -173,6 +175,10 @@ fn Live.hear(mut l: Live, mut w: auto.look.Opened<Auto>, chores: std.sync.Channe
         .Thumb { n, dots } => { if l.thumbs > 0 { l.thumbs -= 1 }; drop(mut w.app.tool.blank,n); if dots.w == 1 { w.app.tool.blank.push(n); if w.app.tool.thumbs.remove(n) is .Some(old) { w.sh.release_image(old) } } else if dots.w > 0 { let old = w.app.tool.thumbs.get_cloned(n) ?? ui.ImageId.none(); w.app.tool.thumbs.insert(n,w.sh.replace_image(old,dots.px,dots.w,dots.h)) }; if l.thumbs == 0 || l.thumbs%16 == 0 { w.app.tool.hangs() } }
         .New { all } => { l.strips.clear(); if l.thumbs > 0 { l.thumbs -= 1 }; l.thumbs += all.len(); w.app.tool.examples = all; w.app.tool.hangs() }
         .Strip { id, dots } => { if l.thumbs > 0 { l.thumbs -= 1 }; if w.app.tool.fresh && dots.len() > 0 { l.strips.push(Strip { n: w.app.tool.number_of("new $id"), dots: move dots }) } }
+        // only what was written counts. One that failed is tried again by itself, and says so when it holds someone's words
+        .Kept { text, ok } => {
+            l.keeping = false; if ok { l.kept = text; if l.unkept { l.unkept = false; w.app.look.settled("kept") } } else { l.kept_at = w.app.look.now+4000000000; w.app.look.again(4800); if holds_words(text) && !l.unkept { l.unkept = true; w.app.look.keep("Your words are still here, but not on the disk yet.","Try saving again",KEEP_NOW,"kept") } }
+        }
         .Pictured { said, id, path } => { if l.waits > 0 { l.waits -= 1 }; w.app.tool.does(.Say { id, input: said.json(id,path), picture: path }) }
     }
     w.changed()
@@ -293,6 +299,7 @@ fn Live.round(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channe
     if w.app.tool.settles(mut w.app.look) { w.changed() }
     l.send(mut w,calls,came,chores,reel)
     l.loads(mut w,tunes,paint,reel); l.clock(mut w,reel)
+    if w.app.tool.bars(mut w.app.look) { w.changed() }
     if !w.app.tool.wall { let wide = w.app.look.w; if w.app.tool.tape.tick(mut w.app.look,wide) { w.changed() } }
     l.pictures(mut w,paint,unpack,reel)
     for _ in 0..12u64 {
@@ -323,7 +330,11 @@ fn Live.strip(mut l: Live, mut w: auto.look.Opened<Auto>) needs { ui.WindowHost 
 fn told_of(why: str) -> Trouble { let itself = why.starts_with("Could not start") || why.starts_with("The hidden browser") || why.contains("browser closed"); Trouble { what: if itself { .Browser } else { .Page }, why: plain_line(why) } }
 fn first_line(s: str) -> str { let l = s.split("\n"); let one = l[0].clone(); if one.len() > 90 { one = "${one[0..87]}…" }; one }
 /// "Error: Error: The sea is not defined" without its beginning.
-fn plain_line(s: str) -> str { let q = s.split("\n")[0].trim().clone(); while q.starts_with("Error: ") || q.starts_with("Uncaught ") { q = q[(if q.starts_with("Error: ") { 7 } else { 9 })..].clone() }; if q.len() > 240 { "${q[0..237]}…" } else { q } }
+fn plain_line(s: str) -> str {
+    // what the disk says comes with a long path that helps nobody
+    if s.contains("No space left") || s.contains("not enough space") { return "The disk is full." }; if s.contains("Permission denied") || s.contains("Access is denied") { return "Automedia may not write in the folder of this composition." }
+    let q = s.split("\n")[0].trim().clone(); while q.starts_with("Error: ") || q.starts_with("Uncaught ") { q = q[(if q.starts_with("Error: ") { 7 } else { 9 })..].clone() }; if q.len() > 240 { "${q[0..237]}…" } else { q }
+}
 
 /// The name under which the window of this library is found by a second start.
 fn window_id(library: str, port: u16) -> str { let h: u64 = 14695981039346656037; for c in std.bytes.of_str(library) { h = (h^c.to_u64()).wrapping_mul(1099511628211) }; "automedia.$port.$h" }
@@ -350,8 +361,8 @@ fn Live.files(mut l: Live, mut w: auto.look.Opened<Auto>) needs { auto.desktop.D
 /// Keeps how the window is, a moment after it changed. Nothing is lost when it is killed.
 fn Live.keeps(mut l: Live, mut w: auto.look.Opened<Auto>, chores: std.sync.Channel<Chore>) {
     if w.app.tool.open is .None && !w.app.tool.ready { return }
-    let now = w.app.look.now; if now-l.kept_at < 700000000 { return }
-    let s = w.app.tool.state(); if s == l.kept { return }; l.kept = s.clone(); l.kept_at = now; w.app.look.again(750); let _ = chores.send(.Keep { path: l.memory.clone(), text: s })
+    let now = w.app.look.now; if l.keeping { return }; let at_once = std.mem.replace(mut w.app.tool.keeps_now,false); if now < l.kept_at+700000000 && !at_once { return }
+    let s = w.app.tool.state(); if s == l.kept { return }; l.keeping = true; l.kept_at = now; if at_once { l.unkept = false }; w.app.look.again(750); let _ = chores.send(.Keep { path: l.memory.clone(), text: s })
 }
 
 /// Plays for so many seconds once the first picture is up, says how that went, and closes.

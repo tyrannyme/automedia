@@ -5,6 +5,7 @@ pub struct Composition {
     version: u64 = 3
     id: str
     name: str
+    kind: Option<str> = .None    // image, film or sound, when somebody said so
     width: u64 = 800
     height: u64 = 600
     fps: u64 = 30
@@ -88,7 +89,7 @@ fn publish(mut store: Store, edit: Edit, doc: Composition, operation: str, detai
     needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
     let next = edit.clone()
     let id = doc.id.clone()
-    stage(mut next,"$id/composition.json","${std.json.encode_pretty(doc)}\n")?
+    stage(mut next,"$id/composition.json","${kept(doc)}\n")?
     let path = "$id/.agent-activity.jsonl"
     let full = safe(store.root,path)?
     let log = std.bytes.Bytes.new()
@@ -158,6 +159,7 @@ pub fn run(mut store: Store, name: str, input: str) -> str
         let stamp = now()
         let doc = Composition { id:id.clone(),name:title.clone(),createdAt:stamp.clone(),updatedAt:stamp }
         let edit = begin(root)?
+        says_kind(mut doc,req)?
         for folder in ["assets","blocks","music","exports"] {
             edit.changes.push(Change {path:"$id/$folder",kind:"mkdir"})
         }
@@ -168,7 +170,7 @@ pub fn run(mut store: Store, name: str, input: str) -> str
             }
             let spec = std.sys.Fs.read_text("$source/composition.json")?
             settings(mut doc,std.json.Cursor.new(spec))?
-            doc.name = req.str_or("name",doc.name)?
+            doc.name = req.str_or("name",doc.name)?; says_kind(mut doc,req)?
             title = doc.name.clone()
             let names: Vec<str> = []
             files(source,"",mut names,0)?
@@ -183,7 +185,9 @@ pub fn run(mut store: Store, name: str, input: str) -> str
         list.ids.insert(0,id.clone()) ?? ()
         stage(mut edit,".order.json","${std.json.encode_pretty(list)}\n")?
         publish(mut store,edit,doc,"create_composition","{\"name\":${std.json.encode(title)}}")?
-        return std.json.encode(doc)
+        let made = get(root,id)?; let answer = told(root,made)
+        // nobody has to say it, but an agent that didn't is asked once
+        return if made.kind is .None { "${answer[0..answer.len()-1]},\"next\":\"Say what it is meant to be: update_settings with kind image, film or sound.\"}" } else { answer }
     }
     if name=="listCompositions" || name=="workspaceStatus" {
         let only = req.str_or("compositionId","")?
@@ -193,7 +197,7 @@ pub fn run(mut store: Store, name: str, input: str) -> str
             let doc = try { load_document(root,id)? } catch { _ => { if only.is_empty() { continue }; fail automedia.engine.Failed { code:"not_found",message:"composition $id does not exist" } } }
             let claim = std.json.encode(lease(store,id))
             if name=="listCompositions" {
-                let row = std.json.encode(doc)
+                let row = told(root,doc)
                 rows.push("${row[0..row.len()-1]},\"lease\":$claim}")
             } else {
                 let log = activity(root,id)?
@@ -218,7 +222,7 @@ pub fn run(mut store: Store, name: str, input: str) -> str
             doc.updatedAt = now()
             let edit = begin(root)?
             publish(mut store,edit,doc,"update_settings",input)?
-            std.json.encode(doc)
+            told(root,doc)
         }
         "createBlock" | "createMusicBlock" | "putTrack" | "deleteTrack" | "putMarker" | "deleteMarker" | "putControl" | "deleteControl" => author(mut store,doc,name,req)?
         "importAsset" => import_asset(mut store,doc,req)?
@@ -231,7 +235,7 @@ pub fn run(mut store: Store, name: str, input: str) -> str
             names.sort()
             std.json.encode(names)
         }
-        "getComposition" => std.json.encode(doc)
+        "getComposition" => told(root,doc)
         "getActivity" => std.json.encode(activity(root,id)?)
         "claimComposition" | "releaseComposition" => {
             let holder = req.field("holder")?.as_str()?
@@ -329,7 +333,7 @@ pub fn load_document(root:str,id:str) -> Composition needs {std.sys.Fs,std.sys.C
     }
     doc.version=3
     doc.updatedAt=now()
-    stage(mut edit,"$id/composition.json","${std.json.encode_pretty(doc)}\n")?
+    stage(mut edit,"$id/composition.json","${kept(doc)}\n")?
     commit(edit)?
     doc
 }

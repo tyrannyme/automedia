@@ -1,5 +1,6 @@
 {
   "name": "Kite day",
+  "kind": "image",
   "width": 1080,
   "height": 1350,
   "fps": 30,

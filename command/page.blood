@@ -110,6 +110,7 @@ fn files(root: str,relative: str,mut result: Vec<str>,depth: u64) needs { std.sy
 
 fn settings(mut doc: Composition,req: std.json.Cursor) fails { std.json.Bad,automedia.engine.Failed } {
     doc.name = req.str_or("name",doc.name)?
+    says_kind(mut doc,req)?
     doc.width = req.u64_or("width",doc.width)?
     doc.height = req.u64_or("height",doc.height)?
     doc.fps = req.u64_or("fps",doc.fps)?

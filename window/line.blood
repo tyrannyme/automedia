@@ -23,6 +23,8 @@ enum Came {
     Strip { id: str, dots: Vec<Dots> }
     /// What was said has its picture now, at `path`. "" when there is none.
     Pictured { said: Saying, id: str, path: str }
+    /// What the window remembers is on the disk, or not.
+    Kept { text: str, ok: bool }
 }
 
 /// Where the engine is, and which library it has.

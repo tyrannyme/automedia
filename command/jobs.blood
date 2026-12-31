@@ -91,6 +91,7 @@ fn changed(store: automedia.library.Store,mut events: Vec<str>,index: u64) {
             events.push("{\"type\":\"thumbnail_error\",\"compositionId\":\"${j.work.id}\",\"payload\":{\"code\":\"internal\",\"message\":${std.json.encode(j.error)}}}")
         }
     }
+    if j.work.format=="kind" && j.state=="completed" {events.push("{\"type\":\"kind\",\"compositionId\":\"${j.work.id}\",\"payload\":${j.report}}")}
     if visible(j) { events.push("{\"type\":\"export\",\"compositionId\":\"${j.work.id}\",\"payload\":${job_json(store.queue,j)}}") }
 }
 
@@ -133,6 +134,10 @@ fn schedule(mut q: Queue,req: std.json.Cursor,owner: str,checking: bool) -> str
         if time<0.0 || time>3600.0 { fail automedia.engine.Failed {code:"invalid_export",message:"invalid time"} }
         extra.push(",\"timeSeconds\":$time")
     }
+    // an image is one picture, whatever its length: the one in the middle, as on the wall
+    let image = !checking && automedia.library.kind_of(root,doc).0=="image"
+    let single = image && fmt=="webp"
+    if image && (single || fmt=="png" && req.opt_f64("timeSeconds")?.is_none()) { time=(automedia.library.pictures(doc)/2).to_f64()/doc.fps.to_f64() }
     let destination = req.str_or("path","")?
     if !destination.is_empty() {
         if !std.path.is_abs_in(std.path.host_flavor(),destination) { fail automedia.engine.Failed {code:"invalid_export",message:"path must be absolute"} }
@@ -150,9 +155,9 @@ fn schedule(mut q: Queue,req: std.json.Cursor,owner: str,checking: bool) -> str
     let scratch = "${q.library}/cache/work/$token"
     let work = automedia.render.Work {
         library:q.library.clone(),here:q.here.clone(),url:"${q.base}/compositions/$id/content/index.html",
-        id,format:fmt.clone(),quality,time,scratch:scratch.clone(),home:if checking {""} else {scratch.clone()},output:"$scratch/export.$fmt",workers:if video { q.width } else { 1 }
+        id,format:fmt.clone(),quality,time,scratch:scratch.clone(),home:if checking {""} else {scratch.clone()},output:"$scratch/export.$fmt",workers:if video { q.width } else { 1 },single
     }
-    q.items.push(Job {id:token.clone(),owner:owner.clone(),work,frames:frames_of(doc),extra,there:if destination.is_empty() {""} else {stamp(destination)},destination,at:std.sys.Clock.wall().ns})
+    q.items.push(Job {id:token.clone(),owner:owner.clone(),work,frames:if single {1} else {frames_of(doc)},extra,there:if destination.is_empty() {""} else {stamp(destination)},destination,at:std.sys.Clock.wall().ns})
     token
 }
 
@@ -203,7 +208,7 @@ fn prepare(mut queue: Queue,index: u64,check: bool) -> Worker
         queue.last=j.owner.clone()
         let doc = automedia.library.get("${work.library}/compositions",work.id)?
         if doc.background=="transparent" && work.format=="mp4" { fail automedia.engine.Failed {code:"opaque_background_required",message:"MP4 requires an opaque background. Export WebM to keep transparency."} }
-        let suffix = if work.format=="png" { "-f${(work.time*doc.fps.to_f64()).round().to_u64()}" } else { "" }
+        let suffix = if work.format=="png" && automedia.library.kind_of("${work.library}/compositions",doc).0!="image" { "-f${(work.time*doc.fps.to_f64()).round().to_u64()}" } else { "" }
         let base = "${slug(doc.name)}$suffix"
         let copy: u64 = 1
         loop {
@@ -259,6 +264,12 @@ fn done(mut job: Job) needs { std.sys.Fs } {
                 std.sys.Fs.rename("${job.work.scratch}/frame.png",job.work.output)?
             } else {error="composition changed"}
         } catch { _ => { error="thumbnail unavailable" } }
+    }
+    if checking && job.work.format=="kind" && error.is_empty() {
+        try {
+            let root="${job.work.library}/compositions"
+            if automedia.library.get(root,job.work.id)?.updatedAt==job.revision {automedia.library.keep_guess(root,job.work.id,std.json.decode<automedia.library.Guess>(reply)?)?} else {error="composition changed"}
+        } catch { _ => { error="could not say what it is" } }
     }
     if checking { job.report=reply.clone() }
     else if error.is_empty() {

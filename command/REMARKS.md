@@ -47,6 +47,11 @@ remarks. Any change to the composition after that takes the approval back.
   is another one now. Gives `closed`, what it closed. With `none` and that list those remarks are open again, and `left` counts the ones something happened to since.
 - `windowPutBack`: gets a composition out of the trash, at `index`.
 
+## What a composition is
+
+`kind` is `image`, `film` or `sound`, in `composition.json`, once somebody said it. Until then Automedia looks at a few moments of it, and answers with
+its guess and `"kindGuessed":true`. A guess lies in `.automedia/kind.json`, changes nothing of the composition, and is made again after a change. In doubt it is a film.
+
 ## On disk
 
 `<composition>/.remarks/<id>.json` and `<id>.png`. A deleted remark is called `<id>.gone`. The approval is `<composition>/.review.json`, and stands

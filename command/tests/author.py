@@ -37,6 +37,13 @@ with tempfile.TemporaryDirectory() as folder:
             data = json.dumps({"compositionId": item["compositionId"]})
             assert json.loads(run("show", "--input", data, "--json"))["name"] == "Dawn"
             assert "not_found" in run("show", "--input", '{"compositionId":"missing"}', status=1)
+            # what it is meant to be: asked for once, said at once or later, and never something else
+            assert item["kindGuessed"] and "kind" in item["next"]
+            poster = json.loads(run("create", "--input", '{"name":"Poster","kind":"image"}', "--json"))
+            assert poster["kind"] == "image" and "kindGuessed" not in poster and "next" not in poster
+            changed = json.loads(run("edit", "--input", json.dumps({"compositionId": item["compositionId"], "kind": "film"}), "--json"))
+            assert changed["kind"] == "film" and "kindGuessed" not in changed
+            assert "image" in run("create", "--input", '{"name":"X","kind":"picture"}', status=1)
             with subprocess.Popen(command + ["mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as relay:
                 def ask(method, params):
                     print(json.dumps(dict(jsonrpc="2.0", method=method, id=1, params=params)), file=relay.stdin, flush=True)

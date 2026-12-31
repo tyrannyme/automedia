@@ -77,7 +77,7 @@ fn arrived(mut q: Queue) needs { std.sys.Fs } {
     q.amiss = reply.str_or("error","") ?? "The hidden browser could not be fetched."; q.known = q.amiss == ""; std.sys.Fs.remove_tree(fetch_folder(q)) ?? (); if !q.known { gives_up(mut q) }
 }
 fn gives_up(mut q: Queue) needs { std.sys.Fs } {
-    for i in 0..q.items.len() { if q.items[i].work.format != "thumbnail" && (q.items[i].state == "waiting" || q.items[i].state == "queued") {
+    for i in 0..q.items.len() { if q.items[i].work.format != "thumbnail" && q.items[i].work.format != "kind" && (q.items[i].state == "waiting" || q.items[i].state == "queued") {
         let light = q.items[i].state == "waiting" && !q.items[i].again; q.items[i].error = q.amiss.clone(); q.items[i].state = if light { "rejected" } else { "failed" }; clears(q.items[i])
     } }
 }

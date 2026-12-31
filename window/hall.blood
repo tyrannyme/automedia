@@ -10,13 +10,15 @@ fn Auto.lists(mut t: Auto, value: std.json.Value) {
     let first = !t.ready; t.ready = true; let folder = words_of(value,"folder"); let had: Map<str,u64> = Map.new<str,u64>(); for r in t.rows { had.insert(r.id.clone(),r.answered) }; t.rows.clear()
     for a in list_in(value,"compositions") {
         let id = words_of(a,"id"); let n = t.number_of(id); let long = number(a,"durationSeconds")
-        let r = Row { n, id: id.clone(), name: words_of(a,"name"), w: whole(a,"width"), h: whole(a,"height"), seconds: long, still: (long*number(a,"fps")).round() < 2.0, at: words_of(a,"updatedAt"), approved: automedia.library.flag(a,"approved"), waiting: whole(a,"waiting"), answered: whole(a,"answered"), busy: words_of(part(a,"lease"),"holder") != "", tune: automedia.library.flag(a,"tune") }
+        let r = Row { n, id: id.clone(), name: words_of(a,"name"), w: whole(a,"width"), h: whole(a,"height"), seconds: long, kind: words_of(a,"kind"), guessed: automedia.library.flag(a,"kindGuessed"), at: words_of(a,"updatedAt"), approved: automedia.library.flag(a,"approved"), waiting: whole(a,"waiting"), answered: whole(a,"answered"), busy: words_of(part(a,"lease"),"holder") != "" }
         if !first && r.answered > (had.get_cloned(id) ?? r.answered) && !t.is_open(id) { t.news = .Some((id.clone(),"")) }
         if !had.contains(id) { t.wants.push(.Thumb { n, path: "$folder/$id/.automedia/thumbnail.png" }) }
         t.rows.push(r)
     }
     t.hangs()
 }
+/// What the search finds it by, beside its name.
+fn kind_words(k: str) -> str { match k { "image" => "images pictures stills", "sound" => "sounds only sound music", _ => "films videos" } }
 /// What hangs on the wall: what the search leaves, in the order that was chosen, by how it stands.
 fn Auto.hangs(mut t: Auto) {
     if t.trash is .Some(l) {
@@ -30,14 +32,14 @@ fn Auto.hangs(mut t: Auto) {
         for (id,name,about) in t.examples { let n = t.number_of("new $id"); if auto.look.says("$name $about",hears) { tiles.push(auto.wall.Tile { n, name: name.clone(), picture: t.thumbs.get_cloned(n) ?? ui.ImageId.none(), sign: auto.look.icon.PICTURE, about: about.clone() }) } }
         t.hall.groups = if tiles.len() > 0 { [auto.wall.Group { name: "Begin with one of these. It is yours to change", dot: false, tiles }] } else { [] }; t.hall.tidy(); return
     }
-    let order: Vec<u64> = []; for i in 0..t.rows.len() { if auto.look.says("${t.rows[i].name} ${t.rows[i].id}",t.looked.trim()) { order.push(i) } }
+    let order: Vec<u64> = []; for i in 0..t.rows.len() { if auto.look.says("${t.rows[i].name} ${t.rows[i].id} ${kind_words(t.rows[i].kind)}",t.looked.trim()) { order.push(i) } }
     if t.sort == NEWEST { order.sort_by { a, b => if t.rows[a].at > t.rows[b].at { .Less } else if t.rows[a].at < t.rows[b].at { .Greater } else { .Equal } } }
     if t.sort == BY_NAME { let names: Vec<str> = []; for r in t.rows { names.push(std.text.ascii_lower_str(r.name)) }; order.sort_by { a, b => if names[a] < names[b] { .Less } else if names[a] > names[b] { .Greater } else { .Equal } } }
     let sets: Vec<Vec<auto.wall.Tile>> = [[],[],[],[]]; let said = false
     for i in order {
         let r = t.rows[i]; let g: u64 = if r.answered > 0 { 0 } else if r.waiting > 0 || r.busy { 1 } else if r.approved { 3 } else { 2 }; if g != 2 { said = true }
-        let bad = t.undrawn.contains(r.n); let blank = t.blank.contains(r.n)
-        sets[g].push(auto.wall.Tile { n: r.n, name: r.name.clone(), picture: t.thumbs.get_cloned(r.n) ?? ui.ImageId.none(), sign: if blank && r.tune { auto.look.icon.SOUND } else { auto.look.icon.PICTURE }, words: if bad { "Can’t be drawn" } else if blank && r.tune { "Only sound" } else if blank { "Nothing to see yet" } else { "" }, about: "${if r.still { "Picture" } else { length_of(r.seconds) }}, ${r.w} × ${r.h}. ${ago(t.ms,r.at)}", said: r.waiting+r.answered > 0 })
+        let tune = r.kind == "sound"; let bad = t.undrawn.contains(r.n); let blank = t.blank.contains(r.n)
+        sets[g].push(auto.wall.Tile { n: r.n, name: r.name.clone(), picture: t.thumbs.get_cloned(r.n) ?? ui.ImageId.none(), sign: if blank && tune { auto.look.icon.SOUND } else { auto.look.icon.PICTURE }, words: if bad { "Can’t be drawn" } else if blank && tune { "Only sound" } else if blank { "Nothing to see yet" } else { "" }, about: "${match r.kind { "image" => "Image", "sound" => "Only sound, ${length_of(r.seconds)}", _ => "Film, ${length_of(r.seconds)}" }}, ${r.w} × ${r.h}. ${ago(t.ms,r.at)}", said: r.waiting+r.answered > 0 })
     }
     let out: Vec<auto.wall.Group> = []
     if said {
@@ -89,7 +91,7 @@ fn Auto.opens(mut t: Auto, n: u64) {
     for r in t.rows { if r.n == n { let id = r.id.clone(); t.to(id); return } }
 }
 fn Auto.hung(mut t: Auto, mut k: auto.look.Look, touch: auto.look.Touch) {
-    match t.hall.touch(k.clone(),hall_id(),touch) { .Open { n } => t.opens(n), .Menu { on, left, top } => k.open_at(if on { M_TILE } else { M_WALL },left,top), _ => () }
+    match t.hall.touch(mut k,hall_id(),touch) { .Open { n } => t.opens(n), .Menu { on, left, top } => k.open_at(if on { M_TILE } else { M_WALL },left,top), _ => () }
 }
 /// How big the pictures are: as the person likes them, and on the page "New" so that they fill the room.
 fn Auto.sizes(mut t: Auto, w: f32) -> bool {

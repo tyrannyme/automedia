@@ -170,26 +170,44 @@ const FORMATS: [(str,str,str); 8] = [("mp4","MP4","Video that plays everywhere")
 fn no_way(o: Open, key: str) -> str {
     let odd = o.w%2 == 1 || o.h%2 == 1; let sound = key == "mp3" || key == "wav" || key == "ogg"
     if sound { return if o.sounds() { "" } else { "It has no sound" } }
-    if key == "png" { return "" }; if o.still() { return "It is one picture" }
+    if key == "png" || (key == "webp" && o.still()) { return "" }; if o.count < 2 { return "It is one picture" }
     if (key == "mp4" || key == "webm") && odd { return "Its size must be even: ${o.w+o.w%2} × ${o.h+o.h%2}" }
     if key == "mp4" && o.clear() { return "Can’t be see-through" }; ""
 }
 /// What fits it best.
-fn best(o: Open) -> str { for f in FORMATS { let key = f.0; if o.still() && key != "png" { continue }; if no_way(o,key) == "" { return key.clone() } }; "png" }
+fn best(o: Open) -> str { for key in ways_of(o).0 { if no_way(o,key) == "" { return key.clone() } }; "png" }
+/// What a person would make of it, the likely first, and what is left behind "More".
+fn ways_of(o: Open) -> (Vec<str>,Vec<str>) {
+    let sound: Vec<str> = if o.sounds() { ["mp3","wav","ogg"] } else { [] }
+    if o.still() { return (["png","webp"],if o.count > 1 { let l: Vec<str> = ["mp4","webm","gif"]; l.append_move(sound); l } else { sound }) }
+    if o.kind == "sound" && sound.len() > 0 { return (sound,["mp4","webm","gif","webp","png"]) }
+    let l: Vec<str> = ["mp4","webm","gif","webp","png"]; l.append_move(sound); (l,[])
+}
+fn about_way(o: Open, key: str) -> (str,str) {
+    if o.still() { if key == "png" { return ("PNG","Exact, also see-through") } else if key == "webp" { return ("WebP","Smaller, for the web") } }
+    for f in FORMATS { if f.0 == key { return (f.1.clone(),f.2.clone()) } }; (key.clone(),"")
+}
 fn Auto.exporting(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32) {
     let .Some(o) = t.open else { return }; auto.look.head(mut v,k,"Export","",w,EXPORT); let w = k.list_wide(auto.look.list_in("export"),w)
     auto.look.list(mut v,k,"export") { mut v =>
-        auto.look.section(mut v,"as","As what?",false) { mut v => for i in 0..FORMATS.len() {
-            let (key,name,about) = FORMATS[i]; if key == "mp3" || key == "wav" || key == "ogg" { if !o.sounds() { continue } }; let why = no_way(o,key); let on = t.format == key
-            auto.look.row(mut v,k,"f$i",auto.look.icon.NONE,name,if why == "" { about } else { why },on,w,auto.look.Does { what: .Nth { id: FORMAT, n: i }, off: why != "" })
-        } }
+        auto.look.section(mut v,"as","As what?",false) { mut v =>
+            let (first,rest) = ways_of(o); let open = t.all_ways || rest.contains(t.format); if open { for key in rest { first.push(key.clone()) } }
+            for key in first {
+                let (name,about) = about_way(o,key); let why = no_way(o,key); let i: u64 = 0; while i < FORMATS.len()-1 && FORMATS[i].0 != key { i += 1 }
+                auto.look.row(mut v,k,"f$i",auto.look.icon.NONE,name,if why == "" { about } else { why },t.format == key,w,auto.look.Does { what: .Nth { id: FORMAT, n: i }, off: why != "" })
+            }
+            if rest.len() > 0 && !open { auto.look.row(mut v,k,"more",auto.look.icon.DOWN,"More",if o.still() { "To move, or to be heard" } else { "With its picture" },false,w,auto.look.Does { what: .Run { id: WAYS } }) }
+        }
         auto.look.section(mut v,"go","",false) { mut v =>
             if t.format == "webp" || t.format == "mp3" || t.format == "ogg" { auto.look.slider(mut v,k,"q",QUALITY,"Quality",(t.quality/100.0).to_f32(),"${t.quality.to_u64()}",w,84.0) }
-            v.row("b",ui.Box { h: .Fixed(34.0), align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v => auto.look.button(mut v,k,"make","Make the ${called(t.format)}",true,auto.look.Does { what: .Run { id: MAKE }, off: t.format == "" || no_way(o,t.format) != "" }) }
+            t.maker(k,mut v,o,w)
         }
-        if t.made.len() > 0 { auto.look.section(mut v,"made","Made before",true) { mut v => for i in 0..t.made.len() {
-            let m = t.made[i]; let on = t.made_at == .Some(i); let faint = if on { auto.look.color.text() } else { auto.look.color.soft() }
-            auto.look.press(mut v,k,"m ${m.name}",ui.Box { h: .Fixed(43.0), gap: 8.0, pad: ui.Insets.xy(10.0,0.0) },auto.look.lane(on),auto.look.Does { what: .Nth { id: MADE, n: i } }) { mut v =>
+        let waits = !(t.making(o) is .Done { .. }); let fresh = t.fresh_file()
+        if t.made.len() > 1 || (t.made.len() == 1 && !(waits && t.made[0].name == fresh)) { auto.look.section(mut v,"made","Made before",true) { mut v => for i in 0..t.made.len() {
+            // the new file comes out of the button: not before that says so, and then it makes its place
+            let m = t.made[i]; let q: f32 = 1.0; if fresh == m.name { if waits { continue }; q = auto.look.opening(mut v,"new ${m.name}") }
+            let on = t.made_at == .Some(i); let faint = if on { auto.look.color.text() } else { auto.look.color.soft() }
+            auto.look.press(mut v,k,"m ${m.name}",ui.Box { h: .Fixed(std.f32.round(43.0*std.num.min<f32>(1.0,q))), gap: 8.0, pad: ui.Insets.xy(10.0,0.0) },auto.look.lane(on),auto.look.Does { what: .Nth { id: MADE, n: i } }) { mut v =>
                 auto.look.icon(mut v,"i",if m.format == "mp3" || m.format == "wav" || m.format == "ogg" { auto.look.icon.SOUND } else if m.format == "png" { auto.look.icon.PICTURE } else { auto.look.icon.PLAY },auto.look.size.ICON_ROW,faint)
                 v.col("w",ui.Box { w: .Fixed(w-42.0), h: .Hug }) { mut v => auto.look.words(mut v,"n",cut_inside(mut v,m.name,auto.look.type.BODY,w-42.0),auto.look.type.BODY,auto.look.color.text()); auto.look.words(mut v,"a","${called(m.format)}, ${size_of(m.bytes)}, ${ago_ms(t.ms,m.at)}",auto.look.type.SMALL,faint) }
             }
@@ -199,10 +217,48 @@ fn Auto.exporting(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f
 }
 fn size_of(b: u64) -> str { if b < 1000000 { "${std.num.max<u64>(1,b/1000)} KB" } else if b < 10000000 { "${b/1000000}.${b/100000%10} MB" } else if b < 1000000000 { "${b/1000000} MB" } else { "${b/1000000000}.${b/100000000%10} GB" } }
 fn Auto.asks_made(mut t: Auto, id: str) { t.call(.Exports { id: id.clone() },"listExports",me_json(id)) }
-fn Auto.makes(mut t: Auto) {
-    let .Some(o) = t.open else { return }; if t.format == "" || no_way(o,t.format) != "" { return }; let more = ""
+/// Begins the export. Until the last one is over there is no second one of the same composition.
+fn Auto.makes(mut t: Auto, k: auto.look.Look) {
+    let .Some(o) = t.open else { return }; if t.format == "" || no_way(o,t.format) != "" || !(t.making(o) is .Ready | .Done { .. } | .Failed { .. }) { return }; let more = ""
     if t.format == "webp" || t.format == "mp3" || t.format == "ogg" { more = ",\"quality\":${t.quality.to_u64()}" }; if t.format == "png" { more = ",\"timeSeconds\":${num_json(t.at_time()).encode()}" }
+    t.begun = .Some((t.format.clone(),k.now)); t.job = ""
     t.call(.Export { id: o.id.clone() },"startExport","{\"compositionId\":${quoted(o.id)},\"format\":${quoted(t.format)}$more}")
+}
+/// How it stands with the export of the open composition: the button in the panel and the one beside the answers both say it.
+enum Making { Ready, Begins { format: str }, Runs { job: Job }, Done { job: Job }, Failed { job: Job } }
+fn Auto.making(t: Auto, o: Open) -> Making {
+    if t.begun is .Some((f,_)) { return .Begins { format: f.clone() } }; let at = t.jobs.len()
+    while at > 0 { at -= 1; let j = t.jobs[at]; if j.about != o.id { continue }; if !j.over() { return .Runs { job: j.clone() } }; if j.id == t.job { return if j.phase == "completed" { .Done { job: j.clone() } } else if j.phase == "failed" { .Failed { job: j.clone() } } else { .Ready } } }
+    .Ready
+}
+/// The file the button in the panel made.
+fn Auto.fresh_file(t: Auto) -> str { for j in t.jobs { if j.id == t.job && j.path != "" { return file_of(j.path) } }; "" }
+/// "Starting…" stays long enough to be read, also when the file is there at once.
+const BEGINS: u64 = 380000000
+fn Auto.begins_on(mut t: Auto, mut k: auto.look.Look) -> bool {
+    let .Some((_,at)) = t.begun else { return false }; if k.now-at >= BEGINS && t.job != "" { t.begun = .None; return true }; k.again(8); false
+}
+/// One button and one place, from the press to the file. What can be done now stands beside it: Stop, Show it, Try again.
+fn Auto.maker(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, o: Open, w: f32) {
+    let now = t.making(o); let beside = 74.0f32; let wide = w-20.0-beside-6.0; let share: f32 = 0.0; let text = ""; let act: (str,u32) = ("",0); let sign = auto.look.icon.NONE; let why = ""
+    match now {
+        .Ready => text = "Make the ${called(t.format)}"
+        .Begins { .. } => text = "Starting…"
+        .Runs { job } => { share = if job.frame > 0 { job.share() } else { 0.0 }; text = if job.phase == "queued" { if job.goes_on { "Goes on in a moment" } else { "Waits for its turn" } } else if job.frame > 0 && job.frames > 0 { "Making the ${called(job.format)}, ${job.frame*100/job.frames} %" } else { "Making the ${called(job.format)}…" }; act = ("Stop",STOP) }
+        .Done { job } => { share = 1.0; text = file_of(job.path); sign = auto.look.icon.CHECK; act = ("Show it",SHOW_LAST); if job.saved != "" { why = "The copy is “${file_of(job.saved)}”, because the other name was taken." } }
+        .Failed { job } => { text = "It didn’t work"; act = ("Try again",MAKE); why = plain_line(job.error) }
+    }
+    let idle = now is .Ready; let q = auto.look.glide(mut v,k,"busy",if idle { 0.0 } else { 1.0 }); let far = auto.look.glide(mut v,k,"far",share); let ink = if q < 0.5 { auto.look.color.on_answer() } else { auto.look.color.text() }
+    let fill = auto.look.glide(mut v,k,"fill",if now is .Runs { .. } { 1.0 } else { 0.0 }); let ground = ui.Color.mix_srgb(auto.look.color.answer(),auto.look.color.button(),q); let off = idle && (t.format == "" || no_way(o,t.format) != "")
+    v.row("b",ui.Box { h: .Fixed(34.0), align: .Center, gap: 6.0, pad: ui.Insets { left: 10.0 } }) { mut v =>
+        auto.look.press(mut v,k,"make",ui.Box { w: .Fixed(wide), h: .Fixed(auto.look.size.BUTTON), align: .Center, justify: .Center, gap: 6.0, pad: ui.Insets.xy(8.0,0.0) },auto.look.Face { ground: .Some(ground), over: .Some(if idle { auto.look.color.answer_over() } else { ground }), down: .Some(if idle { auto.look.color.answer_down() } else { ground }), radii: ui.CornerRadii.new(auto.look.corner.TOOL,auto.look.corner.TOOL,auto.look.corner.TOOL,auto.look.corner.TOOL) },auto.look.Does { what: if idle { .Run { id: MAKE } } else { .Base { act: .Nothing } }, off }) { mut v =>
+            if far > 0.0 && fill > 0.0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0,0.0,std.num.max<f32>(6.0,std.f32.round(wide*far)),auto.look.size.BUTTON), fill: auto.look.color.text().with_alpha(0.16*fill), radius: auto.look.corner.TOOL }) }
+            let room = wide-16.0; if sign.ink != 0 { auto.look.icon(mut v,"i",sign,auto.look.size.ICON_ROW,ink); room -= 22.0 }
+            auto.look.words(mut v,"t",cut_inside(mut v,text,auto.look.type.STRONG,room),auto.look.type.STRONG,ink)
+        }
+        if act.1 != 0 { auto.look.button(mut v,k,"act",act.0,false,auto.look.Does { what: .Run { id: act.1 } },["Stop","Show it","Try again"]) }
+    }
+    if why != "" { v.col("why",ui.Box { h: .Hug, pad: ui.Insets { left: 10.0, right: 10.0, bottom: 4.0 } }) { mut v => let _ = auto.look.lines(mut v,"t",why,auto.look.type.NOTE,auto.look.color.soft(),w-20.0,5) } }
 }
 fn Job.over(j: Job) -> bool { j.phase == "completed" || j.phase == "failed" || j.phase == "canceled" }
 fn Job.share(j: Job) -> f32 { if j.frames > 0 { std.num.clamp(j.frame.to_f32()/j.frames.to_f32(),0.01,1.0) } else { 0.01 } }
@@ -222,16 +278,21 @@ fn Auto.exports(mut t: Auto, mut k: auto.look.Look, id: str, v: std.json.Value) 
     let j = job_in(v); j.about = id.clone()
     if j.id == "" || j.format == "validate" || j.format == "seam" || j.format == "thumbnail" { return }; let new = true; let was = false
     for i in 0..t.jobs.len() { if t.jobs[i].id == j.id { new = false; was = t.jobs[i].over(); if j.format == "" { j.format = t.jobs[i].format.clone() }; if !was { t.jobs[i] = j.clone() } } }
-    if new { t.jobs.push(j.clone()); if t.jobs.len() > 60 { t.jobs = t.jobs.slice(30,t.jobs.len()) }; if !j.over() { k.settled() } }
+    if new { t.jobs.push(j.clone()); if t.jobs.len() > 60 { t.jobs = t.jobs.slice(30,t.jobs.len()) } }
+    if t.is_open(id) && (new || t.begun is .Some(_)) && t.job != j.id { t.job = j.id.clone() }
+    // the button in the panel says it already, when that is what the person looks at
+    let seen = t.is_open(id) && !t.wall && t.panel == EXPORT && t.job == j.id
+    if j.over() && !was { t.ready_file = if j.phase == "completed" { j.path.clone() } else { t.ready_file.clone() }; if seen { t.asks_made(id); return } }
     if !j.over() || was { return }; let of = if t.is_open(id) { "" } else { " of “${t.name_of(id)}”" }
-    match j.phase { "completed" => { t.ready_file = j.path.clone(); k.keep("The ${called(j.format)}$of is ready.${if j.saved != "" { " The copy is “${file_of(j.saved)}”, because the other name was taken." } else { "" }}","Play it",PLAY_LAST) }, "failed" => k.keep("The ${called(j.format)}$of could not be made: ${first_line(j.error)}"), _ => k.tell("Stopped. No file was made.","",0) }
+    match j.phase { "completed" => { k.keep("The ${called(j.format)}$of is ready.${if j.saved != "" { " The copy is “${file_of(j.saved)}”, because the other name was taken." } else { "" }}","Play it",PLAY_LAST) }, "failed" => k.keep("The ${called(j.format)}$of could not be made: ${first_line(plain_line(j.error))}"), _ => k.tell("Stopped. No file was made.","",0) }
     if t.is_open(id) { t.asks_made(id) }
 }
 
 test "numbers as people write them" { assert brief(2.5) == "2.5"; assert brief(3.0) == "3"; assert brief(-0.125) == "-0.125"; assert brief(1.05) == "1.05"; assert number_in("2,5") == .Some(2.5); assert number_in("1:20") == .Some(80.0); assert number_in("two") is .None }
 test "what a composition can't become, it says why" {
     let o = Open { id: "a", w: 641, h: 480, count: 30, seconds: 1.0, ground: "transparent" }; assert no_way(o,"mp4") == "Its size must be even: 642 × 480"; assert no_way(o,"wav") == "It has no sound"; assert best(o) == "gif"
-    o.w = 640; assert no_way(o,"mp4") == "Can’t be see-through"; assert best(o) == "webm"; o.count = 1; assert best(o) == "png"
+    o.w = 640; assert no_way(o,"mp4") == "Can’t be see-through"; assert best(o) == "webm"; o.count = 1; assert best(o) == "png"; assert ways_of(o).1.len() == 0
+    o.count = 90; o.kind = "image"; assert best(o) == "png" && no_way(o,"webp") == "" && ways_of(o).1.contains("webm")
 }
 test "the same thing many times is one line" {
     let l: Vec<std.json.Value> = []; for p in ["a.js","b.js","c.js"] { l.push(std.json.Value.parse("{\"operation\":\"write_file\",\"at\":\"t\",\"detail\":{\"path\":\"blocks/$p\"}}") ?? .Null) }

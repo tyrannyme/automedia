@@ -1,0 +1,55 @@
+// What a composition is meant to be: an image, a film or only sound. Whoever makes it says so, in composition.json. Where nobody
+// said it, somebody looked: that lies beside the picture for the wall, and counts until someone says otherwise.
+namespace automedia.library
+
+pub const KINDS: [str; 3] = ["image","film","sound"]
+
+/// What was found by looking. `seen` is when the composition was last changed then, `why` says what a person may doubt.
+@derive(std.Json)
+pub struct Guess { seen: str, kind: str, sure: bool = true, why: str = "" }
+
+fn guess_file(root: str, id: str) -> str { "$root/$id/.automedia/kind.json" }
+pub fn guess_of(root: str, id: str) -> Option<Guess> needs { std.sys.Fs } {
+    let g = std.json.decode<Guess>(std.sys.Fs.read_text(guess_file(root,id)) ?? { return .None }) ?? { return .None }
+    if is_kind(g.kind) { .Some(g) } else { .None }
+}
+pub fn keep_guess(root: str, id: str, g: Guess) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$root/$id/.automedia")?; std.sys.Fs.write_atomic(guess_file(root,id),std.json.encode(g))?
+}
+fn is_kind(s: str) -> bool { for k in KINDS { if k == s { return true } }; false }
+pub fn pictures(doc: Composition) -> u64 { (doc.durationSeconds*doc.fps.to_f64()).round().clamp(1.0,864000.0).to_u64() }
+/// Nobody said what it is, and nobody has looked since it changed.
+pub fn unknown(root: str, doc: Composition) -> bool needs { std.sys.Fs } {
+    if doc.kind is .Some(_) || pictures(doc) < 2 { return false }
+    if guess_of(root,doc.id) is .Some(g) { g.seen != doc.updatedAt } else { true }
+}
+/// What it is, and whether that is only a guess. In doubt it is a film, which has everything an image has.
+pub fn kind_of(root: str, doc: Composition) -> (str,bool) needs { std.sys.Fs } {
+    if doc.kind is .Some(k) { return (k.clone(),false) }
+    if pictures(doc) < 2 { return ("image",true) }
+    if guess_of(root,doc.id) is .Some(g) { (g.kind.clone(),true) } else { ("film",true) }
+}
+/// A composition as others read it: with what it is.
+fn told(root: str, doc: Composition) -> str needs { std.sys.Fs } {
+    let (k,guessed) = kind_of(root,doc); let d = doc.clone(); d.kind = .Some(k); let s = std.json.encode(d)
+    if guessed { "${s[0..s.len()-1]},\"kindGuessed\":true}" } else { s }
+}
+/// A composition as it lies on disk. One that nobody said a kind of has no field for it.
+fn kept(doc: Composition) -> str { let s = std.json.encode_pretty(doc); if doc.kind is .None { s.replace("  \"kind\": null,\n","") } else { s } }
+
+/// The kind out of what somebody sent. Null takes it back, and then somebody looks again.
+fn says_kind(mut doc: Composition, req: std.json.Cursor) fails { std.json.Bad, automedia.engine.Failed } {
+    if req.get_field("kind")? is .Some(v) {
+        let k = v.decode<std.json.Value>()?; if k is .Null { doc.kind = .None; return }
+        let s = k.as_str() ?? ""; if !is_kind(s) { fail invalid("kind is image, film or sound") }; doc.kind = .Some(s)
+    }
+}
+
+test "a composition says what it is" {
+    let doc = Composition { id: "a", name: "A", createdAt: "x", updatedAt: "y" }
+    assert !kept(doc).contains("kind") && std.json.decode<Composition>(kept(doc))?.kind is .None
+    says_kind(mut doc,std.json.Cursor.new("{\"kind\":\"image\"}"))?; assert std.json.decode<Composition>(kept(doc))?.kind == .Some("image")
+    says_kind(mut doc,std.json.Cursor.new("{}"))?; assert doc.kind == .Some("image")
+    let refused = false; try { says_kind(mut doc,std.json.Cursor.new("{\"kind\":\"poster\"}"))? } catch { _ => { refused = true } }; assert refused
+    says_kind(mut doc,std.json.Cursor.new("{\"kind\":null}"))?; assert doc.kind is .None
+}

@@ -49,6 +49,28 @@ def crash(folder, library):
     assert all(not remarks(c["id"])["remarks"] for c in job.api("listCompositions"))
 
 
+def disk(folder, library):
+    """Words that can't be written are not called saved: the window says so, and that goes once they are."""
+    kept = library / "window.json"
+    kept.mkdir()
+    (kept / "in the way").touch()
+    w = job.window(folder, library, "disk", ["key S", "type Make it warmer", "wait 6500", "see Your words are still here", "tap Try saving again", "wait 600", "see Your words are still here",
+        "shot " + str(folder / "said.png"), "wait 9000", "wait 9000", "wait 9000", "gone Your words are still here", "see Make it warmer"])
+    job.until((folder / "said.png").exists)
+    (kept / "in the way").unlink()
+    kept.rmdir()
+    ends(folder, w)
+    assert "Make it warmer" in kept.read_text()
+
+
+def once(folder, library):
+    """Pressing twice makes one file, and a film that is called an image loses its time until that is undone."""
+    play(folder, library, "once", ["key Ctrl E", "wait 300", "tap Make the MP4", "see Starting", "tap Starting", "key Enter", "wait 9000", "see sea-loop.mp4", "see Show it",
+        "key Escape", "see 3 s", "right 640 300", "tap What it is", "wait 300", "tap It is an image", "wait 600", "gone 3 s", "see It is an image now.", "tap Undo", "wait 600", "see 3 s"])
+    assert [f["fileName"] for f in job.api("listExports", compositionId="loop")] == ["sea-loop.mp4"]
+    assert job.api("getComposition", compositionId="loop")["kindGuessed"]
+
+
 def yes(folder, library):
     """A yes is for what is seen, as it is now."""
     job.api("windowRemark", compositionId="loop", act="make", text="Make it red", view=dict(time=0), marks=[dict(n=1, at=[30, 30])])
@@ -111,7 +133,7 @@ def many(folder, library):
     assert len(job.api("listCompositions")) == 7
 
 
-CASES = dict(words=words, crash=crash, yes=yes, drag=drag, many=many)
+CASES = dict(words=words, crash=crash, disk=disk, once=once, yes=yes, drag=drag, many=many)
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(CASES)

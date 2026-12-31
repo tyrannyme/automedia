@@ -3,7 +3,7 @@ namespace automedia.author
 const START: str = r##"Run automedia NAME --input 'JSON' --json or call NAME with the same object in MCP.
 Use --input - for stdin. Run automedia NAME --help for its fields.
 Read remark_list {} first on return. Read the project's style before writing.
-create_composition {"name":"Dawn"} gives compositionId. Replace C below with it.
+create_composition {"name":"Dawn","kind":"film"} gives compositionId. kind is image, film or sound: what it is meant to be. Replace C below with it.
 update_settings {"compositionId":"C","width":320,"height":180,"fps":24,"durationSeconds":10,"background":"#000000"}
 create_block {"compositionId":"C","name":"Title"} returns a track.
 put_track {"compositionId":"C","track":TRACK} with the returned track's duration set to 10.
@@ -17,7 +17,7 @@ guide list shows topics. guide operations lists every name."##
 
 fn book() -> auto.command.Book {
     auto.command.Book { name:"automedia", start:START, topics:[
-        auto.command.Topic { name:"settings", about:"Size and time", body:"update_settings takes compositionId, width, height, fps, durationSeconds and background. Durations are seconds. Use an opaque colour for MP4." }
+        auto.command.Topic { name:"settings", about:"Size and time", body:"update_settings takes compositionId, kind, width, height, fps, durationSeconds and background. kind is image, film or sound. An image is one picture: the person sees it without a time bar, and exports it as PNG. Durations are seconds. Use an opaque colour for MP4." }
         auto.command.Topic { name:"block", about:"Make a title", body:"create_block returns a track with asset A. Read blocks/A/index.html. In write_file set content to '<body style=\"background:black;color:white\">Dawn</body>' and use the etag from read_file as expectedEtag. Keep any scripts the block needs." }
         auto.command.Topic { name:"tracks", about:"Set the length", body:"get_media lists tracks. Copy the full track to put_track with the same id and compositionId outside track. Set start, duration and trimStart in seconds. A new block starts at three seconds long." }
         auto.command.Topic { name:"remarks", about:"Read, change and answer", body:"remark_list takes nothing. Use remark_wait with compositionId, holder and waitSeconds to take a remark. Use its id as remark. Both remark_show and remark_answer require the same holder. Check the edit before answering with text. Only the person approves." }

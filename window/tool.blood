@@ -7,21 +7,23 @@ const SAY: u32 = 30; const APPROVE: u32 = 31; const EXPORT: u32 = 32; const VALU
 const LIBRARY: u32 = 40; const BEFORE: u32 = 41; const AFTER: u32 = 42; const LAST: u32 = 43; const FILES: u32 = 44; const PICTURE: u32 = 45; const REAL: u32 = 46
 const UNDO: u32 = 50; const REDO: u32 = 51
 const CUT: u32 = 60; const TWICE: u32 = 61; const DELETE: u32 = 62; const CLOSE_GAP: u32 = 63; const MUTE: u32 = 64; const NAME: u32 = 65; const MARK: u32 = 66; const ADD: u32 = 67; const DESELECT: u32 = 68
+const IS_IMAGE: u32 = 70; const IS_FILM: u32 = 71; const IS_SOUND: u32 = 72
 const NEW: u32 = 80; const COPY: u32 = 82; const RENAME: u32 = 83; const THROW: u32 = 84; const FIRST: u32 = 85; const SAVE: u32 = 86; const BRING: u32 = 87; const TRASH: u32 = 88; const CONNECT: u32 = 89
 const NEWEST: u32 = 90; const BY_NAME: u32 = 91; const MY_ORDER: u32 = 92; const ENTER: u32 = 93; const EVERY: u32 = 94; const LEFT: u32 = 95; const RIGHT: u32 = 96; const UP: u32 = 97; const DOWN: u32 = 98; const LOOK_FOR: u32 = 99
 // Buttons in boxes and lines. They are no commands.
 const SEND: u32 = 100; const CANCEL: u32 = 101; const AGAIN: u32 = 102; const STOP: u32 = 103; const NAMED: u32 = 104; const NOT_NAMED: u32 = 105; const MARK_NAME: u32 = 106; const MARK_BIN: u32 = 107; const SHOW_NEWS: u32 = 108
-const WRITE_BACK: u32 = 110; const DONE: u32 = 111; const REOPEN: u32 = 112; const UNSAY: u32 = 113; const CLOSE_REMARK: u32 = 114; const MAKE: u32 = 115; const PLAY_FILE: u32 = 116; const SHOW_FILE: u32 = 117; const COPY_PATH: u32 = 118; const PLAY_LAST: u32 = 119; const HEAR: u32 = 109
+const WRITE_BACK: u32 = 110; const DONE: u32 = 111; const REOPEN: u32 = 112; const UNSAY: u32 = 113; const CLOSE_REMARK: u32 = 114; const MAKE: u32 = 115; const SHOW_LAST: u32 = 125; const WAYS: u32 = 126; const PLAY_FILE: u32 = 116; const SHOW_FILE: u32 = 117; const COPY_PATH: u32 = 118; const PLAY_LAST: u32 = 119; const HEAR: u32 = 109; const KEEP_NOW: u32 = 127
 // What only this window's own parts send.
 const TAPE: u32 = 200; const STAGE: u32 = 201; const OPEN: u32 = 202; const HALL: u32 = 203; const LOOKED: u32 = 204; const WORDS: u32 = 206; const NAMING: u32 = 207; const READ: u32 = 208; const FORMAT: u32 = 209; const QUALITY: u32 = 210; const MADE: u32 = 211; const SIZE: u32 = 212
 const V_NAME: u32 = 220; const V_WIDE: u32 = 221; const V_HIGH: u32 = 222; const V_FPS: u32 = 223; const V_LONG: u32 = 224; const V_GROUND: u32 = 225; const V_CLEAR: u32 = 226
 const L_NAME: u32 = 230; const L_START: u32 = 231; const L_LONG: u32 = 232; const L_RATE: u32 = 233; const L_LOUD: u32 = 234
 const KNOB: u32 = 400                    // and one for each value the composition offers
 const M_TIME: u32 = 300; const M_VIEW: u32 = 301; const M_LAYER: u32 = 302; const M_PART: u32 = 303; const M_TAPE: u32 = 304; const M_TILE: u32 = 306; const M_WALL: u32 = 307; const M_STAGE: u32 = 309; const M_EDIT: u32 = 310; const M_HALL: u32 = 311; const M_FILE: u32 = 312; const M_CHANGE: u32 = 313
+const M_KIND: u32 = 316
 const M_KNOB: u32 = 500
 
 /// One composition in the library. `n` is the window's own number for it.
-struct Row { n: u64, id: str, name: str, w: u64, h: u64, seconds: f64, still: bool, at: str, approved: bool, waiting: u64, answered: u64, busy: bool, tune: bool }
+struct Row { n: u64, id: str, name: str, w: u64, h: u64, seconds: f64, kind: str, guessed: bool, at: str, approved: bool, waiting: u64, answered: u64, busy: bool }
 @derive(Copy, Eq) enum Wrong { Page, Browser, Older, Engine }
 struct Trouble { what: Wrong, why: str }
 /// What is being said, about the picture that was up: at a spot when one was clicked, from 0 to 1. `about` is the remark it goes on with.
@@ -60,6 +62,7 @@ struct Auto {
     program: str = ""
     newer: Newer = Newer {}
     flags: str = ""                      // what an agent has to add to reach this library, when it is not the usual one
+    keeps_now: bool = false              // write what the window remembers without waiting
     calls: Vec<Call> = []
     wants: Vec<Want> = []
     // the library
@@ -94,6 +97,8 @@ struct Auto {
     seek: Option<u64> = .None            // this one is brought into sight once the wall stands
     asking_rows: bool = false
     tape: auto.time.Time = auto.time.Time {}
+    bar: auto.look.Goes = auto.look.Goes {}      // 1: the time stands under the picture
+    gone: Option<auto.time.Time> = .None         // of the film before a still, while it goes
     lanes: Vec<u64> = []                 // which lane each row of the tape is
     noted: Vec<str> = []                 // which remark each mark on it is
     spot: f64 = 0.0                      // where the right button was
@@ -131,6 +136,9 @@ struct Auto {
     quality: f64 = 75.0
     made: Vec<Made> = []
     made_at: Option<u64> = .None
+    begun: Option<(str,u64)> = .None     // an export the person just asked for, and when
+    job: str = ""                        // the one whose end the button in the panel still shows
+    all_ways: bool = false
     ready_file: str = ""                 // the one that was made last
     // files that come in
     coming: Option<Coming> = .None
@@ -174,14 +182,18 @@ fn Auto.take(mut t: Auto, mut k: auto.look.Look, move o: Open) {
         if x.id == o.id {
             // the agent said something while the window was open
             for s in o.said { let had: u64 = 0; for q in x.said { if q.id == s.id { had = q.replies.len() } }; if s.replies.len() > had { if s.last() is .Some(a) { if t.reading != s.id { k.keep("Your agent: ${a.text}","Show it",SHOW_NEWS); t.news = .Some((o.id.clone(),s.id.clone())) } } } }
+            t.became(mut k,x,o)
         } else { t.before = x.id.clone() }
     }
     let at = if t.from_new is .Some(_) { t.moment } else { 0.0 }
     if !t.is_open(o.id) {
-        t.keeps_words(mut k); let old = t.tape.clone(); t.tape = auto.time.Time { loops: old.loops, all: old.all }
+        if o.still() { t.moment = o.middle().to_f64()/o.fps.to_f64(); at = t.moment }
+        // the time comes or goes in sight only from one picture to the next, and not for a key
+        if t.wall || t.open is .None || k.by_keys() { t.bar = auto.look.goes(if o.still() { 0.0 } else { 1.0 }) }
+        t.keeps_words(mut k); let old = t.tape.clone(); if !(o.still() && t.bar.is > 0.0) { t.gone = .None } else if t.gone is .None { t.gone = .Some(old.clone()) }; t.tape = auto.time.Time { loops: old.loops, all: old.all }
         if t.from_new is .Some(q) { if t.thumbs.get_cloned(q) is .Some(p) { let n = t.number_of(o.id); let _ = t.thumbs.remove(q); t.thumbs.insert(n,p); if t.wall { let from = t.hall.spot(hall_id(),q); t.flies(mut k,o,from,small_id()) } } }
         else if t.wall { if t.numbers.get_cloned(o.id) is .Some(n) { let from = t.hall.spot(hall_id(),n); t.flies(mut k,o,from,small_id()) } }
-        t.picked = ""; t.reading = ""; t.draft = .None; t.pull = .None; t.zoom = 1.0; t.cx = 0.5; t.cy = 0.5; t.made.clear(); t.made_at = .None; t.format = ""; t.wall = false; t.fresh = false; t.from_new = .None; t.half = false; t.late = false; k.settled()
+        t.picked = ""; t.reading = ""; t.draft = .None; t.pull = .None; t.zoom = 1.0; t.cx = 0.5; t.cy = 0.5; t.made.clear(); t.made_at = .None; t.format = ""; t.begun = .None; t.job = ""; t.all_ways = false; t.wall = false; t.fresh = false; t.from_new = .None; t.half = false; t.late = false; k.settled()
         if t.panel == EXPORT { t.asks_made(o.id) }
     }
     if t.trouble is .Some(q) { if q.what != .Page { t.trouble = .None } }
@@ -224,7 +236,7 @@ fn Auto.stepped(mut t: Auto, mut k: auto.look.Look, way: Way, group: u64, s: Ste
     let back = s.back(value)
     if way == .Back { t.redo.push(group,back) } else { if way == .New { t.redo.clear() }; t.undo.push(group,back) }
     let many: u64 = 0; for (g,_) in (if way == .Back { t.redo.all.clone() } else { t.undo.all.clone() }) { if g == group { many += 1 } }
-    let said = if many > 1 && s is .Delete { .. } { "$many compositions are deleted." } else if many > 1 && s is .PutBack { .. } { "$many compositions are back." } else if many > 1 && s is .Hand { .. } { if way == .Back { "$many files are out again." } else { "$many files were added." } } else { s.says(way) }
+    let said = if many > 1 && s is .Delete { .. } { "$many compositions are deleted." } else if many > 1 && s is .PutBack { .. } { "$many compositions are back." } else if many > 1 && s is .Hand { say, turns, .. } { if way == .Back { if is_kind(turns) { "$many compositions are what they were." } else { "$many files are out again." } } else if is_kind(turns) { "$many compositions: $say" } else { "$many files were added." } } else { s.says(way) }
     // an approval that is taken back opens the remarks it closed, unless something happened to them since
     let left = whole(value,"left"); if s is .Unapprove { .. } { if left > 0 { said = "No longer approved. ${if left == 1 { "One remark was" } else { "$left remarks were" }} changed since, and ${if left == 1 { "stays as it is" } else { "stay as they are" }}." } }
     // of many it is said once, when the last has come back
@@ -238,6 +250,19 @@ fn Auto.stepped(mut t: Auto, mut k: auto.look.Look, way: Way, group: u64, s: Ste
         .Judge { act, .. } => { if act == "write back" { t.sending = .None }; t.stale = true }
         _ => { t.stale = true; t.old_rows = true }
     }
+}
+fn is_kind(l: Vec<Turn>) -> bool { l.len() == 1 && l[0].id == "kind" }
+/// The person says what it is: the open one, or those that are chosen on the wall.
+fn Auto.becomes(mut t: Auto, kind: str) {
+    let say = match kind { "image" => "It is an image now", "sound" => "It is only sound now", _ => "It is a film now" }; let l: Vec<(str,Turn)> = []; let to = said_json(kind)
+    if t.wall { for r in t.rows { if t.hall.chosen.contains(r.n) && (r.guessed || r.kind != kind) { l.push((r.id.clone(),Turn { kind: "setting", id: "kind", from: if r.guessed { .Null } else { said_json(r.kind) }, to: to.clone() })) } } }
+    else if t.open is .Some(o) { if o.guessed || o.kind != kind { l.push((o.id.clone(),o.sets("kind",to))) } }
+    t.group += 1; let group = t.group; for (id,turn) in l { t.sends(.New,group,.Hand { id: id.clone(), say: say.clone(), turns: [turn.clone()] }) }; if l.len() > 0 { t.old_rows = true }
+}
+/// Somebody else made something else of what is open. That can be taken back.
+fn Auto.became(mut t: Auto, mut k: auto.look.Look, was: Open, now: Open) {
+    if was.kind == now.kind { return }; let say = match now.kind { "image" => "This is an image now", "sound" => "This is only sound now", _ => "This is a film now" }
+    t.group += 1; t.undo.push(t.group,.Hand { id: now.id.clone(), say: say.clone(), turns: [Turn { kind: "setting", id: "kind", from: setting(now,"kind"), to: said_json(was.kind) }] }); k.keep("$say.","Undo",UNDO)
 }
 /// It could not, or would not.
 fn Auto.refused(mut t: Auto, mut k: auto.look.Look, tag: For, code: str, why: str) {
@@ -257,12 +282,15 @@ fn Auto.refused(mut t: Auto, mut k: auto.look.Look, tag: For, code: str, why: st
             if code == "not_found" { let was = t.is_open(id); if was { t.open = .None }; t.to_wall(mut k); t.old_rows = true; if was { k.keep("This composition was deleted.","See what was deleted",TRASH) } }
             else { t.trouble = .Some(Trouble { what: .Engine, why: why.clone() }) }
         }
-        .Export { .. } => k.keep("It can’t be exported: ${plain_line(why)}")
+        .Export { id } => {
+            if t.begun.clone() is .Some((f,_)) { if t.is_open(id) { t.begun = .None; t.job = "refused ${t.ms}"; t.jobs.push(Job { id: t.job.clone(), about: id.clone(), format: f.clone(), phase: "failed", error: why.clone() }); if t.panel == EXPORT { return } } }
+            k.keep("It can’t be exported: ${plain_line(why)}")
+        }
         .Made { .. } => k.keep("It could not be made: $why")
         .File { name, .. } | .Probed { name, .. } => { k.keep("“$name” can’t be used: ${plain_line(why)}"); t.comes(mut k,true) }
         .Nothing | .Jobs => ()
         .Browser => t.fetch = "{}"
-        _ => k.keep("That didn’t work: $why")
+        _ => k.keep("That didn’t work: ${first_line(plain_line(why))}")
     }
 }
 /// The engine's answer.
@@ -295,7 +323,7 @@ fn Auto.adds(mut t: Auto, mut k: auto.look.Look, id: str, asset: str, name: str,
     let .Some(c) = t.coming.clone() else { return }; if c.id != id { return }
     if !t.is_open(id) { t.coming = .None; let left = c.all-c.done; k.keep("${if left == 1 { "“$name” wasn’t" } else { "$left files weren’t" }} added to “${t.name_of(id)}”: another one was open by then."); return }
     let .Some(o) = t.open else { return }; let at = c.at; let kind = if is_still(asset) { "image" } else { words_of(probed,"kind") }; if kind == "" { kind = if automedia.library.flag(probed,"hasVideo") { "video" } else if automedia.library.flag(probed,"hasAudio") { "audio" } else { "image" } }
-    let long = number(probed,"durationSeconds"); if long <= 0.0 { long = number(probed,"duration") }; if long <= 0.0 { long = if c.all > 1 { 3.0 } else { std.num.min<f64>(5.0,std.num.max<f64>(1.0,o.seconds-at)) } }
+    let long = number(probed,"durationSeconds"); if long <= 0.0 { long = number(probed,"duration") }; if o.still() { at = 0.0; if kind == "image" { long = o.seconds } }; if long <= 0.0 { long = if c.all > 1 { 3.0 } else { std.num.min<f64>(5.0,std.num.max<f64>(1.0,o.seconds-at)) } }
     let lane: u64 = 0; for l in o.layers { lane = std.num.max<u64>(lane,l.lane+1) }; if c.lane is .Some(n) { lane = n }
     let id = "layer-${t.ms}"; if c.done > 0 { id = "$id-${c.done}" }; let mute = kind == "image"
     let raw = "{\"id\":${quoted(id)},\"kind\":${quoted(kind)},\"asset\":${quoted(asset)},\"name\":${quoted(name)},\"color\":\"${if kind == "audio" { "#22a06b" } else { "#3b82f6" }}\",\"start\":0,\"duration\":0,\"trimStart\":0,\"rate\":1,\"volume\":1,\"mute\":$mute,\"lane\":$lane}"
@@ -327,6 +355,7 @@ fn Auto.settles(mut t: Auto, mut k: auto.look.Look) -> bool {
         t.went_for += 1; news = true; if !t.wall || t.went_for > 4 { t.went = .None }
         else if t.went_for == 4 { if t.open is .Some(o) { if t.numbers.get_cloned(o.id) is .Some(n) { let to = t.hall.spot(hall_id(),n); t.flies(mut k,o,went_id(),to) } } }
     }
+    if t.begins_on(mut k) { news = true }
     if t.leaves { t.leaves = false; if t.open is .Some(o) { if t.numbers.get_cloned(o.id) is .Some(n) { let from = t.hall.spot(hall_id(),n); t.flies(mut k,o,from,small_id()) } } }
     if t.draft is .Some(d) { if !k.has_focus(field_of(d.id)) { let (id,text) = (d.id,d.text.clone()); t.draft = .None; t.enters(mut k,id,text); news = true } }
     if t.out == 0 && t.due.len() > 0 { let w = t.due[0]; t.due = t.due.slice(1,t.due.len()); t.turns_back(mut k,w); news = true }
@@ -353,14 +382,14 @@ impl auto.look.Tool for Auto {
         if t.naming is .Some(_) { b.asks = NOT_NAMED }; if !t.wall { b.home = LIBRARY; if t.open is .Some(_) { b.types = ask_id(); b.types_in = WORDS } }
         if t.running() is .Some(j) { b.done = j.share() } else if t.browser is .Some((got,whole)) { if t.trouble is .None { b.done = std.num.max<f32>(0.01,got.to_f32()/std.num.max<u64>(1,whole).to_f32()) } }
         if t.wall { b.detail = t.fetching(); b.name = if t.trash is .Some(_) { "Deleted" } else if t.fresh { "New" } else { "" }; if t.hall.chosen.len() == 0 { b.types = auto.wall.strip_words(auto.look.id("strip")); b.types_in = LOOKED } }
-        else if t.open is .Some(o) { b.before = BEFORE; b.after = AFTER; b.name = o.name.clone(); b.detail = if o.still() { "${o.w} × ${o.h}" } else { length_of(o.seconds) } }
+        else if t.open is .Some(o) { b.reopen = OPEN; b.item = t.numbers.get_cloned(o.id); b.before = BEFORE; b.after = AFTER; b.name = o.name.clone(); b.detail = if o.still() { "${o.w} × ${o.h}" } else { length_of(o.seconds) } }
         if t.news is .Some((id,_)) { if id != "" && !t.is_open(id) { b.news = "Your agent answered"; b.show = SHOW_NEWS } }
         if b.news == "" { b.news = t.newer.calls(); if b.news != "" { b.show = UPDATES } }; if t.newer.open { b.asks = LATER }
         b
     }
     fn draw(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
         if t.wall { t.library_wall(k,mut v); return }
-        let open = t.panel != 0 && t.open is .Some(_); let tall = t.tape_tall(k); let which = if t.panel != 0 { t.panel } else { t.last_panel }
+        let open = t.panel != 0 && t.open is .Some(_); let tall = t.strip_now(k); let which = if t.panel != 0 { t.panel } else { t.last_panel }
         auto.look.beside(mut v,k,open,which,{ mut v => t.stage(k,mut v,k.work_wide(open),k.h-auto.look.size.BAR-tall) },{ mut v, w =>
             match which { VALUES => t.values(k,mut v,w), REMARKS => t.remarks(k,mut v,w), _ => t.exporting(k,mut v,w) }
         },true)
@@ -384,9 +413,10 @@ impl auto.look.Tool for Auto {
                 _ => t.pulls(mut k,id,touch)
             }
             .Nth { id, n } => match id {
-                OPEN => if n < t.rows.len() { let to = t.rows[n].id.clone(); t.to(to) }
+                // what the search found, and the way forward
+                OPEN => { let to = ""; for r in t.rows { if r.n == n { to = r.id.clone() } }; if to != "" { t.to(to) } }
                 READ => if t.open is .Some(o) { if n < o.said.len() { let r = o.said[n].id.clone(); t.reads(mut k,r) } }
-                FORMAT => if n < FORMATS.len() { t.format = FORMATS[n].0.clone() }
+                FORMAT => if n < FORMATS.len() { t.format = FORMATS[n].0.clone(); if t.begun is .None { t.job = "" } }
                 MADE => t.made_at = if t.made_at == .Some(n) { .None } else { .Some(n) }
                 _ => if id >= KNOB { t.knob(mut k,id-KNOB,n) }
             }
@@ -413,7 +443,7 @@ impl auto.look.Tool for Auto {
     fn menu(t: Auto, k: auto.look.Look, which: u32) -> Vec<auto.look.Item> { t.menus(k,which) }
     fn find(t: Auto, words: str) -> Vec<auto.look.Found> {
         let l: Vec<auto.look.Found> = []
-        for i in 0..t.rows.len() { if auto.look.says("${t.rows[i].name} ${t.rows[i].id}",words) { l.push(auto.look.Found { id: OPEN, n: i, name: t.rows[i].name.clone(), detail: length_of(t.rows[i].seconds), picture: t.thumbs.get_cloned(t.rows[i].n) ?? ui.ImageId.none() }) } }
+        for i in 0..t.rows.len() { if auto.look.says("${t.rows[i].name} ${t.rows[i].id} ${kind_words(t.rows[i].kind)}",words) { l.push(auto.look.Found { id: OPEN, n: t.rows[i].n, name: t.rows[i].name.clone(), detail: if t.rows[i].kind == "image" { "Image" } else { length_of(t.rows[i].seconds) }, picture: t.thumbs.get_cloned(t.rows[i].n) ?? ui.ImageId.none() }) } }
         l
     }
 }
@@ -490,14 +520,17 @@ fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
         TRASH => { t.tape.playing = false; t.call(.Trash,"windowTrash","{}"); return }
         NEWEST | BY_NAME | MY_ORDER => { t.sort = id; t.hangs(); return }
         ENTER | EVERY | LEFT | RIGHT | UP | DOWN | LOOK_FOR => { t.walks(mut k,id); return }
+        IS_IMAGE | IS_FILM | IS_SOUND => { t.becomes(if id == IS_IMAGE { "image" } else if id == IS_FILM { "film" } else { "sound" }); return }
         COPY | RENAME | THROW | FIRST => { t.handles(mut k,id); return }
         NAMED => { t.names(mut k); return }
         NOT_NAMED => { t.naming = .None; return }
         STOP => { if t.running() is .Some(j) { t.call(.Nothing,"cancelExport","{\"jobId\":${quoted(j.id)}}") }; return }
         AGAIN => { if t.browser is .Some(_) || t.program == "" { t.browser = .Some((0,0)); t.fetch = "{\"again\":true}" }; t.trouble = .None; if t.open is .None { t.old_rows = true } else { t.stale = true }; t.filmed = ""; t.mixed = ""; return }
         SHOW_NEWS => { if t.news is .Some((id,what)) { let (a,b) = (id.clone(),what.clone()); t.news = .None; if a == "" { t.wants.push(.Reveal { path: b }) } else { if !t.is_open(a) { t.to(a); t.panel = REMARKS } else { t.goes_back(); t.reads(mut k,b) } } }; return }
+        SHOW_LAST => { if t.ready_file != "" { t.wants.push(.Reveal { path: t.ready_file.clone() }) }; return }
         PLAY_LAST => { if t.ready_file != "" { t.wants.push(.Run { path: t.ready_file.clone() }) }; return }
         HEAR => { t.hears = true; return }
+        KEEP_NOW => { t.keeps_now = true; return }
         SOUND => { t.loud = !t.loud; return }
         V_CLEAR => { if t.open is .Some(o) { t.change(mut k,if o.clear() { "It has a ground now" } else { "It is see-through where nothing is" },[o.sets("background",said_json(if o.clear() { "#101014" } else { "transparent" }))]) }; return }
         TOOLS => { t.tools = !t.tools; return }
@@ -515,7 +548,8 @@ fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
         FILES => t.wants.push(.Run { path: o.folder.clone() })
         PICTURE => { t.zoom = 1.0; t.cx = 0.5; t.cy = 0.5; t.zoomed = k.now }
         REAL => { let (_,_,a,_) = fit(o,k.work_wide(t.panel != 0,true),k.h-auto.look.size.BAR-t.tape_tall(k)); t.zoom = std.num.max<f32>(1.0,o.w.to_f32()/(a*k.scale)); t.zoomed = k.now }
-        MAKE => t.makes()
+        MAKE => t.makes(k)
+        WAYS => t.all_ways = true
         PLAY_FILE | SHOW_FILE | COPY_PATH => if t.made_at is .Some(i) { if i < t.made.len() { let path = "${o.folder}/exports/${t.made[i].name}"; if id == PLAY_FILE { t.wants.push(.Run { path }) } else if id == SHOW_FILE { t.wants.push(.Reveal { path }) } else { t.wants.push(.Copy { text: path }); k.tell("Copied.","",0) } } }
         WRITE_BACK => { let r = t.reading.clone(); let id = o.id.clone(); let q = t.takes(id,r) ?? Saying { text: auto.look.Text.of(""), time: t.tape.now, about: r }; at_end(mut k,mut q); t.saying = .Some(q); k.focus_on(ask_id()) }
         DONE | REOPEN | UNSAY => { let r = t.reading.clone(); if id == UNSAY { t.reading = ""; t.does(.Unsay { id: o.id.clone(), remark: r }) } else { t.judges(if id == DONE { "done" } else { "reopen" },r,"") } }
@@ -567,12 +601,12 @@ fn Auto.brings_all(mut t: Auto, mut k: auto.look.Look, paths: Vec<str>) {
     let .Some(o) = t.open else { return }
     // more are dropped while some still come: they go behind those
     if t.coming is .Some(c) { if c.id == o.id { let q = c.clone(); q.all += l.len(); q.files.append_move(l); t.coming = .Some(q); return } }
-    t.group += 1; t.coming = .Some(Coming { id: o.id.clone(), all: l.len(), files: l, group: t.group, at: t.at_time() }); t.comes(mut k,false)
+    t.group += 1; t.coming = .Some(Coming { id: o.id.clone(), all: l.len(), files: l, group: t.group, at: if o.still() { 0.0 } else { t.at_time() } }); t.comes(mut k,false)
 }
 
 // ---- tests
 fn tried() -> Auto {
-    let t = Auto { ready: true, program: "a browser" }; let k = auto.look.Look { w: 1000.0, h: 700.0 }; for i in 0..3u64 { let id = ["a","b","c"][i]; let n = t.number_of(id); t.rows.push(Row { n, id: id.clone(), name: ["One","Two","Three"][i].clone(), w: 1600, h: 900, seconds: 4.0, still: false, at: "$i", approved: false, waiting: 0, answered: 0, busy: false, tune: false }) }
+    let t = Auto { ready: true, program: "a browser" }; let k = auto.look.Look { w: 1000.0, h: 700.0 }; for i in 0..3u64 { let id = ["a","b","c"][i]; let n = t.number_of(id); t.rows.push(Row { n, id: id.clone(), name: ["One","Two","Three"][i].clone(), w: 1600, h: 900, seconds: 4.0, kind: "film", guessed: false, at: "$i", approved: false, waiting: 0, answered: 0, busy: false }) }
     t.take(mut k,layered()); t.hangs(); t
 }
 fn ok() -> std.json.Value { std.json.Value.parse("{}") ?? .Null }

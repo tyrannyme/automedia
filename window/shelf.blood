@@ -25,7 +25,7 @@ fn shelf(aside: str, log: str, host: u64, chores: std.sync.Channel<Chore>, came:
                 for (id,_,_) in all { let _ = came.send(.Strip { id: id.clone(), dots: try { cut_up(std.sys.Fs.read("$folder/$id.jpg")?)? } catch { _ => [] } }); Wake.wake(host) }
             }
             .Picture { said, id, n, data } => { let path = "$aside/automedia-remark-${std.sys.Clock.wall().ns}.png"; let ok = try { std.sys.Fs.write_atomic(path,marked(data,said.at,n)?)?; true } catch { _ => false }; let _ = came.send(.Pictured { said, id, path: if ok { path } else { "" } }); Wake.wake(host) }
-            .Keep { path, text } => { let _ = try std.sys.Fs.write_durable(path,text,.Ordered) }
+            .Keep { path, text } => { let ok = try { std.sys.Fs.write_durable(path,text,.Ordered)?; true } catch { _ => false }; let _ = came.send(.Kept { text, ok }); Wake.wake(host) }
             .Tidy { path } => { let _ = try std.sys.Fs.remove(path) }
             .Run { path } => outside(path,false,log)
             .Reveal { path } => outside(path,true,log)
@@ -76,6 +76,8 @@ fn Auto.state(t: Auto) -> str {
     if words.len() > 0 { l.push("\"words\":[${std.text.join(words,",")}]") }
     "{${std.text.join(l,",")}}\n"
 }
+/// Whether words of a person are in what is kept: then it matters that it reaches the disk.
+fn holds_words(state: str) -> bool { state.contains("\"words\":[") }
 fn Saying.kept(s: Saying, id: str, open: bool) -> str { let (x,y) = s.at ?? (-1.0,-1.0); "{\"of\":${quoted(id)},\"open\":$open,\"text\":${quoted(s.text.text)},\"x\":${num_json(x.to_f64()).encode()},\"y\":${num_json(y.to_f64()).encode()},\"time\":${num_json(s.time).encode()},\"to\":${num_json(s.to).encode()},\"about\":${quoted(s.about)}}" }
 fn said_before(s: std.json.Value) -> Saying { let x = number(s,"x").to_f32(); Saying { text: auto.look.Text.of(words_of(s,"text")), at: if x >= 0.0 { .Some((x,number(s,"y").to_f32())) } else { .None }, time: number(s,"time"), to: number(s,"to"), about: words_of(s,"about") } }
 /// What it was like when the window closed. It says which composition was open, or "".

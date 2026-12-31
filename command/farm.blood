@@ -16,6 +16,7 @@ pub struct Work {
     scale:f64=1.0
     workers: u64
     frame_seconds:u64=1800
+    single:bool=false                    // an image: only the picture at `time`, whatever its length
 }
 
 struct Frame {
@@ -86,7 +87,8 @@ fn draw(mut slot: Option<automedia.devtools.Page>,browser: str,work: Work,doc: a
     try {
         if slot.is_none() { slot = .Some(launch(browser,work.url,doc,work)?) }
         if slot.take() is .Some(page) {
-            let result = try { Frame {bytes:automedia.devtools.capture(mut page,"$index/${doc.fps}",index,png)?} } catch { automedia.devtools.Error {message} => Frame {bytes:[],error:message}, _ => Frame {bytes:[],error:"invalid frame reply"} }
+            let at = if work.single {(work.time*doc.fps.to_f64()).round().to_u64()} else {index}
+            let result = try { Frame {bytes:automedia.devtools.capture(mut page,"$at/${doc.fps}",at,png)?} } catch { automedia.devtools.Error {message} => Frame {bytes:[],error:message}, _ => Frame {bytes:[],error:"invalid frame reply"} }
             slot = .Some(move page)
             return result
         }
@@ -188,6 +190,7 @@ fn render(work: Work) -> str
     let doc = automedia.library.get(root,work.id)?
     let media = automedia.library.media(root,work.id)?
     let browser = browser(work.library)?
+    if work.format=="kind" { return std.json.encode(kind_seen(work,browser,doc,media)?) }
     if work.format=="validate" || work.format=="png" || work.format=="thumbnail" || work.format=="seam" {
         let page = launch(browser,work.url,doc,work)?
         defer automedia.devtools.Pipe.close(page.pipe)
@@ -207,6 +210,7 @@ fn render(work: Work) -> str
         std.sys.Fs.write_atomic(work.output,bytes)?
         return "{}"
     }
+    if work.single {doc.durationSeconds=1.0/doc.fps.to_f64()}
     let ff = if std.os.target() is .Windows { "${work.here}/ffmpeg.exe" } else { "${work.here}/ffmpeg" }
     let audioOnly=work.format=="wav" || work.format=="mp3" || work.format=="ogg"
     let audio=if audioOnly || work.format=="mp4" || work.format=="webm" { mix(work,browser,ff,doc,media)? } else { "" }

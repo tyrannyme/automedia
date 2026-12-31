@@ -152,7 +152,7 @@ fn install(mut store:Store,req:std.json.Cursor,duplicate:bool) -> str
         source.name.push(" copy")
         let names:Vec<str>=[]
         files("$root/$old","",mut names,0)?
-        for part in [".automedia/thumbnail.png","exports/.exports.json",".agent-activity.jsonl"] {
+        for part in [".automedia/thumbnail.png",".automedia/kind.json","exports/.exports.json",".agent-activity.jsonl"] {
             if std.sys.Fs.exists(safe(root,"$old/$part")?)? { names.push(part.clone()) }
         }
         for path in names {
@@ -183,12 +183,12 @@ fn install(mut store:Store,req:std.json.Cursor,duplicate:bool) -> str
     }
     let op=if replace {"replace_composition"} else {"create_composition"}
     let detail="{\"name\":${std.json.encode(doc.name)}}"
-    std.sys.Fs.write_atomic("$folder/composition.json","${std.json.encode_pretty(doc)}\n")?
+    std.sys.Fs.write_atomic("$folder/composition.json","${kept(doc)}\n")?
     let log="$folder/.agent-activity.jsonl"
     let history=std.sys.Fs.read_text(log) ?? ""
     std.sys.Fs.write_atomic(log,"$history{\"at\":\"${doc.updatedAt}\",\"operation\":\"$op\",\"compositionId\":\"$id\",\"detail\":$detail}\n")?
     edit.changes.push(Change {path:id.clone(),kind:"install"})
     commit(edit)?
     announce(mut store,id,op,detail)
-    if duplicate {std.json.encode(doc)} else {"{\"composition\":${std.json.encode(doc)},\"catalogMismatch\":$mismatch$backup}"}
+    if duplicate {told(root,doc)} else {"{\"composition\":${told(root,doc)},\"catalogMismatch\":$mismatch$backup}"}
 }
