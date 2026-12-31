@@ -27,6 +27,7 @@ import {
   type FFEncoderCodec,
 } from "node-av";
 import { AppError } from "@shared/errors.ts";
+import { openChromiumVp9Encoder } from "./chromium-vp9.ts";
 
 export type EncodedFrame = {
   data: Uint8Array;
@@ -72,6 +73,13 @@ function h264Level(width: number, height: number, fps: number) {
   return { level: fit.level, maxrate: String(fit.bitrate), bufsize: String(fit.buffer) };
 }
 
+/** 40 at quality 1, 15 at 100, on VP9's 0-63 scale. */
+function vp9Quantizer(quality: number): number {
+  return Math.round(40 - (quality - 1) * (25 / 99));
+}
+
+const vp9Codec = "vp09.00.41.08";
+
 /**
  * H.264 for MP4: NVENC on a machine that has it, x264 otherwise. VP9 for
  * WebM. Both hold a constant quality that follows the export's, so busy
@@ -88,8 +96,7 @@ export function encoderChoices(
   fps: number,
 ): EncoderChoice[] {
   if (format === "webm") {
-    // 40 at quality 1, 15 at 100, on VP9's 0-63 scale.
-    const crf = String(Math.round(40 - (quality - 1) * (25 / 99)));
+    const crf = String(vp9Quantizer(quality));
     return [
       {
         name: FF_ENCODER_LIBVPX_VP9,
@@ -245,11 +252,21 @@ export async function openFrameEncoder(
   fps: number,
   transparent = false,
 ): Promise<FrameEncoder> {
+  if (format === "webm" && process.platform === "win32") {
+    return openChromiumVp9Encoder({
+      codec: vp9Codec,
+      quantizer: vp9Quantizer(quality),
+      width,
+      height,
+      fps,
+      transparent,
+    });
+  }
   const { context: encoder } = await openEncoder(format, quality, width, height, fps, transparent);
   const output = new Packet();
   output.alloc();
   // H.264 names its profile and level in the SPS of the first keyframe.
-  let codec = format === "webm" ? "vp09.00.41.08" : "";
+  let codec = format === "webm" ? vp9Codec : "";
   let next = 0;
 
   const drain = async (): Promise<EncodedFrame[]> => {
