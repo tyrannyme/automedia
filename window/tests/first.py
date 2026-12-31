@@ -54,7 +54,7 @@ def first(folder, pictures):
             return part() and part().stat().st_size > SIZE // 2
         job.until(half_way, 30)
         engine.kill(); engine.wait()
-        assert w.wait(60) == 0, (folder / "first.log").read_text()
+        assert w.wait(60) == 0, [l for l in (folder / "screen.log").read_text().splitlines() if l.startswith(("Step", "waited"))]
         there = next((library / "cache/chromium").glob("*/chrome-headless-shell"))
         assert os.access(there, os.X_OK) and not part(), "it isn't unpacked"
         with tempfile.TemporaryDirectory() as t:
