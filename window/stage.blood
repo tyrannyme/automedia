@@ -2,6 +2,8 @@
 namespace automedia.window
 
 fn stage_id() -> ui.Id { auto.look.work().child("stage") }
+/// Words that are there already: the cursor stands after them.
+fn words_put(mut k: auto.look.Look, s: str) -> auto.look.Text { let t = auto.look.Text.of(s); let _ = t.edit(mut k,WORDS,.Go { at: s.len(), keep: false }); t }
 fn ask_id() -> ui.Id { auto.look.ask_words(stage_id().child("ask at"),"ask") }
 
 /// Where the whole picture stands in a room of `w` by `h`: as big as fits. A small one grows to twice its size at most.
@@ -111,7 +113,7 @@ fn ago_ms(now: u64, then: u64) -> str {
 fn Auto.says(mut t: Auto, mut k: auto.look.Look, at: Option<(f32,f32)>) {
     let was = if t.saying is .Some(s) { s.clone() } else { Saying { text: auto.look.Text.of("") } }; let (a,b) = t.tape.stretch ?? (t.tape.now,0.0)
     if was.about == "" { was.time = if t.tape.stretch is .Some(_) { a } else { t.at_time() }; was.to = b; if at is .Some(p) { was.at = .Some(p) } }
-    if t.trouble is .Some(q) { if q.what == .Page && was.text.is_empty() { was.text = auto.look.Text.of("It can’t be drawn: ${q.why}") } }
+    if t.trouble is .Some(q) { if q.what == .Page && was.text.is_empty() { was.text = words_put(mut k,"It can’t be drawn: ${q.why}") } }
     t.reading = ""; t.tape.playing = false; t.saying = .Some(was); k.focus_on(ask_id())
 }
 /// The beginning of the picture that is up.

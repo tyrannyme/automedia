@@ -69,5 +69,5 @@ fn Auto.remembers(mut t: Auto, text: str) -> str {
 /// The one that was open is there again: back to its time, and to what was being said.
 fn Auto.resumes(mut t: Auto, mut k: auto.look.Look) {
     let v = std.mem.replace(mut t.was,.Null); if v is .Null || !t.is_open(words_of(v,"open")) { return }; t.tape.go(number(v,"time")+0.0001)
-    if part(v,"saying") is .Object { .. } { let s = part(v,"saying"); let x = number(s,"x").to_f32(); t.saying = .Some(Saying { text: auto.look.Text.of(words_of(s,"text")), at: if x >= 0.0 { .Some((x,number(s,"y").to_f32())) } else { .None }, time: number(s,"time"), to: number(s,"to"), about: words_of(s,"about") }); k.focus_on(ask_id()) }
+    if part(v,"saying") is .Object { .. } { let s = part(v,"saying"); let x = number(s,"x").to_f32(); t.saying = .Some(Saying { text: words_put(mut k,words_of(s,"text")), at: if x >= 0.0 { .Some((x,number(s,"y").to_f32())) } else { .None }, time: number(s,"time"), to: number(s,"to"), about: words_of(s,"about") }); k.focus_on(ask_id()) }
 }
