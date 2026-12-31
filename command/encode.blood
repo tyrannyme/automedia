@@ -17,17 +17,52 @@ fn args(mut cmd: std.sys.Command, values: Vec<str>) {
     for value in values { std.sys.arg(mut cmd,value) }
 }
 
-fn level(mut cmd: std.sys.Command, job: Job) {
-    let blocks = ((job.width+15)/16)*((job.height+15)/16)
-    let rate = blocks*job.fps
-    let levels: Vec<(u64,u64,str,str,str)> = [(8192,245760,"4.1","62500000","78125000"),(8704,522240,"4.2","62500000","78125000"),
-                (36864,983040,"5.1","300000000","300000000"),(36864,2073600,"5.2","300000000","300000000")]
-    for row in levels {
-        if blocks <= row.0 && rate <= row.1 {
-            args(mut cmd,["-level:v",row.2.clone(),"-maxrate",row.3.clone(),"-bufsize",row.4.clone()])
-            return
+// The quality dial controls both detail and the rate ceiling. CRF alone
+// spends disproportionately on moving grain. A one-second VBV lets key
+// frames borrow bits without lowering the quality of simple fades.
+// Columns are quality, x264 CRF and maximum bits per 1,000 pixels per frame.
+fn h264_quality(q:u64) -> (f64,f64) {
+    let knots:Vec<(u64,f64,f64)>=[
+        (1,31.0,40.0), (20,26.75,60.0), (40,22.0,95.0), (60,18.0,140.0),
+        (70,15.5,195.0), (80,13.0,265.0), (90,10.0,440.0), (100,3.0,700.0)
+    ]
+    for i in 1..knots.len() {
+        let (hi,crf,rate)=knots[i]
+        if q<=hi {
+            let (lo,previous,lower)=knots[i-1]
+            let t=(q-lo).to_f64()/(hi-lo).to_f64()
+            return (previous+(crf-previous)*t,lower+(rate-lower)*t)
         }
     }
+    (3.0,700.0)
+}
+
+fn h264_rate(mut cmd:std.sys.Command,job:Job) {
+    let (crf,density)=h264_quality(job.quality)
+    let blocks=((job.width+15)/16)*((job.height+15)/16)
+    let levels:Vec<(u64,u64,str,u64)>=[
+        (8192,245760,"4.1",62500000),(8704,522240,"4.2",62500000),
+        (36864,983040,"5.1",300000000),(36864,2073600,"5.2",300000000)
+    ]
+    let rate=(job.width.to_f64()*job.height.to_f64()*job.fps.to_f64()*density/1000.0).round().clamp(64000.0,1000000000.0).to_u64()
+    for row in levels {
+        if blocks<=row.0 && blocks*job.fps<=row.1 {
+            if rate>row.3 {rate=row.3}
+            args(mut cmd,["-level:v",row.2.clone()])
+            break
+        }
+    }
+    args(mut cmd,["-crf","$crf","-maxrate","$rate","-bufsize","$rate"])
+}
+
+test "MP4 quality increases detail and rate together" {
+    for q in 2..101 {
+        let (previous,lower)=h264_quality(q-1)
+        let (crf,rate)=h264_quality(q)
+        assert crf<previous && rate>lower
+    }
+    let (crf,rate)=h264_quality(80)
+    assert crf==13.0 && rate==265.0
 }
 
 pub fn command(executable: str, job: Job) -> std.sys.Command fails { Error } {
@@ -56,9 +91,8 @@ pub fn command(executable: str, job: Job) -> std.sys.Command fails { Error } {
     match job.format {
         "mp4" => {
             // Keep the software path even when hardware encoding is available.
-            let crf = if q<=80 { 38-((q-1)*26+39)/79 } else { 12-((q-80)*4+9)/20 }
-            args(mut cmd,["-c:v","libx264","-preset","veryfast","-x264-params","aq-mode=3:aq-strength=0.25:chroma-qp-offset=-3","-profile:v","high","-crf","$crf","-bf","2","-movflags","+faststart","-c:a","aac","-b:a","192k"])
-            level(mut cmd,job)
+            args(mut cmd,["-c:v","libx264","-preset","veryfast","-x264-params","aq-mode=3:aq-strength=0.25:chroma-qp-offset=-3","-profile:v","high","-bf","2","-movflags","+faststart","-c:a","aac","-b:a","192k"])
+            h264_rate(mut cmd,job)
         }
         "webm" => {
             let crf = 40-((q-1)*25+49)/99
