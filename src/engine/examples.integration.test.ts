@@ -744,6 +744,23 @@ window.measured = [text.getBBox().width, text.getComputedTextLength(), text.getB
     }
   }, 180_000);
 
+  it("waits for module evaluation before the first seek", async () => {
+    const composition = await writeSpec(context.store, {
+      name: "Delayed renderer",
+      description: "",
+      settings: { width: 320, height: 180, fps: 10, durationSeconds: 1 },
+      body: "",
+      css: "",
+      js: `await window.automedia.ready();
+await new Promise(resolve => setTimeout(resolve, 250));
+window.automedia.registerRenderer(({ frame }) => {
+  document.body.style.background = frame === 5 ? "lime" : "red";
+});`,
+    });
+    const png = await exportFile(composition, "png", { timeSeconds: 0.5 });
+    expect(pixel(await decodeRgba(png.filePath), 320, 160, 90)).toEqual([0, 255, 0, 255]);
+  }, 60_000);
+
   it("renders a deterministic vGPU shader through validation and export", async () => {
     const composition = await write("vgpu-shader");
     const report = await validateComposition(

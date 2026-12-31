@@ -122,18 +122,12 @@ export const controllerSource = String.raw`
     while (performance.now() < deadline) {
       const runtimes = nestedRuntimes();
       if (runtimes.length === frames.length) {
-        await Promise.all(
-          runtimes.map((runtime) =>
-            Promise.race([
-              runtime.ready(),
-              new Promise((resolve) => window.setTimeout(resolve, 5000)),
-            ]),
-          ),
-        );
+        await Promise.all(runtimes.map((runtime) => runtime.scriptsReady()));
         return;
       }
       await new Promise((resolve) => window.setTimeout(resolve, 16));
     }
+    throw new Error("Timed out loading a composition frame");
   }
 
   function disposeMedia() {
@@ -491,7 +485,8 @@ export const controllerSource = String.raw`
 
   async function waitForPageReady() {
     const deadline = performance.now() + 5000;
-    while (document.readyState !== "complete" && performance.now() < deadline) {
+    while (document.readyState !== "complete") {
+      if (performance.now() >= deadline) throw new Error("Timed out loading the composition");
       await new Promise((resolve) => window.setTimeout(resolve, 16));
     }
     await new Promise((resolve) => window.setTimeout(resolve, 0));
@@ -566,6 +561,27 @@ export const controllerSource = String.raw`
         });
       }
       return state.readyPromise;
+    },
+    // The load event fires before top-level await finishes. Import the same
+    // URLs in this frame's module map to wait for evaluation without running
+    // scripts twice. A block can itself await ready(), so only its parent
+    // waits for both readiness and evaluation.
+    async scriptsReady() {
+      await automedia.ready();
+      const modules = Array.from(document.scripts).filter(
+        (script) => script.type === "module" && script.src,
+      );
+      let timer;
+      try {
+        await Promise.race([
+          Promise.all(modules.map((script) => import(script.src).catch(reportScriptError))),
+          new Promise((_, reject) => {
+            timer = window.setTimeout(() => reject(new Error("Timed out waiting for module scripts")), 30000);
+          }),
+        ]);
+      } finally {
+        window.clearTimeout(timer);
+      }
     },
     seek(timeSeconds, frame) {
       state.latestSeekMessage = null;
