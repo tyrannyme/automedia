@@ -75,8 +75,8 @@ build() (
         --enable-muxer=gif,image2,image2pipe,mp3,mp4,null,ogg,pcm_f32le,pcm_s16le,rawvideo,wav,webm,webp \
         --enable-filter=adelay,aformat,amix,anull,apad,aresample,asetpts,atrim,atempo,colorspace,format,fps,null,palettegen,paletteuse,scale,setpts,split,trim,volume
       make -j"$jobs" ffmpeg"$suffix"
-      cp "ffmpeg$suffix" "$dist/"
-      "${cross}strip" "$dist/ffmpeg$suffix"
+      # A running encoder may still map the previous binary.
+      "$here/parts/tools/publish" "$dist/ffmpeg$suffix" install -m755 -s --strip-program="${cross}strip" "ffmpeg$suffix"
       cp config_components.h "$dist/notices/ffmpeg/"
       touch .done
       return ;;
@@ -96,6 +96,5 @@ build() (
 )
 for dep in zlib libogg libvorbis opus lame libwebp x264 libvpx ffmpeg; do build "$dep"; done
 # Keep the exact, unmodified inputs and the recipe together beside the binary.
-tar czf "$dist/codec-source.tar.gz" -C "$here" build-codecs codecs.sha256 -C "$base" "${inputs[@]}"
+tar czf "$dist/codec-source.tar.gz" -C "$here" build-codecs codecs.sha256 parts/tools/publish parts/NOTICE.md -C "$base" "${inputs[@]}"
 wc -c "$dist/ffmpeg$suffix"
-
