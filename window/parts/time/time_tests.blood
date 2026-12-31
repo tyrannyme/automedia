@@ -75,3 +75,11 @@ test "seeing all of it shows both ends, wherever the needle stands" {
         let t = film(long); t.go(long*part); let now = t.now; let _ = t.run(100,100+WHOLE); assert t.now == now && t.x(0.0) >= 0.0 && t.x(long) <= 960.0 && t.x(long)-t.x(0.0) > 440.0
     } }
 }
+test "at two hours the frame on the strip can still be held, and comes along without a jump" {
+    let t = film(7200.0); let k = look(); let foot = t.foot_top(k); t.go(3600.0); let (a,b) = t.sight(); assert b-a == 24.0
+    let _ = t.touch(mut k,hand(.Down,a+3.0,foot+44.0)); assert t.now == 3600.0
+    let _ = t.touch(mut k,hand(.Drag,a+13.0,foot+44.0)); assert std.f64.abs(t.now-3675.0) < 0.01; let _ = t.touch(mut k,hand(.Up,a+13.0,foot+44.0)); assert std.f64.abs(t.now-3675.0) < 0.01
+    // a click in it still goes to the spot
+    let _ = t.touch(mut k,hand(.Down,480.0,foot+44.0)); let _ = t.touch(mut k,hand(.Up,480.0,foot+44.0)); assert std.f64.abs(t.now-3600.0) < 0.01
+    let _ = t.touch(mut k,hand(.Move,480.0,foot+46.0)); assert k.at_foot; let _ = t.touch(mut k,hand(.Move,480.0,60.0)); assert !k.at_foot
+}

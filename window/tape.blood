@@ -97,7 +97,9 @@ fn Auto.time(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32) {
 /// What to do here at the left, the answers at the right. The button and the times are the tape's own, in the middle.
 fn Auto.foot(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32, film: bool) {
     let mid = 26.0f32; let cx = std.f32.round(w*0.5)
-    let all = t.answers(k,mut v,if film { w-cx-32.0-(if k.w > 1100.0 { 80.0 } else { 46.0 }) } else { w*0.6 })
+    // they stand clear of the whole length, however long that is
+    let long = std.f32.ceil(v.measure_text(auto.time.clock(t.tape.long,if t.tape.long < 10.0 { 1 } else { 0 }),auto.look.font(auto.look.type.BODY)))
+    let all = t.answers(k,mut v,if film { w-cx-32.0-8.0-long } else { w*0.6 })
     let wide = 8.0f32; for a in all { wide += auto.look.answer_wide(mut v,a.name)+auto.look.gap.ANSWERS }
     v.stack("in",ui.Box { w: .Fixed(w), h: .Fixed(FOOT-10.0) }) { mut v =>
         let room = if film { cx-110.0 } else { w-wide-24.0 }
@@ -121,8 +123,8 @@ fn Auto.answers(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, room: 
         else if o.empty() { [[answer("say",icon,"Say what to make",.Mark,SAY)]] }
         else if o.approved {
             let ok: Answer = answer("approve",auto.look.icon.APPROVE,"Approved",.Given,APPROVE); let out: Answer = answer("export",auto.look.icon.FOLDER,"Export",.Plain,EXPORT)
-            [[answer("say",icon,"Say what to change",.Mark,SAY),ok.clone(),out.clone()],[answer("say",icon,"Say it",.Mark,SAY),ok.clone(),out.clone()],[ok,out]]
-        } else { [[answer("say",icon,"Say what to change",.Mark,SAY),answer("approve",auto.look.icon.APPROVE,"Approve",.Plain,APPROVE)],[answer("say",icon,"Say it",.Mark,SAY),answer("approve",auto.look.icon.APPROVE,"Approve",.Plain,APPROVE)]] }
+            [[answer("say",icon,"Say what to change",.Mark,SAY),ok.clone(),out.clone()],[answer("say",icon,"Say it",.Mark,SAY),ok.clone(),out.clone()],[ok,out.clone()],[out]]
+        } else { [[answer("say",icon,"Say what to change",.Mark,SAY),answer("approve",auto.look.icon.APPROVE,"Approve",.Plain,APPROVE)],[answer("say",icon,"Say it",.Mark,SAY),answer("approve",auto.look.icon.APPROVE,"Approve",.Plain,APPROVE)],[answer("approve",auto.look.icon.APPROVE,"Approve",.Plain,APPROVE)]] }
     for s in sets { let w = 8.0f32; for a in s { w += auto.look.answer_wide(mut v,a.name)+auto.look.gap.ANSWERS }; if w <= room { return s.clone() } }
     sets[sets.len()-1].clone()
 }

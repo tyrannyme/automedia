@@ -27,7 +27,6 @@ enum For {
     /// A new composition, a copy, or one from a project file.
     Made { say: str }
     Saved { path: str }
-    Examples
     Trash
     Exports { id: str }
     Export { id: str }

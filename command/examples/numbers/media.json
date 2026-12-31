@@ -1,0 +1,19 @@
+{
+  "tracks": [
+    {
+      "id": "picture",
+      "kind": "block",
+      "asset": "picture",
+      "name": "The picture",
+      "color": "#3B82F6",
+      "start": 0,
+      "duration": 6,
+      "trimStart": 0,
+      "rate": 1,
+      "volume": 1,
+      "mute": true,
+      "lane": 0
+    }
+  ],
+  "markers": []
+}

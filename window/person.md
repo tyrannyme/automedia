@@ -12,33 +12,33 @@ Everything 0.8.0 lets a person do, how often they need it, and its place in this
 | One picture back or on | Often | ← and →, Menu and Search |
 | To the start, to the end | Often | Home and End, Menu and Search |
 | Look closer at time, see more of it | Often | The wheel on the tape, + and − |
-| See the parts and layers | Often | Screen: under the needle. All layers is one step |
+| See the parts and layers | Often | Screen: under the needle. Layers (L), at the bottom left, shows all of them |
 | Repeat | Sometimes | One step: More tools. R |
 | See whether the end meets the start | Sometimes | Screen: while it repeats, the tape shows the end before the start |
-| Sound on or off | Sometimes | One step: More tools |
-| Picture at its real size, bigger, whole again | Sometimes | The wheel on the picture. Menu and Search |
+| Sound on or off | Sometimes | One step: More tools. Shift M |
+| Picture at its real size, bigger, whole again | Sometimes | The wheel on the picture, 1 and F. Menu and Search |
 | Full screen | Sometimes | F11, Menu and Search |
 
 ## Say it: the reason to open the window
 
 | What | Often | Place |
 |---|---|---|
-| Say what to change, about a spot, a moment or a stretch | Always | Screen: click the picture, or Say what to change. **New: 0.8.0 had no way to tell an agent anything** |
-| Approve | Always | Screen. **New** |
-| Read what was said, and what the agent did about it | Often | One step: More tools, Remarks |
+| Say what to change, about a spot, a moment or a stretch | Always | Screen: click the picture, or beside it for the whole; Say what to change (S); or just type. **New: 0.8.0 had no way to tell an agent anything** |
+| Approve | Always | Screen, Ctrl Enter. No single letter approves, sends, deletes or exports. **New** |
+| Read what was said, and what the agent did about it | Often | Screen: Remarks (D), at the bottom left |
 | See what agents did, and go there | Sometimes | One step: More tools, What happened |
 
 ## Change by hand
 
 | What | Often | Place |
 |---|---|---|
-| Change a value the composition offers | Often | One step: Values (V) |
-| Name, size, pictures a second, length, ground | Sometimes | One step: Values |
+| Change a value the composition offers | Often | Screen: Values (V), at the bottom left |
+| Name, size, pictures a second, length, ground | Sometimes | The same |
 | Move a layer, pull its ends, put it on another row | Sometimes | On the tape. Edges snap; Alt doesn't |
 | Delete, delete and close the gap, copy, cut in two at the needle | Sometimes | Right click on the layer, Del, Menu and Search |
 | A layer’s name, start, length, speed, volume, mute | Sometimes | Click it, then Values shows it |
-| Markers: add, name, move, delete | Sometimes | They name the parts. Click a part's name; Menu and Search add one |
-| Add a picture, video or sound | Sometimes | Drop the file on the window. Menu and Search |
+| Markers: add, name, move, delete | Sometimes | They name the parts. Click a part's name; Ctrl M names what begins at the needle |
+| Add a picture, video or sound | Sometimes | Drop the file on the window. One step: More tools, Add a file (Ctrl I) |
 | Undo, redo, for all of the above | Often | Screen, once there is something to undo. Ctrl Z |
 
 ## Make files
@@ -55,11 +55,11 @@ Everything 0.8.0 lets a person do, how often they need it, and its place in this
 
 | What | Often | Place |
 |---|---|---|
-| See all, open one | Always | One step: All compositions (Backspace). Arrows by the name go to the next one |
+| See all, open one | Always | Screen: ‹ All compositions, beside Menu (Backspace). Arrows by the name go to the next one |
 | Search | Often | Ctrl K anywhere. On the wall, just type |
 | Sort: newest, name | Sometimes | The panel beside the wall |
 | Put in an order of your own | Rarely | Right click, Put first in my order |
-| New: empty, or from an example | Rarely | Menu and Search. Screen while the library is empty |
+| New: an empty one, or one of six moving pictures to begin with | Rarely | On the wall, New (Ctrl N) |
 | Copy, rename, delete | Rarely | Right click, Menu and Search. Delete can be undone; What was deleted brings back older ones |
 | Go between the last two | Sometimes | Ctrl Tab |
 

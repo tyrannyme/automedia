@@ -1,0 +1,37 @@
+{
+  "controls": [
+    {
+      "id": "land",
+      "type": "color",
+      "label": "The land",
+      "value": "#7fa650"
+    },
+    {
+      "id": "sea",
+      "type": "color",
+      "label": "The water",
+      "value": "#3a86a8"
+    },
+    {
+      "id": "sky",
+      "type": "color",
+      "label": "The sky",
+      "value": "#14162b"
+    },
+    {
+      "id": "sun",
+      "type": "range",
+      "label": "Where the light is",
+      "value": -35,
+      "min": -120,
+      "max": 120,
+      "step": 1
+    },
+    {
+      "id": "moon",
+      "type": "toggle",
+      "label": "A moon",
+      "value": true
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+[
+  {
+    "id": "title",
+    "name": "Saturday market",
+    "description": "A title for a film: letters fall in, and fruit rolls under them. HTML and canvas."
+  },
+  {
+    "id": "pattern",
+    "name": "Turning tiles",
+    "description": "A pattern that never ends: its last picture meets its first. Canvas."
+  },
+  {
+    "id": "numbers",
+    "name": "Books we read",
+    "description": "A chart that builds itself from numbers.json. Canvas."
+  },
+  {
+    "id": "planet",
+    "name": "A small planet",
+    "description": "A turning planet with clouds and a moon. Three.js."
+  },
+  {
+    "id": "tune",
+    "name": "Music box",
+    "description": "A tune, and a picture that follows its notes. Strudel and canvas."
+  },
+  {
+    "id": "poster",
+    "name": "Kite day",
+    "description": "A poster: one picture that doesn't move. SVG."
+  }
+]

@@ -36,7 +36,7 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     let t = Auto { place: "http://127.0.0.1:$port", library: library.clone(), tool: place.install.bundle.clone(), old_rows: true }
     if program == "" { t.trouble = .Some(Trouble { what: .Browser, why: "It could not be fetched." }) }
     let memory = std.path.join(library,"window.json"); let last = t.remembers(try { std.sys.Fs.read_text(memory)? } catch { _ => "" })
-    let first = if a.open != "" { a.open.clone() } else { last }; if first != "" { t.to(first) } else { t.wall = true }; t.call(.Examples,"listExamples","{}")
+    let first = if a.open != "" { a.open.clone() } else { last }; if first != "" { t.to(first) } else { t.wall = true }
     let .Some(w) = auto.look.open("Automedia",a.w,a.h,move t,script) else { return 2 }
     w.app.look.on_picture = true
     let host = if script.len() > 0 { 0 } else { w.sh.host_handle() }
@@ -47,7 +47,7 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     scope {
         let one = fork { line(place,host,calls,came) }; let two = fork { listen(port,host,closing,came) }; let three = fork { tuner(program,aside,here,library,host,tunes,came) }
         let four = fork { std.tasks.parallel_for(painters) { _ => painter(program,host,reel,paint,seen,unpack) } }; let five = fork { std.tasks.parallel_for(READERS) { _ => reader(host,reel,unpack,seen) } }; let six = fork { shelf(aside,log,host,chores,came) }
-        let live = Live { off: script.len() > 0, file: if a.file != "" { what } else { "" }, mute: a.mute || script.len() > 0, painters, measure: a.measure, times: a.times.clone(), memory: memory.clone(), path: Vec.filled<u8>(65536,0) }
+        let live = Live { off: script.len() > 0, file: if a.file != "" { what } else { "" }, mute: a.mute || script.len() > 0, painters, measure: a.measure, times: a.times.clone(), memory: memory.clone(), strips_in: std.path.join(std.path.join(here,"runtime"),"strips"), path: Vec.filled<u8>(65536,0) }
         while true {
             if live.off { live.settle(mut w,calls,came,tunes,seen,chores,paint,unpack,reel) }
             if !w.next() { break }
@@ -77,11 +77,14 @@ fn placed(a: Asked) -> Place needs { std.sys.Fs, std.sys.Env, std.sys.Process } 
     Place { target: automedia.engine.Target { port, library, explicit: true }, install: automedia.engine.Install { bundle: std.path.join(here,if std.os.windows() { "automedia.exe" } else { "automedia" }), version, node: "" } }
 }
 
+/// Small moving pictures: which one on the wall, and the one that is up.
+struct Strip { n: u64, dots: Vec<Dots>, at: Option<u64> = .None }
 /// What goes on between the window and the threads beside it.
 struct Live {
     off: bool
     mute: bool
     painters: u64
+    strips_in: str                       // the folder with what a new one can begin with
     memory: str                          // the file that keeps how the window is
     path: Vec<u8>                        // room for the path of a dropped file
     file: str = ""                      // the file this window was started with
@@ -93,6 +96,7 @@ struct Live {
     done: bool = false
     times: str = ""
     log: Vec<str> = []
+    strips: Vec<Strip> = []              // what moves on the page "New"
     put: Option<u64> = .None             // the picture that goes up now
     holds: u64 = 0                       // since when it waits for pictures before it begins
     waits: u64 = 0                       // questions the engine has not answered yet
@@ -126,6 +130,7 @@ fn Live.send(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channel
     let all = std.mem.replace(mut w.app.tool.calls,[]); l.waits += all.len(); Vec.drain_with(move all) { move c => let _ = calls.send(move c) }
     let more = std.mem.replace(mut w.app.tool.wants,[])
     for x in more { match x.clone() {
+        .Strips => { l.thumbs += 1; let _ = chores.send(.Strips { folder: l.strips_in.clone() }) }
         .Copy { text } => { let _ = auto.desktop.copy(w.sh,text) }
         .Run { path } => { let _ = chores.send(.Run { path }) }
         .Reveal { path } => { let _ = chores.send(.Reveal { path }) }
@@ -147,6 +152,8 @@ fn Live.hear(mut l: Live, mut w: auto.look.Opened<Auto>, chores: std.sync.Channe
         .Back => { if w.app.tool.trouble is .Some(q) { if q.what == .Engine { w.app.tool.trouble = .None } }; w.app.tool.stale = true; w.app.tool.old_rows = true }
         .Sound { turn, pcm, peaks } => if turn == l.tune { l.pcm = move pcm; let wave = auto.time.Wave { rate: 100.0 }; wave.more(peaks.view_of()); w.app.tool.tape.waves = [wave]; l.set = -1.0 }
         .Thumb { n, dots } => { if l.thumbs > 0 { l.thumbs -= 1 }; if dots.w > 0 { let old = w.app.tool.thumbs.get_cloned(n) ?? ui.ImageId.none(); w.app.tool.thumbs.insert(n,w.sh.replace_image(old,dots.px,dots.w,dots.h)) }; if l.thumbs == 0 || l.thumbs%16 == 0 { w.app.tool.hangs() } }
+        .New { all } => { l.strips.clear(); if l.thumbs > 0 { l.thumbs -= 1 }; l.thumbs += all.len(); w.app.tool.examples = all; w.app.tool.hangs() }
+        .Strip { id, dots } => { if l.thumbs > 0 { l.thumbs -= 1 }; if w.app.tool.fresh && dots.len() > 0 { l.strips.push(Strip { n: w.app.tool.number_of("new $id"), dots: move dots }) } }
         .Pictured { said, id, path } => { if l.waits > 0 { l.waits -= 1 }; w.app.tool.does(.Say { id, input: said.json(id,path), picture: path }) }
     }
     w.changed()
@@ -250,7 +257,7 @@ fn Live.round(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channe
     while came.try_recv() is .Ok(c) { l.hear(mut w,chores,move c) }
     l.files(mut w)
     if w.app.tool.wall { if w.place(hall_id()) is .Some(r) {
-        if w.app.tool.hall.stands(.Some(r)) { w.changed() }
+        if w.app.tool.hall.stands(.Some(r)) { w.changed() }; if w.app.tool.sizes(r.w) { w.changed() }
         if w.app.tool.seek is .Some(n) { w.app.tool.seek = .None; w.app.tool.hall.show(mut w.app.look,hall_id(),n); w.changed() }
         if w.app.look.now-l.looked >= 300000000 { l.looked = w.app.look.now; w.app.tool.sees(w.scene.scroll_of(hall_id().child("list")),r.w,r.h) }
     } }
@@ -267,8 +274,21 @@ fn Live.round(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channe
             .Frame => ()
         }
     }
-    l.keeps(mut w,chores)
+    l.strip(mut w); l.keeps(mut w,chores)
     if l.measure > 0.0 { l.measured(mut w,reel) }
+}
+/// The small pictures on the page "New" move, unless less motion is asked for: then each shows one that says much.
+fn Live.strip(mut l: Live, mut w: auto.look.Opened<Auto>) needs { ui.WindowHost } {
+    if !w.app.tool.fresh { if l.strips.len() > 0 { l.strips.clear() }; return }; if l.strips.len() == 0 { return }
+    if w.app.tool.from_new is .Some(n) { w.app.tool.moment = 0.0; for s in l.strips { if s.n == n && s.dots.len() > 1 { w.app.tool.moment = (s.dots.len()*3/5).to_f64()/12.0 } } }
+    let still = w.app.look.still || w.app.look.cuts || w.app.tool.from_new is .Some(_);      // it stands at its best moment while it is made
+    let now = w.app.look.now; let tick = now/83333333; let news = false; let last: u64 = 0
+    for i in 0..l.strips.len() {
+        let many = l.strips[i].dots.len(); if many > 1 { last = 1 }; let at = if still { many*3/5 } else { (many*3/5+tick)%many }; if l.strips[i].at == .Some(at) { continue }
+        l.strips[i].at = .Some(at); let n = l.strips[i].n; let old = w.app.tool.thumbs.get_cloned(n) ?? ui.ImageId.none(); let d = l.strips[i].dots[at]
+        w.app.tool.thumbs.insert(n,w.sh.replace_image(old,d.px,d.w,d.h)); news = true
+    }
+    if news { w.app.tool.hangs(); w.changed() }; if last > 0 && !still { w.app.look.again((83333333-now%83333333)/1000000+1) }
 }
 /// What a browser said went wrong: with the page, or with itself.
 fn told_of(why: str) -> Trouble { let itself = why.starts_with("Could not start") || why.starts_with("The hidden browser") || why.contains("browser closed"); Trouble { what: if itself { .Browser } else { .Page }, why: plain_line(why) } }

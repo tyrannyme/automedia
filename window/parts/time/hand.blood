@@ -2,6 +2,12 @@
 namespace auto.time
 
 fn Time.foot_top(s: Time, k: auto.look.Look) -> f32 { s.tall(k)-1.0-s.foot }
+// The frame on the strip: from where to where the window shows time. In a long film it is wider than that, or no hand could hold it.
+const SIGHT: f32 = 24.0
+fn Time.sight(s: Time) -> (f32,f32) {
+    let W = s.wide(); let q = W.to_f64()/s.long; let a = std.num.max<f32>(0.0,(s.at(0.0)*q).to_f32()); let b = std.num.min<f32>(W,(s.at(W)*q).to_f32()); if b-a >= SIGHT { return (a,b) }
+    let l = std.num.max<f32>(0.0,std.num.min<f32>(W-SIGHT,rnd((s.now*q).to_f32()-SIGHT*0.5))); (l,l+SIGHT)
+}
 // What is under a spot of the tape.
 fn Time.under(s: Time, k: auto.look.Look, x: f32, y: f32) -> What {
     let foot = s.foot_top(k)
@@ -22,7 +28,7 @@ fn Time.under(s: Time, k: auto.look.Look, x: f32, y: f32) -> What {
 fn Time.near_what(s: Time, w: What) -> bool { let _ = s; match w { .Start { id: _ } | .End { id: _ } | .Part { n: _ } => true, _ => false } }
 // The mouse goes over it: its hand, and a tip where words are hidden.
 fn Time.hover(mut s: Time, mut k: auto.look.Look, t: auto.look.Touch, y: f32) {
-    let to = s.under(k,t.x,y); s.over = to; s.spot = t.x
+    let to = s.under(k,t.x,y); s.over = to; s.spot = t.x; k.at_foot = to is .Slide
     let me = ui.key("time tip"); let up = t.top+1.0
     k.hand(me,if s.near_what(to) { .ResizeEW } else if to is .Thing { id: _ } || to is .Remark { n: _ } || to is .Slide { .Pointer } else { .Default })
     match to {
@@ -38,7 +44,7 @@ pub fn Time.touch(mut s: Time, mut k: auto.look.Look, t: auto.look.Touch) -> Hea
     let y = t.y-1.0
     match t.hand {
         .Move => { s.hover(mut k,t,y); .Nothing }
-        .Leave => { s.over = .Nothing; k.tip(ui.NO_KEY,"",.Above,ui.Rect.new(0.0,0.0,0.0,0.0)); k.hand(ui.NO_KEY,.Default); k.again(0); s.moves = true; .Nothing }
+        .Leave => { s.over = .Nothing; k.at_foot = false; k.tip(ui.NO_KEY,"",.Above,ui.Rect.new(0.0,0.0,0.0,0.0)); k.hand(ui.NO_KEY,.Default); k.again(0); s.moves = true; .Nothing }
         .Wheel => s.wheel(k,t)
         .Down => s.down(k,t,y)
         .Drag => s.drag(k,t,y)
@@ -56,7 +62,8 @@ fn Time.down(mut s: Time, k: auto.look.Look, t: auto.look.Touch, y: f32) -> Hear
     if t.middle { what = .Nothing }
     let grab = 0.0f64
     match what {
-        .Slide => { s.press = .Some(Press { what, x: t.x, y, now: s.now, up: s.up, grab }); return s.jump(t.x) }
+        // a hold on the frame pulls it along from where it is; anywhere else it comes to the hand
+        .Slide => { let (a,b) = s.sight(); let held = t.x >= a && t.x <= b; s.press = .Some(Press { what, x: t.x, y, now: s.now, up: s.up, grab: if held { 1.0 } else { 0.0 } }); return if held { .Nothing } else { s.jump(t.x) } }
         .Thing { id } | .Start { id } | .End { id } => {
             if s.thing(id) is .Some(i) { grab = s.at(t.x)-(if what is .End { id: _ } { s.things[i].to } else { s.things[i].from }) }
         }
@@ -68,7 +75,11 @@ fn Time.down(mut s: Time, k: auto.look.Look, t: auto.look.Touch, y: f32) -> Hear
 }
 fn Time.drag(mut s: Time, k: auto.look.Look, t: auto.look.Touch, y: f32) -> Heard {
     let .Some(p) = s.press else { return .Nothing }; s.spot = t.x
-    if p.what is .Slide { return s.jump(t.x) }
+    if p.what is .Slide {
+        if p.grab == 0.0 { return s.jump(t.x) }
+        if !p.moved { if std.f32.abs(t.x-p.x) < 3.0 { return .Nothing }; p.moved = true; s.press = .Some(p) }
+        s.go(p.now+((t.x-p.x)/s.wide()).to_f64()*s.long); return .Went
+    }
     let begins = !p.moved
     if begins {
         if std.f32.hypot(t.x-p.x,y-p.y) < 4.0 { return .Nothing }
@@ -95,7 +106,7 @@ fn Time.dragged(mut s: Time, k: auto.look.Look, t: auto.look.Touch, stage: Stage
 fn Time.let_go(mut s: Time, k: auto.look.Look, t: auto.look.Touch, y: f32) -> Heard {
     let .Some(p) = s.press else { return .Nothing }
     if t.right || t.middle && !p.moved { return .Nothing }
-    if p.what is .Slide { s.press = .None; s.over = s.under(k,t.x,y); return .Went }
+    if p.what is .Slide { if p.grab == 1.0 && !p.moved { let _ = s.jump(t.x) }; s.press = .None; s.over = s.under(k,t.x,y); return .Went }
     if p.moved {
         let heard = match p.what {
             .Nothing | .Foot | .Remark { n: _ } => {

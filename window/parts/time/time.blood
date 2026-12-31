@@ -107,6 +107,7 @@ pub struct Time {
     risen: f32 = 0.0
     spot: f32 = 0.0                      // the mouse
     grown: f32 = 0.0                     // the strip of the whole under the mouse, 0 to 1
+    grows: auto.look.Goes = auto.look.Goes {}
     moves: bool = false
     beat: u64 = 0
 }
@@ -307,7 +308,7 @@ pub fn Time.tick(mut s: Time, mut k: auto.look.Look, w: f32) -> bool {
     let news = w != s.w; s.w = w; let dt = if s.moves && k.now > s.beat { std.f64.min((k.now-s.beat).to_f64()/1.0e9,0.1) } else { 0.0 }; s.beat = k.now
     let was = s.now; let busy = false; let hand = s.press is .Some(_)
     let goal: f32 = if s.over is .Foot || s.over is .Slide || (if s.press is .Some(p) { p.what is .Slide } else { false }) { 1.0 } else { 0.0 }
-    if s.grown != goal { news = true; let by = if k.still { 1.0 } else { (dt/0.09).to_f32() }; s.grown = if s.grown < goal { std.num.min<f32>(goal,s.grown+by) } else { std.num.max<f32>(goal,s.grown-by) }; if s.grown != goal { busy = true } }
+    if s.grows.step(k,goal,auto.look.time.QUICK) { busy = true }; if s.grows.is != s.grown { s.grown = s.grows.is; news = true }
     if s.roll != 0.0 && !hand {
         s.go(s.now+s.roll*dt); s.roll *= std.f64.exp(-(dt/0.35)); busy = true
         if std.f64.abs(s.roll*s.per()) < 14.0 || s.now <= 0.0 || s.now >= s.end() { s.roll = 0.0 }

@@ -1,0 +1,8 @@
+{
+  "name": "Turning tiles",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "durationSeconds": 4,
+  "background": "#1f5c5e"
+}

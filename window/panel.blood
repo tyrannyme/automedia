@@ -135,7 +135,7 @@ fn Auto.remarks(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32
         for closed in [false,true] { for j in 0..o.said.len() {
             let i = o.said.len()-1-j; let s = o.said[i]; if (s.state == "done") != closed { continue }
             let under: Vec<str> = [t.stands_how(s,o.still())]; if s.last() is .Some(a) { under.push("Your agent: ${a.text}") }
-            auto.look.remark(mut v,k,"r$i",i+1,if s.text == "" { "Look at this spot" } else { s.text.clone() },under,t.reading == s.id,w,auto.look.Does { what: .Nth { id: READ, n: i } })
+            auto.look.remark(mut v,k,"r ${s.id}",i+1,if s.text == "" { "Look at this spot" } else { s.text.clone() },under,t.reading == s.id,w,auto.look.Does { what: .Nth { id: READ, n: i } })
         } }
         let l = happened(o.late); if l.len() > 0 { auto.look.section(mut v,"late","What happened",true) { mut v =>
             for i in 0..l.len() { let (what,at) = l[l.len()-1-i].clone(); v.row("a$i",ui.Box { h: .Fixed(auto.look.size.ROW), align: .Center, pad: ui.Insets.xy(10.0,0.0) }) { mut v =>
@@ -153,7 +153,7 @@ fn happened(late: Vec<std.json.Value>) -> Vec<(str,str)> {
             "create_composition" => ("It was made",""), "update_settings" => ("Its size, length or name changed",""), "write_file" => ("Your agent wrote ${file_of(words_of(d,"path"))}","files written"), "delete_file" => ("A file was deleted","files deleted")
             "put_track" => ("A layer changed$its","changes to layers"), "delete_track" => ("A layer was deleted$its","layers deleted"), "put_marker" => ("A part was named","parts named"), "delete_marker" => ("A part lost its name","parts lost their names")
             "put_control" => ("Something you can change was added","values added"), "delete_control" => ("Something you could change is gone","values gone"), "create_block" | "create_music_block" => ("Your agent began a new layer","new layers"), "import_asset" => ("A file was added","files added")
-            "validate" => ("Your agent checked it","checks by your agent"), "start_export" => ("Exported as ${upper(words_of(d,"format"))}",""), "cancel_export" => ("An export was stopped",""), "replace_composition" | "import_composition" => ("Brought in from a file","")
+            "validate" => ("Your agent checked it","checks by your agent"), "start_export" => ("Exported as ${called(words_of(d,"format"))}",""), "cancel_export" => ("An export was stopped",""), "replace_composition" | "import_composition" => ("Brought in from a file","")
             _ => (op.replace("_"," "),"")
         }
         n = if many != "" && op == key { n+1 } else { 1 }; key = op
@@ -161,7 +161,8 @@ fn happened(late: Vec<std.json.Value>) -> Vec<(str,str)> {
     }
     l
 }
-fn upper(s: str) -> str { std.text.ascii_upper_str(s) }
+/// What people call a format.
+fn called(key: str) -> str { for f in FORMATS { if f.0 == key { return f.1.clone() } }; std.text.ascii_upper_str(key) }
 
 // ---- export
 const FORMATS: [(str,str,str); 8] = [("mp4","MP4","Video that plays everywhere"),("webm","WebM","Video, also see-through"),("gif","GIF","Moves in chats, no sound"),("webp","WebP","Smaller than a GIF"),("png","PNG","The picture at the needle"),("mp3","MP3","Only the sound"),("wav","WAV","The sound, untouched"),("ogg","OGG","The sound, small")]
@@ -179,16 +180,20 @@ fn Auto.exporting(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f
     let .Some(o) = t.open else { return }; auto.look.head(mut v,k,"Export","",w,EXPORT); let w = k.list_wide(auto.look.list_in("export"),w)
     auto.look.list(mut v,k,"export") { mut v =>
         auto.look.section(mut v,"as","As what?",false) { mut v => for i in 0..FORMATS.len() {
-            let (key,name,about) = FORMATS[i]; let why = no_way(o,key); let on = t.format == key
+            let (key,name,about) = FORMATS[i]; if key == "mp3" || key == "wav" || key == "ogg" { if !o.sounds() { continue } }; let why = no_way(o,key); let on = t.format == key
             auto.look.row(mut v,k,"f$i",auto.look.icon.NONE,name,if why == "" { about } else { why },on,w,auto.look.Does { what: .Nth { id: FORMAT, n: i }, off: why != "" })
         } }
         auto.look.section(mut v,"go","",false) { mut v =>
             if t.format == "webp" || t.format == "mp3" || t.format == "ogg" { auto.look.slider(mut v,k,"q",QUALITY,"Quality",(t.quality/100.0).to_f32(),"${t.quality.to_u64()}",w,84.0) }
-            v.row("b",ui.Box { h: .Fixed(34.0), align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v => auto.look.button(mut v,k,"make","Make the ${upper(t.format)}",true,auto.look.Does { what: .Run { id: MAKE }, off: t.format == "" || no_way(o,t.format) != "" }) }
+            v.row("b",ui.Box { h: .Fixed(34.0), align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v => auto.look.button(mut v,k,"make","Make the ${called(t.format)}",true,auto.look.Does { what: .Run { id: MAKE }, off: t.format == "" || no_way(o,t.format) != "" }) }
         }
         if t.made.len() > 0 { auto.look.section(mut v,"made","Made before",true) { mut v => for i in 0..t.made.len() {
-            let m = t.made[i]; let on = t.made_at == .Some(i); auto.look.row(mut v,k,"m$i",if m.format == "mp3" || m.format == "wav" || m.format == "ogg" { auto.look.icon.SOUND } else if m.format == "png" { auto.look.icon.PICTURE } else { auto.look.icon.PLAY },m.name,"${size_of(m.bytes)}, ${ago_ms(t.ms,m.at)}",on,w,auto.look.Does { what: .Nth { id: MADE, n: i } })
-            if on { v.row("acts",ui.Box { h: .Fixed(34.0), align: .Center, gap: 6.0, pad: ui.Insets { left: 10.0 } }) { mut v => for (id,name) in [(PLAY_FILE,"Play it"),(SHOW_FILE,"Show it"),(COPY_PATH,"Copy its path")] { auto.look.button(mut v,k,"b$id",name,false,auto.look.Does { what: .Run { id } }) } } }
+            let m = t.made[i]; let on = t.made_at == .Some(i); let faint = if on { auto.look.color.text() } else { auto.look.color.soft() }
+            auto.look.press(mut v,k,"m ${m.name}",ui.Box { h: .Fixed(43.0), gap: 8.0, pad: ui.Insets.xy(10.0,0.0) },auto.look.lane(on),auto.look.Does { what: .Nth { id: MADE, n: i } }) { mut v =>
+                auto.look.icon(mut v,"i",if m.format == "mp3" || m.format == "wav" || m.format == "ogg" { auto.look.icon.SOUND } else if m.format == "png" { auto.look.icon.PICTURE } else { auto.look.icon.PLAY },auto.look.size.ICON_ROW,faint)
+                v.col("w",ui.Box { w: .Fixed(w-42.0), h: .Hug }) { mut v => auto.look.words(mut v,"n",auto.look.cut(mut v,m.name,auto.look.type.BODY,w-42.0),auto.look.type.BODY,auto.look.color.text()); auto.look.words(mut v,"a","${called(m.format)}, ${size_of(m.bytes)}, ${ago_ms(t.ms,m.at)}",auto.look.type.SMALL,faint) }
+            }
+            if on { v.row("acts ${m.name}",ui.Box { h: .Fixed(34.0), align: .Center, gap: 6.0, pad: ui.Insets { left: 10.0 } }) { mut v => for (id,name) in [(PLAY_FILE,"Play it"),(SHOW_FILE,"Show it"),(COPY_PATH,"Copy its path")] { auto.look.button(mut v,k,"b$id",name,false,auto.look.Does { what: .Run { id } }) } } }
         } } }
     }
 }
@@ -201,7 +206,7 @@ fn Auto.makes(mut t: Auto) {
 }
 fn Job.over(j: Job) -> bool { j.phase == "completed" || j.phase == "failed" || j.phase == "canceled" }
 fn Job.share(j: Job) -> f32 { if j.frames > 0 { std.num.clamp(j.frame.to_f32()/j.frames.to_f32(),0.01,1.0) } else { 0.01 } }
-fn Job.says(j: Job) -> str { let f = upper(j.format); if j.phase == "queued" { "The $f waits for its turn" } else if j.frames > 0 && j.frame > 0 { "Making the $f: ${j.frame*100/j.frames}%" } else { "Making the $f…" } }
+fn Job.says(j: Job) -> str { let f = called(j.format); if j.phase == "queued" { "The $f waits for its turn" } else if j.frames > 0 && j.frame > 0 { "Making the $f: ${j.frame*100/j.frames}%" } else { "Making the $f…" } }
 /// The export that runs now: the one of the open composition first.
 fn Auto.running(t: Auto) -> Option<Job> { let one: Option<Job> = .None; for j in t.jobs { if !j.over() && (one is .None || t.is_open(j.about)) { one = .Some(j.clone()) } }; one }
 /// Word from an export.
@@ -211,7 +216,7 @@ fn Auto.exports(mut t: Auto, mut k: auto.look.Look, id: str, v: std.json.Value) 
     for i in 0..t.jobs.len() { if t.jobs[i].id == j.id { new = false; was = t.jobs[i].over(); if j.format == "" { j.format = t.jobs[i].format.clone() }; if !was { t.jobs[i] = j.clone() } } }
     if new { t.jobs.push(j.clone()); if t.jobs.len() > 60 { t.jobs = t.jobs.slice(30,t.jobs.len()) }; if !j.over() { k.settled() } }
     if !j.over() || was { return }; let of = if t.is_open(id) { "" } else { " of “${t.name_of(id)}”" }
-    match j.phase { "completed" => k.keep("The ${upper(j.format)}$of is ready.","Play it",PLAY_LAST), "failed" => k.keep("The ${upper(j.format)}$of could not be made: ${first_line(j.error)}"), _ => k.tell("Stopped. No file was made.","",0) }
+    match j.phase { "completed" => k.keep("The ${called(j.format)}$of is ready.","Play it",PLAY_LAST), "failed" => k.keep("The ${called(j.format)}$of could not be made: ${first_line(j.error)}"), _ => k.tell("Stopped. No file was made.","",0) }
     if t.is_open(id) { t.asks_made(id) }
 }
 

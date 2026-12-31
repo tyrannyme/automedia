@@ -5,6 +5,7 @@ import { builtinModules, createRequire } from "node:module";
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { stageExamples } from "./stage-examples.mjs";
 const dest = path.resolve(process.argv[2] || "out/native");
 const runtime = path.join(dest, "runtime");
 const temp = await mkdtemp(path.join(tmpdir(), "stage-automedia-"));
@@ -145,6 +146,7 @@ What the person says
         await writeFile(file, /\.(json|js|html|css)$/.test(rel) ? clean(data.toString()) : data);
     }
   }
+  await stageExamples(runtime);
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

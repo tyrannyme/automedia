@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""window/tools/strips [ID...]: draws the small moving pictures of the examples in "New" anew, with the engine in out/native.
+Each is a column of pictures, 200 wide and 12 a second; one that doesn't move is one picture. They go to command/examples/ID.jpg."""
+import json, os, subprocess, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+ENGINE = ROOT / "out/native/automedia"
+FFMPEG = ROOT / "out/native/ffmpeg"
+HOME = ROOT / "command/examples"
+
+
+def main():
+    names = sys.argv[1:] or [x["id"] for x in json.loads((HOME / "list.json").read_text())]
+    with tempfile.TemporaryDirectory(prefix="strips-") as tmp:
+        env = dict(os.environ, AUTOMEDIA_LIBRARY=tmp + "/library", AUTOMEDIA_LOOPBACK_PORT="48981")
+        daemon = subprocess.Popen([ENGINE, "daemon", "--library", tmp + "/library", "--port", "48981"], stderr=subprocess.DEVNULL)
+
+        def call(op, **input):
+            r = subprocess.run([ENGINE, op, "--input", json.dumps(input), "--json"], env=env, capture_output=True, text=True)
+            try:
+                v = json.loads(r.stdout)
+            except ValueError:
+                raise SystemExit(f"{op}: {r.stdout} {r.stderr}")
+            return v.get("data", v) if isinstance(v, dict) else v
+
+        def one(id):
+            about = json.loads((HOME / id / "composition.json").read_text())
+            still = about["durationSeconds"] * about["fps"] < 2
+            doc = call("create_composition", name=id, example=id)
+            job = call("start_export", compositionId=doc["compositionId"], format="png" if still else "mp4")
+            for _ in range(1200):
+                state = call("get_export", jobId=job["jobId"])
+                if state["phase"] in ("completed", "failed", "canceled"):
+                    break
+                time.sleep(0.1)
+            if state["phase"] != "completed":
+                raise SystemExit(f"{id}: {state}")
+            film = state["outputPath"]
+            if keep := os.environ.get("KEEP"):
+                subprocess.run(["cp", film, f"{keep}/{id}{Path(film).suffix}"], check=True)
+            return id, film, still, about
+
+        try:
+            for _ in range(100):
+                if subprocess.run([ENGINE, "list_compositions", "--json"], env=env, capture_output=True).returncode == 0:
+                    break
+                time.sleep(0.05)
+            with ThreadPoolExecutor(2) as two:
+                for id, film, still, about in two.map(one, names):
+                    n = 1 if still else round(about["durationSeconds"] * 12)
+                    size = "scale=-2:200:flags=lanczos" if about["height"] > about["width"] else "scale=200:-2:flags=lanczos"
+                    how = size if still else f"fps=12,{size},tile=1x{n}"
+                    subprocess.run([os.environ.get("FFMPEG", "ffmpeg"), "-v", "error", "-y", "-i", film, "-vf", how, "-frames:v", "1", "-q:v", "3", str(HOME / (id + ".jpg"))], check=True)
+                    print(id, n, "pictures,", (HOME / (id + ".jpg")).stat().st_size // 1024, "KB")
+        finally:
+            daemon.terminate()
+            daemon.wait()
+
+
+main()

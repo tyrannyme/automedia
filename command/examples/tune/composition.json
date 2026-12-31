@@ -1,0 +1,8 @@
+{
+  "name": "Music box",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "durationSeconds": 8,
+  "background": "#c94f3d"
+}

@@ -7,6 +7,8 @@ pub struct Command {
     pub id: u32
     pub name: str
     pub key: str = ""            // "A", "Ctrl K", "Ctrl Shift Z", "F2", "Esc", "↵", "←", "Del", "Home"
+    pub aliases: str = ""        // other names to find it by
+    pub action: u32 = 0          // shared action behind a tool's command
     pub also: str = ""           // a second key that is not shown
     pub tip: str = ""            // what it does, when the name doesn't say it all
     pub icon: auto.look.icon.Icon = auto.look.icon.NONE
@@ -25,6 +27,8 @@ pub const SMALLER: u32 = 4
 
 /// All that reaches a tool. The number is the command's, or the part's.
 pub enum Do {
+    /// Input during a modal operation. Blur also reaches tools without capture.
+    Input { event: ui.engine.HostEvent }
     Run { id: u32 }
     /// The same, on one of many: a row, a picture, a version.
     Nth { id: u32, n: u64 }
@@ -75,6 +79,7 @@ pub enum Act {
     Window { what: u32 }
     Find { text: str }
     Focus { id: ui.Id }
+    Empty { id: u32, words: ui.Id }
     Mark { n: u64 }
     Take { n: u64 }
     Word
@@ -107,7 +112,7 @@ pub fn line() -> Item { Item { line: true } }
 /// Something of the tool's own that the search finds: a model, a clip. Taking it sends Do.Nth.
 pub struct Found { pub id: u32, pub n: u64, pub name: str, pub detail: str = "", pub picture: ui.ImageId = ui.ImageId.none() }
 
-pub struct Level { menu: u32, at: Option<u64>, x: f32, y: f32, right: bool = false, up: bool = false, least: f32 = 0.0 }
+@derive(Copy) pub struct Level { menu: u32, at: Option<u64>, x: f32, y: f32, right: bool = false, up: bool = false, least: f32 = 0.0 }
 pub struct Told { pub text: str, pub word: str, pub id: u32, until: u64 }
 @derive(Copy, Eq) pub struct Scrolled { id: ui.Id, off: f32, most: f32, tall: f32 }
 
@@ -115,6 +120,7 @@ pub struct Told { pub text: str, pub word: str, pub id: u32, until: u64 }
 pub struct Bar {
     pub mark: auto.look.icon.Mark
     pub color: ui.Color              // auto.look.color.tool("automodel")
+    pub home: u32 = 0                // the way back out of what is open, before the places: "All packs". Not shown while its command is on
     pub places: Vec<u32> = []        // commands; the one that is on is where you are
     pub undo: u32 = 0                // shown once there is something to undo or redo
     pub redo: u32 = 0
@@ -157,9 +163,15 @@ pub struct Look {
     pub scale: f32 = 1.0             // the screen's pixels to a point
     pub now: u64 = 0                 // nanoseconds
     pub still: bool = false          // the person asked their computer for less motion: go there at once, and let nothing move by itself
+    pub cuts: bool = false           // nothing moves at all, as in a script: everything is where it ends
+    moves: Moves = Moves {}
     pub commands: Vec<Command> = []
     pub big: bool = false            // the window fills the screen
+    pub at_foot: bool = false            // the mouse is on something along the window's lower edge: only the very last point there makes the window higher
     pub on_picture: bool = false     // the work is bright or many-coloured: what stands on it needs a ground
+    pub capture: bool = false        // route the next events to Do.Input
+    pub pressed_at: u64 = 0          // host time of this key, before it waited for a redraw
+    pub by_key: bool = false         // Do.Run came from a key
     pub mods: ui.Mods = ui.Mods {}   // Shift and Ctrl as they are now
     pub panel: f32 = auto.look.size.PANEL        // how wide the panel is: people drag it
     pub space: bool = false          // the space bar is down, and nobody is writing
@@ -227,8 +239,6 @@ pub fn Look.item(k: Look, id: u32) -> Item {
     let c = k.command(id)
     Item { id, name: c.name, key: if c.hold { "Hold ${c.key}" } else { c.key.clone() }, on: c.on, off: c.off || c.away.len() > 0 }
 }
-/// A window up to 760 high: the tools at the edge get lower.
-pub fn Look.low(k: Look) -> bool { k.h <= auto.look.size.LOW }
 /// Milliseconds since the window opened.
 pub fn Look.ms(k: Look) -> u64 { k.now/1000000 }
 
@@ -316,6 +326,7 @@ fn key_of(s: str) -> Option<(ui.KeyIn,ui.Mods)> {
     loop {
         if rest.starts_with("Ctrl ") { m.cmd = true; rest = rest[5..].clone() }
         else if rest.starts_with("⌘ ") { m.cmd = true; rest = rest[4..].clone() }
+        else if rest.starts_with("Alt ") { m.opt = true; rest = rest[4..].clone() }
         else if rest.starts_with("Shift ") { m.shift = true; rest = rest[6..].clone() }
         else { break }
     }
@@ -348,11 +359,14 @@ fn has_key(s: str, key: ui.KeyIn) -> bool { if key_of(s) is .Some((k,_)) { k == 
 /// Whether the key just pressed is the one written as `s`.
 pub fn is_key(s: str, key: ui.KeyIn, mods: ui.Mods) -> bool {
     let .Some((k,m)) = key_of(s) else { return false }
-    if (mods.cmd || mods.ctrl) != m.cmd { return false }
+    if (mods.cmd || mods.ctrl) != m.cmd || mods.opt != m.opt { return false }
     if key is .Char { ch } && k is .Char { ch: want } {
         // a sign may need Shift on some keyboards, a letter never does
         let letter = want >= 97 && want <= 122
-        return lower(ch) == want && (!letter || m.shift == (mods.shift || ch != lower(ch)))
+        return lower(ch) == want && (!letter || m.shift == mods.shift)
     }
     k == key && mods.shift == m.shift
 }
+
+/// The last pointer position, in window points.
+pub fn Look.pointer(k: Look) -> (f32,f32) { (k.x,k.y) }

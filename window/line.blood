@@ -15,6 +15,10 @@ enum Came {
     Sound { turn: u64, pcm: Vec<i16>, peaks: Vec<u8> }
     /// The picture for the wall. One without points isn't there.
     Thumb { n: u64, dots: Dots }
+    /// What a new composition can begin with: id, name, what it is.
+    New { all: Vec<(str,str,str)> }
+    /// One of them in small pictures, twelve a second.
+    Strip { id: str, dots: Vec<Dots> }
     /// What was said has its picture now, at `path`. "" when there is none.
     Pictured { said: Saying, id: str, path: str }
 }

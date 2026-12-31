@@ -84,8 +84,8 @@ def job(folder, pictures):
         t.start()
         w = window(folder, library, "job", [
             "click 560 300", "type Make the moon bigger", "wait 100", shot("1-says"), "key Enter", "wait 2500", "key D", "wait 200", shot("2-answered"),
-            "key V", "wait 100", "key Shift F", "click 1180 119", "key Ctrl A", "type The sea at night", "key Enter", "wait 300", shot("3-renamed"), "key Ctrl Z", "wait 400", "key Ctrl Shift Z", "wait 400",
-            "key A", "wait 300", "key Ctrl E", "wait 100", shot("4-approved"), "click 1070 328", "wait 3500", shot("5-exported"), "key Tab", "wait 50",
+            "key V", "wait 100", "key Ctrl Shift F", "click 1180 119", "key Ctrl A", "type The sea at night", "key Enter", "wait 300", shot("3-renamed"), "key Ctrl Z", "wait 400", "key Ctrl Shift Z", "wait 400",
+            "key Ctrl Enter", "wait 300", "key Ctrl E", "wait 100", shot("4-approved"), "click 1070 256", "wait 3500", shot("5-exported"), "key Tab", "wait 50",
         ], dict(AUTOMEDIA_TEST_OPEN=str(log)))
         assert w.wait(45) == 0, (folder / "job.log").read_text()
         t.join(5)
@@ -98,8 +98,21 @@ def job(folder, pictures):
         assert [m["format"] for m in made] == ["mp4"] and made[0]["bytes"] > 10000, made
         assert log.read_text().split()[0] == "open", log.read_text()   # its folder
 
+        # words typed with no field open are meant for the agent, and never run as keys
+        w = window(folder, library, "typed", ["key M", "wait 50", "click 40 200", "type approve, delete and export it", "wait 100", shot("typed-beside"), "key Enter", "wait 600",
+            "key v", "wait 30", "key a", "wait 30", "key r", "wait 30", "key y", "wait 30", "type  the clouds a bit", "wait 100", shot("typed-nowhere"), "key Enter", "wait 600"], dict(AUTOMEDIA_TEST_OPEN=str(log)))
+        assert w.wait(30) == 0, (folder / "typed.log").read_text()
+        now = api("windowOpen", compositionId="loop")
+        assert [(r["text"], r["marks"]) for r in now["remarks"]][-2:] == [("approve, delete and export it", []), ("vary the clouds a bit", [])], now["remarks"]
+        assert len(api("listExports", compositionId="loop")) == 1
+        w = window(folder, library, "new", ["key Ctrl N", "wait 500", shot("new"), "click 400 220", "wait 1500", shot("new-made")])
+        assert w.wait(30) == 0, (folder / "new.log").read_text()
+        assert api("listCompositions")[0]["name"] == "Saturday market"
+        # the wall is as it was, for what follows
+        api("deleteComposition", compositionId=api("listCompositions")[0]["id"])
+
         # killed in the middle of a sentence: it is there again
-        w = window(folder, library, "killed", ["key S", "type And the boat", "wait 9000"])
+        w = window(folder, library, "killed", ["key S", "wait 300", "type And the boat", "wait 9000"])
         kept = library / "window.json"
         def the_words_are_kept():
             return "And the boat" in kept.read_text()

@@ -77,4 +77,4 @@ if __name__=="__main__":
     args=p.parse_args()
     args.out.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
-        run(Path(tmp),args.out,args.names or sorted(x.name for x in Path("out/native/runtime/examples").iterdir()))
+        run(Path(tmp),args.out,args.names or sorted(x.name for x in Path("out/native/runtime/examples").iterdir() if not Path("command/examples",x.name).exists()))   # those are newer than the app it compares with

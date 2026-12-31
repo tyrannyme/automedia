@@ -4,6 +4,8 @@ namespace automedia.window
 
 enum Chore {
     Thumb { n: u64, path: str }
+    /// What a new composition can begin with, from this folder.
+    Strips { folder: str }
     /// `data` is the picture as the browser gave it.
     Picture { said: Saying, id: str, n: u64, data: Vec<u8> }
     Keep { path: str, text: str }
@@ -17,6 +19,11 @@ fn shelf(aside: str, log: str, host: u64, chores: std.sync.Channel<Chore>, came:
         let c = try { chores.recv()? } catch { _ => return }
         match move c {
             .Thumb { n, path } => { let _ = came.send(.Thumb { n, dots: try { squared(std.sys.Fs.read(path)?)? } catch { _ => Dots { w: 0, h: 0, px: [] } } }); Wake.wake(host) }
+            .Strips { folder } => {
+                let all: Vec<(str,str,str)> = []; let v = try { std.json.Value.parse(std.sys.Fs.read_text("$folder/list.json")?)? } catch { _ => .Null }
+                for x in items_of(v) { all.push((words_of(x,"id"),words_of(x,"name"),words_of(x,"description"))) }; let _ = came.send(.New { all: all.clone() }); Wake.wake(host)
+                for (id,_,_) in all { let _ = came.send(.Strip { id: id.clone(), dots: try { cut_up(std.sys.Fs.read("$folder/$id.jpg")?)? } catch { _ => [] } }); Wake.wake(host) }
+            }
             .Picture { said, id, n, data } => { let path = "$aside/automedia-remark-${std.sys.Clock.wall().ns}.png"; let ok = try { std.sys.Fs.write_atomic(path,marked(data,said.at,n)?)?; true } catch { _ => false }; let _ = came.send(.Pictured { said, id, path: if ok { path } else { "" } }); Wake.wake(host) }
             .Keep { path, text } => { let _ = try std.sys.Fs.write_atomic(path,text) }
             .Tidy { path } => { let _ = try std.sys.Fs.remove(path) }
@@ -39,6 +46,12 @@ fn squared(data: Vec<u8>) -> Dots fails { image.Error } {
     for y in 0..h.to_u64() { let to = ((top+y)*z+left)*4; for x in 0..row { out[to+x] = q.pixels[y*row+x] } }
     Dots { w: z, h: z, px: out }
 }
+/// A strip is 200 wide with pictures of 112 under each other. One that is no higher than a square is a picture that doesn’t move.
+fn cut_up(data: Vec<u8>) -> Vec<Dots> fails { image.Error } {
+    let p = image.decode(data,image.Caps { max_pixels: 16777216 })?; let z = SQUARE.to_u64(); let w = p.w.to_u64(); let h = p.h.to_u64(); let each: u64 = if h <= z { h } else { 112 }; let l: Vec<Dots> = []
+    let left = (z-std.num.min<u64>(z,w))/2; let top = (z-each)/2
+    for i in 0..h/each { let out = Vec.filled<u8>(z*z*4,0); for y in 0..each { let from = (i*each+y)*w*4; let to = ((top+y)*z+left)*4; for x in 0..std.num.min<u64>(w,z)*4 { out[to+x] = p.pixels[from+x] } }; l.push(Dots { w: z, h: z, px: out }) }; l
+}
 /// The picture with a ring round the spot that is meant, as a PNG.
 fn marked(data: Vec<u8>, at: Option<(f32,f32)>, n: u64) -> Vec<u8> fails { image.Error } {
     let _ = n; let p = image.decode(data,image.Caps { max_pixels: 67108864 })?
@@ -55,7 +68,7 @@ fn marked(data: Vec<u8>, at: Option<(f32,f32)>, n: u64) -> Vec<u8> fails { image
 
 // ---- what the window remembers from one time to the next
 fn Auto.state(t: Auto) -> str {
-    let l: Vec<str> = ["\"wall\":${t.wall}","\"loops\":${t.tape.loops}","\"loud\":${t.loud}","\"all\":${t.tape.all}","\"tools\":${t.tools}","\"sort\":${t.sort}","\"size\":${t.hall.size.to_u64()}"]
+    let l: Vec<str> = ["\"wall\":${t.wall}","\"loops\":${t.tape.loops}","\"loud\":${t.loud}","\"all\":${t.tape.all}","\"tools\":${t.tools}","\"sort\":${t.sort}","\"size\":${t.size.to_u64()}"]
     if t.open is .Some(o) { l.push("\"open\":${quoted(o.id)}"); if !t.tape.playing { l.push("\"time\":${num_json(t.at_time()).encode()}") }; if t.saying is .Some(s) { if !s.text.is_empty() { let (x,y) = s.at ?? (-1.0,-1.0); l.push("\"saying\":{\"text\":${quoted(s.text.text)},\"x\":${num_json(x.to_f64()).encode()},\"y\":${num_json(y.to_f64()).encode()},\"time\":${num_json(s.time).encode()},\"to\":${num_json(s.to).encode()},\"about\":${quoted(s.about)}}") } } }
     "{${std.text.join(l,",")}}\n"
 }
@@ -63,7 +76,7 @@ fn Auto.state(t: Auto) -> str {
 fn Auto.remembers(mut t: Auto, text: str) -> str {
     let v = std.json.Value.parse(text) ?? .Null; if v is .Null { return "" }
     t.tape.loops = automedia.library.flag(v,"loops"); t.tape.all = automedia.library.flag(v,"all"); t.loud = part(v,"loud") != yes_json(false); t.tools = automedia.library.flag(v,"tools")
-    let sort = whole(v,"sort").to_u32(); if sort == BY_NAME || sort == MY_ORDER { t.sort = sort }; let size = number(v,"size").to_f32(); if size >= auto.look.size.TILE_MIN && size <= auto.look.size.TILE_MAX { t.hall.size = size }
+    let sort = whole(v,"sort").to_u32(); if sort == BY_NAME || sort == MY_ORDER { t.sort = sort }; let size = number(v,"size").to_f32(); if size >= auto.look.size.TILE_MIN && size <= auto.look.size.TILE_MAX { t.size = size }
     if automedia.library.flag(v,"wall") { return "" }; t.was = v.clone(); words_of(v,"open")
 }
 /// The one that was open is there again: back to its time, and to what was being said.
