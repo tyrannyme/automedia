@@ -9,6 +9,8 @@ enum Step {
     Order { from: Vec<str>, to: Vec<str> }
     /// Something about projects. `input` says what, and the engine answers with the step that it was.
     Homes { input: str, say: str }
+    /// Answers that were put aside, only on this computer: whose, and which were aside before and are now.
+    Aside { all: Vec<(str,Vec<str>,Vec<str>)> }
     /// `about` is the remark once there is one.
     Say { id: str, input: str, picture: str }
     Unsay { id: str, remark: str }
@@ -55,6 +57,7 @@ fn Step.call(s: Step) -> (str,str) {
         .Delete { id, name: _, index: _ } => ("deleteComposition","{\"compositionId\":${quoted(id)}}")
         .PutBack { id, name: _, index } => ("windowPutBack","{\"compositionId\":${quoted(id)},\"index\":$index}")
         .Homes { input, say: _ } => ("windowProjects",input)
+        .Aside { .. } => ("","")
         .Order { from: _, to } => ("reorderCompositions","{\"ids\":${ids_json(to)}}")
         .Say { id: _, input, picture: _ } => ("windowRemark",input)
         .Unsay { id, remark } => ("windowRemark","{\"compositionId\":${quoted(id)},\"act\":\"delete\",\"remark\":${quoted(remark)}}")
@@ -73,6 +76,7 @@ fn Step.back(s: Step, answer: std.json.Value) -> Step {
         .PutBack { id, name, index } => Step.Delete { id, name, index }
         .Order { from, to } => Step.Order { from: to, to: from }
         .Homes { input: _, say } => Step.Homes { input: "{\"act\":\"turn\",\"step\":${turned_step(part(answer,"step")).encode()}}", say }
+        .Aside { all } => { let l: Vec<(str,Vec<str>,Vec<str>)> = []; for (id,from,to) in all { l.push((id.clone(),to.clone(),from.clone())) }; Step.Aside { all: l } }
         .Say { id, input: _, picture: _ } => Step.Unsay { id, remark: words_of(part(answer,"remark"),"id") }
         .Unsay { id, remark } => Step.Resay { id, remark }
         .Resay { id, remark } => Step.Unsay { id, remark }
@@ -90,6 +94,7 @@ fn Step.says(s: Step, way: Way) -> str {
         .PutBack { id: _, name, index: _ } => "“$name” is back"
         .Order { .. } => "Its place on the wall"
         .Homes { input: _, say } => say
+        .Aside { all } => if all.len() > 1 { "Put aside, each until it has a new answer" } else { "Put aside until there is a new answer" }
         .Say { .. } | .Resay { .. } => if way == .New { return "Sent. Your agent finds it when it asks what to do." } else { "What you said is back" }
         .Unsay { .. } => if way == .New { "The remark is deleted" } else { "Taken back: your agent won’t see it" }
         .Judge { id: _, act, .. } => match act { "done" => "Closed", "reopen" => "Your agent looks at it again", _ => { return "Sent. Your agent finds it when it asks what to do." } }
@@ -97,7 +102,7 @@ fn Step.says(s: Step, way: Way) -> str {
         .Approve { .. } => { return "Approved. Your agent is told." }
         .Unapprove { .. } => "No longer approved"
     }
-    match s { .Hand { .. } | .Order { .. } | .Homes { .. } => match way { .New => "$one.", .Back => "Undone: $one.", .Again => "Done again: $one." }, _ => "$one." }
+    match s { .Hand { .. } | .Order { .. } | .Homes { .. } | .Aside { .. } => match way { .New => "$one.", .Back => "Undone: $one.", .Again => "Done again: $one." }, _ => "$one." }
 }
 fn Step.about(s: Step) -> str {
     match s.clone() { .Hand { id, .. } => id, .Say { id, .. } => id, .Unsay { id, .. } => id, .Resay { id, .. } => id, .Judge { id, .. } => id, .Restore { id, .. } => id, .Approve { id, .. } => id, .Unapprove { id, .. } => id, _ => "" }

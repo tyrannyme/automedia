@@ -35,6 +35,7 @@ struct Reel {
     half: bool = false
     apart: u64 = 1
     rough: Vec<bool> = []               // these were drawn half as big
+    past: Option<Past> = .None          // what was drawn before it was changed
     up: Option<u64> = .None             // the picture on the screen
     whole: Took = Took {}               // how long the browsers take
     halves: Took = Took {}
@@ -44,6 +45,10 @@ struct Reel {
     opened: u64 = 0
     open_ns: u64 = 0
 }
+/// The version before the last change: what was drawn of it, sharp, as much as fits beside the new one.
+struct Past { film: automedia.player.Film, kept: Vec<Option<Vec<u8>>> }
+/// What another film has to do with the one that was there: nothing, the same one drawn anew, or the same one changed.
+@derive(Copy, Eq) enum Since { Other, Same, Changed }
 /// A browser at work. One that is let go stops at once, however long its picture would still take.
 struct Busy { seat: u64, i: u64, since: u64, pipe: Option<automedia.devtools.Handle> = .None, left: bool = false }
 const LONG: u64 = 2000000000            // a picture that takes longer is given up when nobody waits for it any more
@@ -60,9 +65,27 @@ fn Reel.leaves(mut r: Reel, all: bool, now: u64) -> Vec<automedia.devtools.Handl
 fn Reel.sits(mut r: Reel, seat: u64, pipe: automedia.devtools.Handle) -> bool { for i in 0..r.busy.len() { if r.busy[i].seat == seat { r.busy[i].pipe = .Some(pipe.clone()); return !r.busy[i].left } }; false }
 /// Its work is over. True: it had been let go.
 fn Reel.stands(mut r: Reel, seat: u64) -> bool { for i in 0..r.busy.len() { if r.busy[i].seat == seat { let left = r.busy[i].left; let _ = try r.busy.remove(i); return left } }; false }
-fn Reel.load(mut r: Reel, move f: Option<automedia.player.Film>) {
+fn Reel.load(mut r: Reel, move f: Option<automedia.player.Film>, since: Since = .Other) {
+    // one that was changed before anything of it was drawn leaves the version before it in its place
+    let past = match since { .Other => Option.None<Past>, .Same => r.past.take(), .Changed => if r.many > 0 { r.leaves_behind() } else { r.past.take() } }
     let turn = r.turn+1; let n = if f is .Some(x) { x.count } else { 0 }
-    r = Reel { film: f, turn, at: if r.at < n { r.at } else { 0 }, on: r.on, again: r.again, busy: r.busy.clone(), kept: Vec.filled<Option<Vec<u8>>>(n,.None), rough: Vec.filled<bool>(n,false) }
+    r = Reel { film: f, turn, at: if r.at < n { r.at } else { 0 }, on: r.on, again: r.again, busy: r.busy.clone(), kept: Vec.filled<Option<Vec<u8>>>(n,.None), rough: Vec.filled<bool>(n,false), past: move past }
+}
+/// What stays of it once it is changed: the pictures around the needle first.
+fn Reel.leaves_behind(mut r: Reel) -> Option<Past> {
+    let .Some(f) = r.film else { return .None }; let n = r.count(); let kept = Vec.filled<Option<Vec<u8>>>(n,.None); let bytes = 0u64; let at = std.num.min<u64>(r.at,n-1)
+    for d in 0..n { for up in [true,false] {
+        if (up && at+d >= n) || (!up && (d > at || d == 0)) { continue }; let i = if up { at+d } else { at-d }
+        if r.rough[i] { continue }; if r.kept[i].take() is .Some(p) { bytes += p.len(); if bytes > ROOM/4 { return .Some(Past { film: f.clone(), kept }) }; kept[i] = .Some(move p) }
+    } }
+    .Some(Past { film: f.clone(), kept })
+}
+/// Picture `i` as it was before the last change, or why there is none to hold against it.
+fn Reel.before(r: Reel, i: u64) -> (Vec<u8>,str) {
+    let .Some(p) = r.past else { return ([],"Nothing was changed since you opened it.") }; let .Some(f) = r.film else { return ([],"It isn’t drawn yet.") }
+    if p.film.width != f.width || p.film.height != f.height { return ([],"It was ${p.film.width} × ${p.film.height} before, so the two don’t lie over each other.") }
+    if p.film.fps != f.fps || i >= p.film.count { return ([],"There was no frame $i before.") }
+    if p.kept[i] is .Some(d) { (d.clone(),"") } else { ([],"Frame $i wasn’t drawn before it was changed.") }
 }
 /// Other values: all that was drawn is old, but the pages stay.
 fn Reel.dials(mut r: Reel, knobs: str) {
@@ -258,6 +281,12 @@ test "a half-size picture is drawn anew when the film stands still, and shown ag
 test "after a jump to 120 a late 118 is not shown, and 120 is" {
     let r = Reel {}; r.load(.Some(film(200))); r.at = 120; r.ready.insert(118,Dots { w: 1, h: 1, px: [] }); assert r.due() is .None
     r.ready.insert(120,Dots { w: 1, h: 1, px: [] }); if r.due() is .Some((i,_)) { assert i == 120 } else { assert false }
+}
+test "the version before is there for the frames that were drawn of it" {
+    let r = Reel {}; r.load(.Some(film(10))); let t = r.turn; for i in [2u64,3,4] { r.keep(t,i,[i.to_u8()]) }; r.keep(t,5,[5],true); assert r.before(3).1 != ""
+    r.at = 3; r.load(.Some(film(10)),.Changed); assert r.many == 0 && r.before(3) == ([3u8],"") && r.before(5).0.is_empty() && r.before(7).1 == "Frame 7 wasn’t drawn before it was changed."
+    r.load(.Some(film(10)),.Same); assert r.before(2).1 == ""; r.load(.Some(film(10)),.Changed); assert r.before(2).1 == ""
+    let g = film(10); g.width = 32; r.load(.Some(g),.Changed); assert r.before(2).1.starts_with("It was 16 × 9"); r.load(.Some(film(10))); assert r.before(2).0.is_empty()
 }
 test "it is counted how many lie drawn without a gap" {
     let r = Reel {}; r.load(.Some(film(10))); let t = r.turn; r.at = 2; for i in [2u64,3,5] { r.keep(t,i,[1]) }

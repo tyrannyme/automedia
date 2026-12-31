@@ -142,6 +142,7 @@ const CLICK: str = "Click what you want changed"
 fn Auto.line(t: Auto, k: auto.look.Look) -> (str,str,u32,bool) {
     let .Some(o) = t.open else { return ("","",0,false) }
     if t.over is .Some(n) { return ("Let go to add ${if n > 1 { "these $n files, one after the other" } else { "it" }}${if o.still() { "" } else { " at the needle" }}","",0,true) }
+    if t.compares() { return ("This is how it was before","",0,true) }
     if k.news() is .Some(n) { return (n.text.clone(),n.word.clone(),0,true) }
     // the one of this composition stands in its own button
     if t.running() is .Some(j) { if j.about != o.id { return ("${t.name_of(j.about)}: ${j.says()}","Stop",STOP,true) } }

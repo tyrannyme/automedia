@@ -46,6 +46,7 @@ fn words_of(v: std.json.Value, key: str) -> str { automedia.library.string(v,key
 fn number(v: std.json.Value, key: str) -> f64 { automedia.library.num(v,key) }
 fn whole(v: std.json.Value, key: str) -> u64 { std.num.max<f64>(0.0,number(v,key).round()).to_u64() }
 fn part(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? .Null }
+fn texts_in(v: std.json.Value, key: str) -> Vec<str> { let l: Vec<str> = []; for x in list_in(v,key) { l.push(x.as_str() ?? "") }; l }
 fn list_in(v: std.json.Value, key: str) -> Vec<std.json.Value> { let l: Vec<std.json.Value> = []; if part(v,key) is .List { items } { for x in items.view_of() { l.push(x.clone()) } }; l }
 fn said_json(s: str) -> std.json.Value { std.json.Value.parse(std.json.encode(s)) ?? .Null }
 fn num_json(n: f64) -> std.json.Value {

@@ -144,6 +144,7 @@ struct Live {
     pcm_at: u64 = 0                      // the sample it began at
     starved: u64 = 0                     // since when the picture that is due isn't there
     asked: str = ""
+    look: str = ""                       // what the film that was loaded last depends on
     given: Vec<u64> = []                 // small pictures the tape has now
     began: u64 = 0
     // for the measurements
@@ -223,7 +224,8 @@ fn Live.loads(mut l: Live, mut w: auto.look.Opened<Auto>, tunes: std.sync.Channe
     if o.empty() { l.turn = w.app.tool.turn; l.scale = scale; l.film = reel.with { mut r => r.load(.None); r.turn }; l.lets_go(reel,true); let old = w.app.tool.shown; w.app.tool.shown = ui.ImageId.none(); w.app.tool.shown_at = .None; if !old.is_none() { w.sh.release_image(old) }; w.changed(); return }
     if l.times != "" { l.log.push("load scale $scale at ${std.sys.Clock.now()}") }
     let film = automedia.player.Film { url: "${w.app.tool.place}/compositions/${o.id}/content/index.html", width: o.w, height: o.h, fps: o.fps, count: o.count, alpha: o.clear(), scale, still: o.still() }
-    let at = w.app.tool.at(); l.film = reel.with { mut r => r.load(.Some(film.clone())); r.at = at; r.turn }; l.lets_go(reel,true); l.dial = 0
+    let at = w.app.tool.at(); l.film = reel.with { mut r => r.load(.Some(film.clone()),if l.asked != o.id { .Other } else if l.look == looks(o) { .Same } else { .Changed }); r.at = at; r.turn }; l.lets_go(reel,true); l.dial = 0; l.look = looks(o)
+    w.app.tool.older = reel.with { mut r => r.past is .Some(_) }; w.app.tool.past_at = .None; w.app.tool.holds = false
     if !same {
         for p in w.app.tool.tape.forget() { w.sh.release_image(p) }; l.given.clear()
         if l.asked != o.id { l.asked = o.id.clone(); let old = w.app.tool.shown; w.app.tool.shown = ui.ImageId.none(); if !old.is_none() { w.sh.release_image(old) } }
@@ -269,6 +271,15 @@ fn Live.starts(mut l: Live, t: f64, loud: bool) needs { auto.audio.Device } {
     l.quiet(); if l.mute || !loud || l.pcm.len() == 0 { return }
     let n = std.num.min<u64>((t*48000.0).to_u64(),l.pcm.len()/2); l.pcm_at = n
     l.sounds = auto.audio.play_once(l.pcm[0..l.pcm.len()],2,n,48000,true); if l.sounds { l.pcm_at = 0 } else { l.deaf = true }
+}
+
+/// While the key is held: the frame at the needle as it was before the last change.
+fn Live.compares(mut l: Live, mut w: auto.look.Opened<Auto>, reel: std.sync.Mutex<Reel>) needs { ui.WindowHost } {
+    let _ = l; if !w.app.tool.holds || w.app.tool.wall || w.app.tool.trip == .Home { return }; let at = w.app.tool.at(); if w.app.tool.past_at == .Some(at) { return }
+    let (data,why) = reel.with { mut r => r.before(at) }
+    let d = if why != "" { Dots { w: 0, h: 0, px: [] } } else { try { let p = image.decode(data,image.Caps { max_pixels: 67108864 })?; Dots { w: p.w.to_u64(), h: p.h.to_u64(), px: p.pixels } } catch { _ => Dots { w: 0, h: 0, px: [] } } }
+    if d.w == 0 { w.app.tool.holds = false; w.app.look.tell(if why == "" { "That frame can’t be shown again." } else { why },"",0) } else { w.app.tool.past = w.sh.replace_image(w.app.tool.past,d.px,d.w,d.h); w.app.tool.past_at = .Some(at) }
+    w.changed()
 }
 
 /// Puts up the picture that is due, and says what comes next.
@@ -330,7 +341,7 @@ fn Live.round(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channe
     l.loads(mut w,tunes,paint,reel); l.clock(mut w,reel)
     if w.app.tool.bars(mut w.app.look) { w.changed() }
     if !w.app.tool.wall { let wide = w.app.look.w; if w.app.tool.tape.tick(mut w.app.look,wide) { w.changed() } }
-    l.pictures(mut w,paint,unpack,reel); if w.app.tool.fades(mut w.app.look) { w.changed() }
+    l.pictures(mut w,paint,unpack,reel); l.compares(mut w,reel); if w.app.tool.fades(mut w.app.look) { w.changed() }
     for _ in 0..12u64 {
         let .Ok(s) = seen.try_recv() else { break }
         match move s {

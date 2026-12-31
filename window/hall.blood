@@ -14,7 +14,7 @@ fn Auto.lists(mut t: Auto, value: std.json.Value) {
     for a in list_in(value,"compositions") {
         let id = words_of(a,"id"); let n = t.number_of(id); let long = number(a,"durationSeconds")
         let r = Row { n, id: id.clone(), name: words_of(a,"name"), w: whole(a,"width"), h: whole(a,"height"), seconds: long, kind: words_of(a,"kind"), guessed: automedia.library.flag(a,"kindGuessed"), at: words_of(a,"updatedAt"), approved: automedia.library.flag(a,"approved"), waiting: whole(a,"waiting"), answered: whole(a,"answered"), busy: words_of(part(a,"lease"),"holder") != "", home: words_of(a,"home"), when: time_of(words_of(a,"updatedAt")) }
-        if !first && r.answered > (had.get_cloned(id) ?? r.answered) && !t.is_open(id) { t.news = .Some((id.clone(),"")) }
+        r.answers = texts_in(a,"answers"); if !first && r.answered > (had.get_cloned(id) ?? r.answered) && !t.is_open(id) && !t.heard_from.contains(id) { t.heard_from.push(id.clone()) }
         if !had.contains(id) { t.wants.push(.Thumb { n, path: "$folder/$id/.automedia/thumbnail.png", side: SQUARE.to_u64() }) }
         t.rows.push(r)
     }
@@ -64,7 +64,7 @@ fn Auto.hung_up(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
         let n = t.hall.chosen.len()
         auto.wall.dock(mut v,k,"") { mut v => if n > 0 {
             auto.look.answer(mut v,k,"open",if gone { auto.look.icon.UNDO } else if t.fresh { auto.look.icon.ADD } else { auto.look.icon.PLAY },if gone { if n > 1 { "Put these $n back" } else { "Put it back" } } else if t.fresh { "Begin with it" } else { "Open" },.Plain,auto.look.does(k,ENTER))
-            if !gone && !t.fresh { let l: Vec<auto.look.Few> = [few("Move to project",PROJECTS+auto.wall.MOVE), few("Copy",COPY)]; if n == 1 { l.push(few("Rename",RENAME)) }; l.push(few(if n > 1 { "Delete $n" } else { "Delete" },THROW)); auto.look.few(mut v,k,"few",l) }
+            if !gone && !t.fresh { let l: Vec<auto.look.Few> = if t.chosen_call() { [few("Later",PUT_BY)] } else { [] }; l.append_move([few("Move to project",PROJECTS+auto.wall.MOVE), few("Copy",COPY)]); if n == 1 { l.push(few("Rename",RENAME)) }; l.push(few(if n > 1 { "Delete $n" } else { "Delete" },THROW)); auto.look.few(mut v,k,"few",l) }
         } }
 }
 /// The library is empty, or not there yet.
@@ -81,6 +81,7 @@ fn Auto.nothing(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, empty:
         auto.look.dock(mut v,k,"") { mut v => auto.look.answer(mut v,k,"agent",auto.look.icon.WRITE,"Copy what your agent needs",.Mark,auto.look.does(k,CONNECT)); auto.look.answer(mut v,k,"new",auto.look.icon.ADD,"New composition",.Plain,auto.look.does(k,NEW)) }
     }
 }
+fn Auto.chosen_call(t: Auto) -> bool { if t.wall && !t.elsewhere() { for r in t.rows { if t.hall.chosen.contains(r.n) && t.calls_for(r) { return true } } }; false }
 /// A new one begins in the project one is in.
 fn Auto.where_to(t: Auto) -> str { let id = t.inside(); if id == "" { "" } else { ",\"project\":${quoted(id)}" } }
 /// A picture on the wall was clicked, or Enter pressed on it.
@@ -105,7 +106,8 @@ fn Auto.hung(mut t: Auto, mut k: auto.look.Look, touch: auto.look.Touch) {
 /// How big the pictures are: as the person likes them, and on the page "New" so that they fill the room. Each has its own wall,
 /// so nothing grows from one into the other.
 fn Auto.sizes(mut t: Auto, w: f32) {
-    let own = t.apart is .Some(_); if t.fresh != own { let old = std.mem.replace(mut t.hall,auto.wall.Wall { size: t.size }); t.hall.groups = old.groups; t.hall.last = old.last; t.apart = if t.fresh { .Some(0.0) } else { .None } }
+    let own = t.apart is .Some(_); if t.fresh != own { let kept = std.mem.replace(mut t.other,auto.wall.Wall {}); if t.fresh { kept = auto.wall.Wall { size: t.size } }; let old = std.mem.replace(mut t.hall,kept)
+        t.hall.groups = old.groups.clone(); t.hall.last = old.last; t.hall.place = old.place.clone(); t.hall.words = old.words.clone(); t.hall.leads = old.leads; t.hall.tidy(); t.other = old; t.apart = if t.fresh { .Some(0.0) } else { .None } }
     if !t.fresh { t.size = t.hall.size; return }; if t.apart == .Some(w) { return }; t.apart = .Some(w)
     let room = w-auto.look.size.WAY; let all = t.examples.len().to_f32()+1.0; let one = if room/all >= 200.0 { room/all } else { room/(if room >= 640.0 { 4.0 } else { 3.0 }) }
     t.hall.size = std.num.clamp(one,auto.look.size.TILE_MIN,300.0)

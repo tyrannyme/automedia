@@ -24,6 +24,9 @@ Everything 0.8.0 lets a person do, how often they need it, and its place in this
 | What | Often | Place |
 |---|---|---|
 | Say what to change, about a spot, a moment or a stretch | Always | Screen: click the picture, or beside it for the whole; Say what to change (S); or just type. **New: 0.8.0 had no way to tell an agent anything** |
+| See how it was before the last change | Sometimes | Hold B: the same frame, the same part of it. Also in View. **New** |
+| See everything that agents answered | Often | "3 answers" in the bar leads to all of them, and Escape back to the search. **New** |
+| Put an answer aside for now | Sometimes | Later, on the wall. It isn't approved by that, and the next answer brings it back. **New** |
 | Approve | Always | Screen, Ctrl Enter. No single letter approves, sends, deletes or exports. **New** |
 | Read what was said, and what the agent did about it | Often | Screen: Remarks (D), at the bottom left |
 | See what agents did, and go there | Sometimes | One step: More tools, What happened |
@@ -84,6 +87,7 @@ There was no built-in AI to remove.
 
 | What | What a person sees |
 |---|---|
+| The frame isn't there yet, after a jump in time | What was there stays, Approve is grey, and the line says "Waiting for frame 120" |
 | The composition can't be drawn | Why, in one line, and one answer: Tell your agent. It can't be approved |
 | A file of a layer is gone | Which one, over the answers. The rest plays |
 | An export is refused, fails or is stopped | Why, in the same line. No half file is left |

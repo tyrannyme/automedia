@@ -89,7 +89,7 @@ fn Auto.stage(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32, 
             let under = if shows { std.num.clamp((0.95-t.up.is)/0.35,0.0,1.0) } else { 1.0 }
             if under > 0.0 && t.trouble is .None && !o.empty() && !small.is_none() { let there = v.style(ui.Style { opacity: landed(k)*under }); v.image_styled("i",ui.Size { w: side, h: side },small,there) } else { v.spacer("i",.Fixed(side),.Fixed(side)) }
         },side,side) }
-        if shows { auto.look.at(mut v,"picture",x,y,{ mut v => let there = v.style(ui.Style { opacity: landed(k)*std.num.min<f32>(1.0,t.up.is/0.6) }); v.image_styled("i",ui.Size { w: a, h: b },t.shown,there) },a,b) }
+        if shows { auto.look.at(mut v,"picture",x,y,{ mut v => let there = v.style(ui.Style { opacity: landed(k)*std.num.min<f32>(1.0,t.up.is/0.6) }); v.image_styled("i",ui.Size { w: a, h: b },if t.compares() { t.past } else { t.shown },there) },a,b) }
         else if t.trouble is .Some(q) { let (title,why,then) = q.words(); wrong(mut v,title,why,then,w) }
         else if !some || o.empty() || small.is_none() {
             v.col("wait",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => auto.look.words(mut v,"t",if some && o.empty() { "Nothing is in it yet" } else if some && t.browser is .Some(_) { t.fetching() } else if some { "Drawing the first picture…" } else { "Opening…" },auto.look.type.HINT,auto.look.color.soft()) }
