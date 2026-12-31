@@ -40,6 +40,7 @@ import {
   type AudioEncodingConfig,
   type OutputFormat,
 } from "./mediabunny.ts";
+import { finishMp3 } from "./mp3.ts";
 import { seekInjectedRuntime, waitForPaint } from "./page-runtime.ts";
 import { decodePngOffThread, type RgbaImage } from "./png.ts";
 import type { RenderPool } from "./render-pool.ts";
@@ -536,6 +537,7 @@ export async function encodeAudioFile(
     await output.start();
     await audioFeeder(audio, pcm)(Infinity);
     await output.finalize();
+    if (format === "mp3") await finishMp3(outputPath, pcm[0]?.length ?? 0);
   } catch (error) {
     await output.cancel().catch(() => undefined);
     throw error;

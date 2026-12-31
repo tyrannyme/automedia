@@ -4,7 +4,6 @@ Follow-ups from the move off FFmpeg to Mediabunny, `modern-gif`, and `wasm-webp`
 
 ## Export fidelity
 
-- **Gapless MP3.** MP3 exports start about 23 ms late. LAME's encoder delay is left in the stream because Mediabunny's MP3 muxer writes a Xing frame without the LAME tag that tells decoders to skip it. FFmpeg wrote that tag. Fix it in the muxer (encoder delay and padding in the LAME extension) and extend the onset test in `src/main/export-verify.test.ts` to MP3.
 - **Source sample rate.** Audio now always exports at 48 kHz. FFmpeg kept the first source's rate (often 44.1 kHz). This is harmless; keep it unless a user needs the source rate.
 
 ## Upstream

@@ -12,6 +12,8 @@ import { ALL_FORMATS, AudioSampleSink, FilePathSource, Input } from "./mediabunn
 import {
   AV_CODEC_FLAG_QSCALE,
   AV_PIX_FMT_RGBA,
+  Decoder,
+  Demuxer,
   Encoder,
   FF_ENCODER_MJPEG,
   FF_QP2LAMBDA,
@@ -182,12 +184,27 @@ describe("audio export encoding and verification", () => {
     }
   });
 
-  it("starts Ogg and WAV audio on time", async () => {
-    for (const format of ["ogg", "wav"] as const) {
+  it("starts MP3, Ogg and WAV audio on time", async () => {
+    for (const format of ["mp3", "ogg", "wav"] as const) {
       const filePath = path.join(dir, `onset.${format}`);
       await encodeAudioFile(toneFrom(0.5, 1), format, filePath);
       expect(Math.abs((await decodedOnset(filePath)) - 0.5), format).toBeLessThan(0.003);
     }
+  });
+
+  it("trims the final partial MP3 frame to the mix length", async () => {
+    const filePath = path.join(dir, "partial.mp3");
+    const mix = tone(1.013);
+    await encodeAudioFile(mix, "mp3", filePath);
+    await using input = await Demuxer.open(filePath);
+    const audio = input.audio();
+    if (!audio) throw new Error("missing audio");
+    using decoder = await Decoder.create(audio);
+    let samples = 0;
+    for await (const frame of decoder.frames(input.packets(audio.index))) {
+      if (frame) samples += frame.nbSamples;
+    }
+    expect(samples).toBe(mix[0]?.length);
   });
 
   it.each(["mp4", "webm"] as const)("keeps the %s audio signal intact", async (format) => {
