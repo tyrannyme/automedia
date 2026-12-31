@@ -1,0 +1,29 @@
+namespace automedia.frame_probe
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, automedia.devtools.Pipe } {
+        try { run(std.os.args())? } catch {
+            automedia.devtools.Error { message } => { std.sys.Stdio.eprintln(message); 1 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
+            _ => { std.sys.Stdio.eprintln("invalid DevTools response"); 1 }
+        }
+    }
+}
+
+fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, automedia.devtools.Pipe }
+    fails { std.sys.IoError, std.Malformed, automedia.devtools.Error, std.json.Bad } {
+    if args.len()<7 { return 2 }
+    let .Some(pipe) = automedia.devtools.Pipe.open(args[0]) else { return 3 }
+    defer automedia.devtools.Pipe.close(pipe)
+    let page = automedia.devtools.Page.new(pipe)
+    let alpha = args[4]=="png"
+    automedia.devtools.navigate(mut page,args[1],std.num.parse_u64(args[2]) ?? 800,std.num.parse_u64(args[3]) ?? 600,alpha)?
+    let start = std.sys.Clock.now()
+    for i in 6..args.len() {
+        let frame = std.num.parse_u64(args[i]) ?? 0
+        let bytes = automedia.devtools.capture(mut page,"$frame/30",frame,alpha)?
+        if args[5] != "-" { std.sys.Fs.write_atomic("${args[5]}/$i.${args[4]}",bytes)? }
+    }
+    std.sys.Stdio.write_out("${std.sys.Clock.now()-start}\n")?
+    0
+}

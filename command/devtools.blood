@@ -1,0 +1,195 @@
+namespace automedia.devtools
+
+@repr(transparent) pub struct Handle { priv raw: u64 }
+
+pub shareable extern service Pipe {
+    fn open(path: [u8]) -> Option<Handle> = "am_pipe_open"
+    fn write(h: Handle, data: [u8]) -> i32 = "am_pipe_write"
+    fn read(h: Handle, mut data: [u8], timeout: u32) -> u64 = "am_pipe_read"
+    fn close(h: Handle) = "am_pipe_close"
+}
+
+pub struct Error { message: str }
+pub struct Page {
+    pipe: Handle
+    session: str = ""
+    sequence: u64 = 0
+    tail: std.bytes.Bytes
+    scratch: std.bytes.Bytes
+}
+
+pub fn Page.new(pipe: Handle) -> Page {
+    Page { pipe: pipe.clone(), tail: std.bytes.Bytes.new(), scratch: std.bytes.Bytes.zeroed(65536) }
+}
+
+fn send(mut page: Page, method: str, params: str) -> u64 needs { Pipe } fails { Error } {
+    page.sequence += 1
+    let body = "{\"id\":${page.sequence},\"method\":\"$method\",\"params\":$params${page.session}}\x00"
+    if Pipe.write(page.pipe,body) == 0 { fail Error { message: "Chromium closed the DevTools pipe" } }
+    page.sequence
+}
+
+// Read one NUL-terminated message, retaining the start of the next one.
+fn receive(mut page: Page, deadline: u64) -> std.bytes.Bytes needs { Pipe, std.sys.Clock } fails { Error } {
+    let reply = std.bytes.Bytes.new()
+    loop {
+        let left = page.tail.len()
+        if left > 0 {
+            let at = std.bytes.find_byte(page.tail.view_of(),0,left,0)
+            reply.push_bytes(page.tail.view_range(0,at))
+            if at < left { page.tail.consume(at+1); return reply }
+            page.tail.clear()
+        }
+        let now = std.sys.Clock.now()
+        if now >= deadline { fail Error { message: "Chromium did not respond in time" } }
+        let n = Pipe.read(page.pipe,mut page.scratch.slice_mut(0,65536),((deadline-now)/1000000+1).to_u32())
+        if n == 0 { fail Error { message: "Chromium closed the pipe or timed out" } }
+        let data = page.scratch.view_range(0,n)
+        let at = std.bytes.find_byte(data,0,n,0)
+        reply.push_bytes(data[0..at])
+        if at < n { page.tail.push_bytes(data[at+1..n]); return reply }
+        if reply.len()>536870912 { fail Error { message: "DevTools response too large" } }
+    }
+}
+
+const BEGIN: str = "HeadlessExperimental.beginFrame"
+const TICK: str = r#"{"interval":16.666666666666668}"#
+const PUMP: str = r#"{"interval":16.666666666666668,"noDisplayUpdates":true}"#
+
+// Only evaluate can need an extra command in flight. Its promise may itself
+// wait for animation frames. Drain both replies, whichever arrives first.
+fn request(mut page: Page, method: str, params: str, pump: bool) -> std.bytes.Bytes
+    needs { Pipe, std.sys.Clock } fails { Error, std.json.Bad } {
+    let deadline = std.sys.Clock.now()+60000000000
+    let id = send(mut page,method,params)?
+    let tick = if pump { send(mut page,BEGIN,PUMP)? } else { 0 }
+    let answer = std.bytes.Bytes.new()
+    loop {
+        let bytes = receive(mut page,deadline)?
+        let reply = std.json.Cursor.new(bytes.view_of())
+        let got = reply.u64_or("id",0)?
+        if got == 0 { continue }
+        if reply.get_field("error")? is .Some(e) {
+            fail Error { message: "$method: ${e.field("message")?.as_str()?}" }
+        }
+        if got == id { answer = move bytes }
+        if got == tick { tick = 0 }
+        if tick == 0 {
+            if !answer.is_empty() { return answer }
+            if pump { tick = send(mut page,BEGIN,PUMP)? }
+        }
+    }
+}
+
+fn call(mut page: Page, method: str, params: str) -> std.bytes.Bytes
+    needs { Pipe, std.sys.Clock } fails { Error, std.json.Bad } {
+    request(mut page,method,params,false)?
+}
+
+fn field(bytes: std.bytes.Bytes, key: str) -> str fails { std.json.Bad } {
+    std.json.Cursor.new(bytes.view_of()).field("result")?.field(key)?.as_str()?
+}
+
+pub fn evaluate(mut page: Page, js: str, pump: bool) -> str
+    needs { Pipe, std.sys.Clock } fails { Error, std.json.Bad } {
+    let params = "{\"expression\":${std.json.encode(js)},\"awaitPromise\":true,\"returnByValue\":true}"
+    let bytes = request(mut page,"Runtime.evaluate",params,pump)?
+    let result = std.json.Cursor.new(bytes.view_of()).field("result")?
+    if result.get_field("exceptionDetails")? is .Some(e) {
+        let message = if e.get_field("exception")? is .Some(x) { x.str_or("description","script threw")? } else { e.str_or("text","script threw")? }
+        fail Error { message }
+    }
+    let .Some(value) = result.field("result")?.get_field("value")? else { return "null" }
+    std.text.from_utf8_lossy(value.raw()?)
+}
+
+pub fn navigate(mut page: Page, url: str, width: u64, height: u64, alpha: bool)
+    needs { Pipe, std.sys.Clock } fails { Error, std.json.Bad } {
+    let context = field(call(mut page,"Target.createBrowserContext","{}")?,"browserContextId")?
+    let size = "\"width\":$width,\"height\":$height"
+    let target = field(call(mut page,"Target.createTarget","{$size,\"browserContextId\":\"$context\",\"url\":\"about:blank\",\"enableBeginFrameControl\":true}")?,"targetId")?
+    let session = field(call(mut page,"Target.attachToTarget","{\"targetId\":\"$target\",\"flatten\":true}")?,"sessionId")?
+    page.session = ",\"sessionId\":\"$session\""
+    call(mut page,"Page.enable","{}")?
+    call(mut page,"HeadlessExperimental.enable","{}")?
+    call(mut page,"Emulation.setDeviceMetricsOverride","{$size,\"mobile\":false,\"deviceScaleFactor\":1}")?
+    if alpha { call(mut page,"Emulation.setDefaultBackgroundColorOverride",r#"{"color":{"r":0,"g":0,"b":0,"a":0}}"#)? }
+    call(mut page,"Page.addScriptToEvaluateOnNewDocument","{\"source\":${std.json.encode(WATCH)}}")?
+    let nav = call(mut page,"Page.navigate","{\"url\":${std.json.encode(url)}}")?
+    if std.json.Cursor.new(nav.view_of()).field("result")?.opt_str("errorText")? is .Some(message) { fail Error { message } }
+    let end = std.sys.Clock.now()+60000000000
+    while (evaluate(mut page,"location.href!=='about:blank' && document.readyState==='complete' && !!window.automedia",true) ?? "false") != "true" {
+        if std.sys.Clock.now()>=end { fail Error { message: "the composition did not load" } }
+    }
+    let _ = evaluate(mut page,"window.automedia.ready()",true)?
+}
+
+pub fn capture(mut page: Page, time: str, index: u64, png: bool) -> Vec<u8>
+    needs { Pipe, std.sys.Clock } fails { Error, std.json.Bad, std.Malformed } {
+    let stale = evaluate(mut page,"Promise.resolve(window.automedia.seek($time,$index)).then(()=>$STALE)",true)?
+    for _ in 0..30 {
+        if stale == "0" || stale == "-1" { break }
+        call(mut page,BEGIN,TICK)?
+        stale = evaluate(mut page,STALE,false)?
+    }
+    // Only a video layer needs extra frames after a seek. Compositing
+    // twice more on a page without video wastes two full-size draws.
+    if stale != "-1" {
+        for _ in 0..2 { call(mut page,BEGIN,TICK)? }
+    }
+    let shot = if png { r#"{"format":"png","optimizeForSpeed":true}"# } else { r#"{"format":"jpeg","quality":92,"optimizeForSpeed":true}"# }
+    for _ in 0..20 {
+        evaluate(mut page,NUDGE,false)?
+        let bytes = call(mut page,BEGIN,"{\"interval\":16.666666666666668,\"screenshot\":$shot}")?
+        let result = std.json.Cursor.new(bytes.view_of()).field("result")?
+        if result.opt_str_raw("screenshotData")? is .Some(data) {
+            return std.enc.base64_decode_vec(data,.Standard)?
+        }
+    }
+    fail Error { message: "frame $index was never drawn" }
+}
+
+
+const NUDGE: str = r#"(() => {
+  let marker = document.getElementById("automedia-frame-marker");
+  if (!marker) {
+    marker = document.createElement("div");
+    marker.id = "automedia-frame-marker";
+    marker.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;background:#000;pointer-events:none;z-index:2147483647";
+    document.documentElement.append(marker);
+  }
+  // Both opacities round to alpha 0, so no captured pixel changes.
+  marker.style.opacity = marker.style.opacity === "0.001" ? "0.0015" : "0.001";
+})()"#
+
+const WATCH: str = r#"(() => {
+  const watch = (video) => {
+    if (video.automediaStale !== undefined) return;
+    video.automediaStale = true;
+    video.addEventListener("seeking", () => { video.automediaStale = true; });
+    const presented = () => { video.automediaStale = false; video.requestVideoFrameCallback(presented); };
+    video.requestVideoFrameCallback(presented);
+  };
+  const scan = (node) => {
+    if (node.nodeName === "VIDEO") watch(node);
+    if (node.querySelectorAll) for (const video of node.querySelectorAll("video")) watch(video);
+  };
+  new MutationObserver((records) => {
+    for (const record of records) for (const node of record.addedNodes) scan(node);
+  }).observe(document, { childList: true, subtree: true });
+})()"#
+
+const STALE: str = r#"(() => {
+  let count = 0, found = false;
+  const visit = (doc) => {
+    for (const video of doc.querySelectorAll("video")) {
+      found = true;
+      if (video.automediaStale && video.readyState >= 2 && video.checkVisibility({ visibilityProperty: true })) count += 1;
+    }
+    for (const frame of doc.querySelectorAll("iframe")) {
+      try { if (frame.contentDocument) visit(frame.contentDocument); } catch {}
+    }
+  };
+  visit(document);
+  return found ? count : -1;
+})()"#

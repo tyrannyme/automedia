@@ -1,0 +1,21 @@
+<!doctype html>
+<style>
+body { margin: 0; color: white; font: bold 11vw sans-serif }
+main { position: absolute; left: 6%; top: 25%; letter-spacing: -0.07em }
+aside { font-size: 2vw; letter-spacing: .2em; color: #5affc6 }
+i { position: absolute; width: 8%; height: 8% }
+</style>
+<i></i>
+<main><aside>FRAME STUDY</aside>Afterimage</main>
+<script>
+window.automedia = {
+  async ready() { await document.fonts.ready },
+  async seek(time, frame) {
+    await new Promise(requestAnimationFrame)
+    if (time !== frame / 30) throw Error("wrong time")
+    if (location.hash !== "#alpha") document.body.style.background = "#121623"
+    document.querySelector("main").style.opacity = Math.min(1, time)
+    document.querySelector("i").style.background = "rgba("+ frame +",128,240,.5)"
+  }
+}
+</script>
