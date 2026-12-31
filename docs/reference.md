@@ -159,14 +159,6 @@ SITE_GALLERY=1 SITE_GALLERY_ONLY=aurora,knot pnpm exec vitest run src/engine/wri
 
 Deploy with `wrangler deploy` from `site/`.
 
-## README banner
-
-The README banner is an Automedia export. Regenerate it through the real export queue:
-
-```bash
-README_BANNER=1 pnpm exec vitest run src/engine/write-readme-banner.test.ts
-```
-
 ## Releases
 
 Pushing a `vX.Y.Z` tag on `main` builds and publishes a GitHub release. The tag sets the version, so `package.json` is not bumped per release. The AppImage and the Windows installer check for a newer release hourly and offer it from the titlebar. The zips do not self-update. A last job builds `cli/` at the release version, adds the native commands for Linux, macOS, and Windows, and force-pushes the release with them to the `cli` branch, which is what `npm install -g github:tyrannyme/automedia#cli` installs.

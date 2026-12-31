@@ -1,6 +1,4 @@
-# Automedia
-
-![Automedia](docs/banner.png)
+<p align="center"><img alt="Automedia. Make videos from HTML with your AI agent. A video frame reading Am7 stands next to the script that draws it." src="docs/banner.png"></p>
 
 <p align="center">
   <a href="https://github.com/tyrannyme/automedia/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/tyrannyme/automedia/ci.svg?variant=outline&amp;size=sm&amp;font=geist&amp;animate=glow&amp;mode=dark"><img alt="CI status" src="https://shieldcn.dev/github/tyrannyme/automedia/ci.svg?variant=outline&amp;size=sm&amp;font=geist&amp;animate=glow&amp;mode=light"></picture></a>

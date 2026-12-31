@@ -38,8 +38,7 @@ coverage/
 # Electron
 *.local
 
-# Local README banner export workspace
-.automedia-readme-banner/
+# Local export workspaces
 .automedia-site-gallery/
 .automedia-bench/
 site/.wrangler/
