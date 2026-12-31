@@ -44,6 +44,20 @@ with tempfile.TemporaryDirectory() as folder:
             changed = json.loads(run("edit", "--input", json.dumps({"compositionId": item["compositionId"], "kind": "film"}), "--json"))
             assert changed["kind"] == "film" and "kindGuessed" not in changed
             assert "image" in run("create", "--input", '{"name":"X","kind":"picture"}', status=1)
+            # projects: by name, at once or later, and what the person placed stays there
+            for name, project in (("One", "Lamp"), ("Two", "Lamp"), ("Lamp · three", None)):
+                made = json.loads(run("create", "--input", json.dumps({"name": name, "kind": "film", **({"project": project} if project else {})}), "--json"))
+                assert made["project"] == "Lamp", made
+            assert json.loads(run("list_projects", "--json")) == {"projects": [{"name": "Lamp", "compositions": 3}], "withoutProject": 2}
+            both = {"compositionIds": [item["compositionId"], poster["compositionId"]], "project": "Harbour"}
+            assert json.loads(run("set_project", "--input", json.dumps(both), "--json")) == {"project": "Harbour", "moved": 2}
+            assert json.loads(run("rename_project", "--input", '{"project":"harbour","name":"Port"}', "--json")) == {"project": "Port"}
+            assert "already" in run("rename_project", "--input", '{"project":"Port","name":"lamp"}', status=1)
+            assert "projcet" in run("set_project", "--input", '{"compositionIds":["x"],"projcet":"A"}', status=2)
+            assert "not_found" in run("set_project", "--input", '{"compositionIds":["missing"],"project":"New"}', status=1)
+            assert len(json.loads(run("list_projects", "--json"))["projects"]) == 2
+            assert json.loads(run("set_project", "--input", json.dumps({"compositionIds": both["compositionIds"][:1], "project": None}), "--json")) == {"project": None, "moved": 1}
+            assert "project" not in json.loads(run("show", "--input", data, "--json"))
             with subprocess.Popen(command + ["mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as relay:
                 def ask(method, params):
                     print(json.dumps(dict(jsonrpc="2.0", method=method, id=1, params=params)), file=relay.stdin, flush=True)

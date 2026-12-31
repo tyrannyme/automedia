@@ -149,6 +149,7 @@ pub fn run(mut store: Store, name: str, input: str) -> str
     let rt = store.runtime.clone()
     if name.starts_with("remark") {return remark_op(mut store,name,req)?}
     if name.starts_with("window") {return window_op(mut store,name,req)?}
+    if name=="listProjects" || name=="setProject" || name=="renameProject" {return project_op(mut store,name,req)?}
     if name=="reorderCompositions" {return ordering(mut store,req)?}
     if name=="importProject" || name=="duplicateComposition" {return install(mut store,req,name=="duplicateComposition")?}
     if name=="listExamples" { return std.sys.Fs.read_text("$rt/examples.json")? }
@@ -186,7 +187,8 @@ pub fn run(mut store: Store, name: str, input: str) -> str
         list.ids.insert(0,id.clone()) ?? ()
         stage(mut edit,".order.json","${std.json.encode_pretty(list)}\n")?
         publish(mut store,edit,doc,"create_composition","{\"name\":${std.json.encode(title)}}")?
-        let made = get(root,id)?; let answer = told(root,made)
+        settles(mut store,id,title,req.opt_str("project")?)?
+        let made = get(root,id)?; let answer = homed(told(root,made),projects_of(root),id)
         // nobody has to say it, but an agent that didn't is asked once
         return if made.kind is .None { "${answer[0..answer.len()-1]},\"next\":\"Say what it is meant to be: update_settings with kind image, film or sound.\"}" } else { answer }
     }
@@ -194,11 +196,12 @@ pub fn run(mut store: Store, name: str, input: str) -> str
         let only = req.str_or("compositionId","")?
         let ids: Vec<str> = if only.is_empty() { order(root)?.ids } else { [only.clone()] }
         let rows: Vec<str> = []
+        let homes = projects_of(root)
         for id in ids {
             let doc = try { load_document(root,id)? } catch { _ => { if only.is_empty() { continue }; fail automedia.engine.Failed { code:"not_found",message:"composition $id does not exist" } } }
             let claim = std.json.encode(lease(store,id))
             if name=="listCompositions" {
-                let row = told(root,doc)
+                let row = homed(told(root,doc),homes,id)
                 rows.push("${row[0..row.len()-1]},\"lease\":$claim}")
             } else {
                 let log = activity(root,id)?
@@ -236,7 +239,7 @@ pub fn run(mut store: Store, name: str, input: str) -> str
             names.sort()
             std.json.encode(names)
         }
-        "getComposition" => told(root,doc)
+        "getComposition" => homed(told(root,doc),projects_of(root),id)
         "getActivity" => std.json.encode(activity(root,id)?)
         "claimComposition" | "releaseComposition" => {
             let holder = req.field("holder")?.as_str()?

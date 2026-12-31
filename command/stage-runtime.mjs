@@ -59,14 +59,14 @@ try {
 Authoring with MCP
   Connect a client to automedia mcp over stdio. Call tools/list for schemas.
   Start with create_composition and create_block, then list_files. Give the
-  composition a kind: image, film or sound. To edit a block, pass the etag
-  from read_file as expectedEtag to write_file.
+  composition a kind: image, film or sound, and the project it belongs to.
+  To edit a block, pass the etag from read_file as expectedEtag to write_file.
   For music, use create_music_block and edit its pattern.js. Check the
   project with validate. Use start_export and poll get_export with the
   returned jobId until the export completes. MP4 needs an opaque background.`;
   const create = manifest.tools.tools.find((t) => t.name === "create_composition");
   create.description =
-    "Create a composition and its documents. Say in kind what it is meant to be. Unless using an example, call create_block next for HTML, CSS and JavaScript files.";
+    "Create a composition and its documents. Say in kind what it is meant to be, and in project what it belongs to. Unless using an example, call create_block next for HTML, CSS and JavaScript files.";
   const kind = {
     type: "string",
     enum: ["image", "film", "sound"],
@@ -74,11 +74,20 @@ Authoring with MCP
       "What it is meant to be: an image (one picture, shown without a time bar), a film, or only sound. Without it, Automedia guesses.",
   };
   create.inputSchema.properties.kind = kind;
+  create.inputSchema.properties.project = {
+    type: "string",
+    maxLength: 64,
+    description:
+      "The project it belongs to, by name: what the person is working on, such as a game or a product. list_projects has the names. A new name makes a new project.",
+  };
   const settings = manifest.tools.tools.find((t) => t.name === "update_settings");
   settings.description =
     "Update composition name, kind, size, fps, or background. Duration follows the last clip out point.";
   settings.inputSchema.properties.kind = kind;
-  manifest.tools.tools.push(...JSON.parse(await readFile("command/remark-tools.json", "utf8")));
+  manifest.tools.tools.push(
+    ...JSON.parse(await readFile("command/project-tools.json", "utf8")),
+    ...JSON.parse(await readFile("command/remark-tools.json", "utf8")),
+  );
   manifest.usage += `
 
 What the person says
