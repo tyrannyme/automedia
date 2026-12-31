@@ -169,7 +169,7 @@ fn Live.send(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channel
         .Send { said } => if w.app.tool.open is .Some(o) {
             let i = w.app.tool.at(); let n = o.said.len()+1; let film = l.film; let data: Option<Vec<u8>> = reel.with { mut r => if r.turn == film && i < r.count() { r.kept[i].clone() } else { .None } }
             l.waits += 1
-            if data is .Some(d) { let _ = chores.send(.Picture { said, id: o.id.clone(), n, data: d }) } else { let _ = came.send(.Pictured { said, id: o.id.clone(), path: "" }) }
+            if data is .Some(d) { let _ = chores.send(.Picture { said, id: o.id.clone(), n, data: d }) } else { let _ = came.send(.Pictured { said, id: o.id.clone(), path: "", why: "The picture they were looking at wasn't drawn yet" }) }
         }
     } }
 }
@@ -192,7 +192,7 @@ fn Live.hear(mut l: Live, mut w: auto.look.Opened<Auto>, chores: std.sync.Channe
         .Kept { text, ok } => {
             l.keeping = false; if ok { l.kept = text; if l.unkept { l.unkept = false; w.app.look.settled("kept") } } else { l.kept_at = w.app.look.now+4000000000; w.app.look.again(4800); if holds_words(text) && !l.unkept { l.unkept = true; w.app.look.keep("Your words are still here, but not on the disk yet.","Try saving again",KEEP_NOW,"kept") } }
         }
-        .Pictured { said, id, path } => { if l.waits > 0 { l.waits -= 1 }; w.app.tool.does(.Say { id, input: said.json(id,path), picture: path }) }
+        .Pictured { said, id, path, why } => { if l.waits > 0 { l.waits -= 1 }; w.app.tool.does(.Say { id, input: said.json(id,path,why), picture: path }) }
     }
     w.changed()
 }

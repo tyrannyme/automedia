@@ -145,8 +145,8 @@ test "each step knows its way back" {
 }
 
 /// What the engine keeps of it.
-fn Saying.json(s: Saying, id: str, picture: str) -> str {
+fn Saying.json(s: Saying, id: str, picture: str, why: str = "") -> str {
     let view = "{\"time\":${num_json(s.time).encode()}${if s.to > s.time { ",\"to\":${num_json(s.to).encode()}" } else { "" }}}"
     let marks = if s.at is .Some((x,y)) { "[{\"n\":1,\"at\":[${num_json((x*1000.0).round().to_f64()/10.0).encode()},${num_json((y*1000.0).round().to_f64()/10.0).encode()}]}]" } else { "[]" }
-    "{\"compositionId\":${quoted(id)},\"act\":\"make\",\"text\":${quoted(s.text.text.trim())},\"view\":$view,\"marks\":$marks${if picture != "" { ",\"picture\":${quoted(picture)}" } else { "" }}}"
+    "{\"compositionId\":${quoted(id)},\"act\":\"make\",\"text\":${quoted(s.text.text.trim())},\"view\":$view,\"marks\":$marks${if picture != "" { ",\"picture\":${quoted(picture)}" } else if why != "" { ",\"noPicture\":${quoted(why)}" } else { "" }}}"
 }

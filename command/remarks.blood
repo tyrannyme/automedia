@@ -16,6 +16,7 @@ pub struct Remark {
     marks: Vec<std.json.Value>
     picks: Vec<std.json.Value>
     picture: Option<bool>
+    noPicture: Option<str>               // why there is none
     takenBy: Option<str>
     takenAt: Option<str>
     answers: Vec<Answer>
@@ -32,7 +33,7 @@ fn conflict(message: str) -> automedia.engine.Failed { automedia.engine.Failed {
 fn wrong(message: str) -> automedia.engine.Failed { automedia.engine.Failed { code: "invalid_input", message: message.clone() } }
 
 /// Fields that aren't there are left out, not null.
-fn encoded(r: Remark) -> str { std.json.encode(r).replace(",\"picture\":null","").replace(",\"takenBy\":null","").replace(",\"takenAt\":null","") }
+fn encoded(r: Remark) -> str { std.json.encode(r).replace(",\"picture\":null","").replace(",\"noPicture\":null","").replace(",\"takenBy\":null","").replace(",\"takenAt\":null","") }
 fn store_remark(root: str, id: str, r: Remark) needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed } {
     std.sys.Fs.make_dir_all(safe(root,"$id/.remarks")?)?
     std.sys.Fs.write_durable(safe(root,"$id/.remarks/${r.id}.json")?,"${encoded(r)}\n",.Ordered)?
@@ -104,13 +105,14 @@ fn remark_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { s
     if name == "remarkWait" {
         let first: Option<(str,Remark)> = .None; let at = ""
         for id in ids { for r in remarks_of(mut store,id)? { if r.state == "waiting" && r.takenBy is .None && (at == "" || r.createdAt < at) { at = r.createdAt.clone(); first = .Some((id.clone(),r.clone())) } } }
-        if first is .Some((id,r)) { return shown(mut store,id,r,who)? }
+        if first is .Some((id,r)) { return shown(mut store,id,r,who,true)? }
         if only != "" { if approved(root,get(root,only)?) { return "{\"approved\":true}" } }
         return "{}"
     }
     let (id,r) = holder_of(mut store,req.field("remark")?.as_str()?)?
-    if name == "remarkShow" { return shown(mut store,id,r,who)? }
+    if name == "remarkShow" { return shown(mut store,id,r,who,req.bool_or("take",false)?)? }
     if name != "remarkAnswer" { fail missing("unknown operation $name") }
+    if r.takenBy is .Some(by) { if by != who { fail held(by,r) } }
     if r.answers.len() >= 100 { fail wrong("the remark already has 100 answers") }
     let text = cut_to(req.field("text")?.as_str()?.trim().clone(),4000)?; if text == "" { fail wrong("text is empty") }
     let at = now(); r.answers.push(Answer { by: who.clone(), at: at.clone(), text }); r.updatedAt = at
@@ -119,14 +121,20 @@ fn remark_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { s
     record(mut store,id,"answer_remark","{\"remark\":\"${r.id}\",\"by\":${std.json.encode(who)}}")?
     "{\"id\":\"${r.id}\",\"state\":\"${r.state}\"}"
 }
-/// All of one remark, with its picture. A free one is taken for who asks.
-fn shown(mut store: Store, id: str, r: Remark, who: str) -> str needs { std.sys.Fs, std.sys.Clock }
+fn held(by: str, r: Remark) -> automedia.engine.Failed { conflict("$by has taken this remark and answers it. It is free again when $by hasn't been heard for ${KEEPS/60} minutes. Take another one with remark_wait.") }
+/// All of one remark, with its picture or why there is none. To take it is a wish of its own: who only looks changes nothing.
+fn shown(mut store: Store, id: str, r: Remark, who: str, take: bool) -> str needs { std.sys.Fs, std.sys.Clock }
     fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
     let q = r.clone(); let doc = get(store.root,id)?
-    if q.state == "waiting" && q.takenBy is .None { q.takenBy = .Some(who.clone()); q.takenAt = .Some(now()); store_remark(store.root,id,q)?; store.news += 1; announce(mut store,id,"remark","{\"remark\":\"${q.id}\"}") }
-    let picture = "${store.root}/$id/.remarks/${q.id}.png"; if (q.picture ?? false) && std.sys.Fs.exists(picture)? { store.picture = picture }
-    let body = encoded(q); let next = "Make the change, then call remark_answer with this remark and what you did. Marks are in percent of the picture, across then down."
-    "{\"remark\":${body[0..body.len()-1]},\"composition\":{\"id\":\"$id\",\"name\":${std.json.encode(doc.name)}},\"next\":${std.json.encode(next)}}}"
+    if take { if q.takenBy is .Some(by) { if by != who { fail held(by,q) } } }
+    if take && q.state == "waiting" && q.takenBy is .None { q.takenBy = .Some(who.clone()); q.takenAt = .Some(now()); store_remark(store.root,id,q)?; store.news += 1; announce(mut store,id,"remark","{\"remark\":\"${q.id}\"}") }
+    let picture = "${store.root}/$id/.remarks/${q.id}.png"; let file = ""
+    if q.picture ?? false {
+        try { store.picture = std.enc.base64_str(std.sys.Fs.read(picture)?,.Standard); file = ",\"pictureFile\":${std.json.encode(picture)}" } catch { std.sys.IoError { kind, .. } => { q.noPicture = .Some("Its file can't be read: ${kind.message()}") } }
+    } else if q.noPicture is .None { q.noPicture = .Some("None was made with this remark") }
+    let body = encoded(q); let yours = q.takenBy == .Some(who.clone())
+    let next = "${if yours || q.state != "waiting" { "" } else if q.takenBy is .Some(by) { "$by has taken it: leave it to them. " } else { "Nobody has taken it. Take it with remark_show and take, so that nobody else does the same. " }}Make the change, then call remark_answer with this remark and what you did. Marks are in percent of the picture, across then down.${if q.noPicture is .Some(_) { " No picture comes with it. Look at the composition at view.time instead." } else { "" }}"
+    "{\"remark\":${body[0..body.len()-1]},\"composition\":{\"id\":\"$id\",\"name\":${std.json.encode(doc.name)}},\"next\":${std.json.encode(next)}$file}}"
 }
 
 fn spoken(mut store: Store, id: str, r: Remark) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {

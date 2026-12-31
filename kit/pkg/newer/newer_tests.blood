@@ -33,3 +33,19 @@ test "the restart reason follows the work even when the question is closed" {
         assert c.tick_when(mut k,"","d") is .Same && c.notice() == "Ready to restart"
     }
 }
+
+test "Enter accepts an offer but never interrupts work" {
+    let k = auto.look.Look { w: 900.0, h: 600.0 }
+    for label in ["Download","Restart","Try again"] {
+        let buttons = answers(k,20,label,ACCEPT)
+        assert buttons[0].0 == "Close" && buttons[1].0 == label
+        assert buttons[1].1.what is .Run { id: 22 }
+    }
+    for label in ["Stop download","Cancel restart"] {
+        let buttons = answers(k,20,label,STOP)
+        assert buttons[0].0 == label && buttons[1].0 == "Close"
+        assert buttons[1].1.what is .Run { id: 21 }
+    }
+    let only = answers(k,20,"",HIDE)
+    assert only.len() == 1 && only[0].0 == "Close"
+}

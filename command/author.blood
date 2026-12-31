@@ -22,7 +22,7 @@ fn book() -> auto.command.Book {
         auto.command.Topic { name:"block", about:"Make a title", body:"create_block returns a track with asset A. Read blocks/A/index.html. In write_file set content to '<body style=\"background:black;color:white\">Dawn</body>' and use the etag from read_file as expectedEtag. Keep any scripts the block needs." }
         auto.command.Topic { name:"tracks", about:"Set the length", body:"get_media lists tracks. Copy the full track to put_track with the same id and compositionId outside track. Set start, duration and trimStart in seconds. A new block starts at three seconds long." }
         auto.command.Topic { name:"projects", about:"Keep work together", body:"A composition is in one project or none. Give project, a name, to create_composition. list_projects has the names. set_project takes compositionIds and project, null for none, and makes a project of a new name. rename_project takes project and name. What the person placed or named stays. Ask them first, then send asked true." }
-        auto.command.Topic { name:"remarks", about:"Read, change and answer", body:"remark_list takes nothing. Use remark_wait with compositionId, holder and waitSeconds to take a remark. Use its id as remark. Both remark_show and remark_answer require the same holder. Check the edit before answering with text. Only the person approves." }
+        auto.command.Topic { name:"remarks", about:"Read, change and answer", body:"remark_list takes nothing. Use remark_wait with compositionId, holder and waitSeconds to take a remark. Use its id as remark. remark_show only looks, unless you add take. Both remark_show and remark_answer require holder, and nobody answers what another holder has. Check the edit before answering with text. Only the person approves." }
         auto.command.Topic { name:"edit", about:"Change one file", body:"list_files with compositionId gives paths. read_file takes compositionId and path. write_file also takes content, encoding and expectedEtag. If the file changed, read it again before editing. Run validate with compositionId." }
         auto.command.Topic { name:"export", about:"Write a film", body:"start_export takes compositionId, format and optional path. For mp4 use an opaque background. Save jobId and use get_export with jobId. Stop when phase is completed, failed, rejected or canceled. Check the final path." }
         auto.command.Topic { name:"status", about:"Resume a job", body:"workspace_status lists active work. get_export takes jobId. automedia status reports the engine. Use remark_list for what the person said." }
@@ -84,6 +84,43 @@ pub fn suggestion(facts: std.json.Cursor, word: str) -> str fails {std.json.Bad}
     ""
 }
 
+/// The fields a schema knows, in all of its variants. None: it doesn't say.
+fn known(schema: std.json.Value) -> Vec<str> {
+    let l: Vec<str> = []
+    if (schema.get("properties") ?? .Null) is .Object { keys, .. } { for k in keys.view_of() { l.push(k.clone()) } }
+    if (schema.get("anyOf") ?? .Null) is .List { items } { for one in items.view_of() { for k in known(one) { if !l.contains(k) { l.push(k.clone()) } } } }
+    l
+}
+/// What is wrong with the names of the fields, or "". A misspelled one is said before anything is written, also inside a track,
+/// a marker or a control. What stands in them is the engine's to judge.
+pub fn amiss(name: str, schema: str, args: std.json.Value) -> str fails {std.json.Bad, std.Malformed} {
+    let spec=std.json.Value.parse(schema)?
+    let said=strays(name,"",spec,args)
+    if said!="" { return said }
+    let missing: Vec<str> = []
+    if (spec.get("required") ?? .Null) is .List { items } { for k in items.view_of() { let key=k.as_str() ?? ""; if args.get_view(key).is_none() { missing.push(key.clone()) } } }
+    if missing.is_empty() { "" } else { "Missing ${std.text.join(missing,", ")} for $name" }
+}
+fn strays(name: str, inside: str, spec: std.json.Value, args: std.json.Value) -> str {
+    let .Object { keys, .. } = args else { return "" }
+    let fields=known(spec); let seen=Set.new<str>()
+    if inside!="" && fields.is_empty() { return "" }
+    for k in keys.view_of() {
+        let place=if inside=="" { k.clone() } else { "$inside.$k" }
+        if !seen.insert(k.clone()) { return "Repeated '$place' for $name" }
+        if !fields.contains(k) {
+            let hint=if auto.command.nearest(k,fields) is .Some(key) { " Did you mean '$key'?" } else { "" }
+            return "Unknown '$place' for $name.$hint"
+        }
+        if inside=="" {
+            let one=(spec.get("properties") ?? .Null).get(k) ?? .Null
+            let said=strays(name,k,one,args.get(k) ?? .Null)
+            if said!="" { return said }
+        }
+    }
+    ""
+}
+
 fn short(data: str) -> str {
     if data.len()<=1000 { return data.clone() }
     let n=data.floor_char_boundary(1000)
@@ -118,24 +155,8 @@ pub fn invoke(o: automedia.options.Options, facts: std.json.Cursor, target: auto
     if input=="-" { input=std.sys.Stdio.read_all_bytes(16777216)?.to_str()? }
     let args=std.json.Value.parse(input) ?? return usage("Expected JSON for $name",help)
     if !args.is_object() { return usage("Expected an object for $name",help) }
-    let spec=std.json.Cursor.new(schema)
-    let fields=spec.field("properties")?.decode<Map<str,std.json.Value>>()?
-    let seen=Set.new<str>()
-    if args is .Object { keys, .. } {
-        for i in 0..keys.len() {
-            let k=keys.get(i)
-            if !seen.insert(k.clone()) { return usage("Repeated '$k' for $name",help) }
-            if !fields.contains(k) {
-                let hint=if auto.command.nearest(k,fields.keys_view()) is .Some(key) { " Did you mean '$key'?" } else { "" }
-                return usage("Unknown '$k' for $name.$hint",help)
-            }
-        }
-    }
-    let missing: Vec<str> = []
-    if spec.get_field("required")? is .Some(keys) {
-        for k in keys.decode<Vec<str>>()? { if args.get_view(k).is_none() { missing.push(k.clone()) } }
-    }
-    if !missing.is_empty() { return usage("Missing ${std.text.join(missing,", ")} for $name",help) }
+    let wrong=amiss(name,schema,args)?
+    if wrong!="" { return usage(wrong,help) }
     automedia.engine.connect(target,install)?
     let headers="Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\nx-automedia-cwd: "
     std.enc.push_percent(mut headers,cwd,.Component)

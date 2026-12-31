@@ -77,9 +77,9 @@ fn mcp(mut store:automedia.library.Store,mut c:Client,req:Request)
     let params=message.field("params")?
     let name=params.field("name")?.as_str()?
     if name=="guide" { event_reply(mut c,"result",automedia.author.guide_result(facts,params)?); return }
-    let allowed=false
+    let allowed=false; let schema=""
     for t in facts.field("tools")?.field("tools")?.decode<Vec<std.json.Value>>()? {
-        if automedia.library.string(t,"name")==name { allowed=true; break }
+        if automedia.library.string(t,"name")==name { allowed=true; schema=(t.get("inputSchema") ?? .Null).encode(); break }
     }
     if !allowed { event_reply(mut c,"error","{\"code\":-32602,\"message\":${std.json.encode("Tool $name not found.${automedia.author.suggestion(facts,name)?} Try guide with topic operations.")}}"); return }
     let pieces=name.split("_")
@@ -91,6 +91,8 @@ fn mcp(mut store:automedia.library.Store,mut c:Client,req:Request)
     }
     c.tool=op.clone()
     let args=if params.get_field("arguments")? is .Some(a) { a.decode<Map<str,std.json.Value>>()? } else { Map.new<str,std.json.Value>() }
+    let wrong=automedia.author.amiss(name,schema,std.json.Value.parse(std.json.encode(args))?)?
+    if wrong!="" { answer(mut c,"400 Bad Request",std.json.encode(automedia.engine.Failed {code:"invalid_input",message:wrong}),true); return }
     if op=="reorderCompositions" {
         let ids=args.get("compositionIds") ?? .Null
         args.insert("ids",ids)

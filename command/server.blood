@@ -60,10 +60,8 @@ fn response(mut client: Client,status: str,body: str,headers: str) {
 
 /// An answer to an agent carries its picture, if it has one.
 fn answer_with(mut store: automedia.library.Store,mut client: Client,data: str) needs { std.sys.Fs } {
-    let path=std.mem.replace(mut store.picture,"")
-    if !path.is_empty() && !client.rpc.is_empty() {
-        client.picture=std.enc.base64_str(std.sys.Fs.read(path) ?? [],.Standard)
-    }
+    let picture=std.mem.replace(mut store.picture,"")
+    if !client.rpc.is_empty() { client.picture=move picture }
     answer(mut client,"200 OK",data,false)
 }
 

@@ -54,7 +54,7 @@
   },
   {
     "name": "remark_show",
-    "description": "Show one remark with its picture and answers. Takes it if nobody has it.",
+    "description": "Show one remark with its picture and answers. Looking takes nothing: with take it is yours to answer, if nobody else has it.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -67,6 +67,10 @@
           "type": "string",
           "minLength": 1,
           "description": "Your own name, the same as in claim_composition."
+        },
+        "take": {
+          "type": "boolean",
+          "description": "Take it, so that nobody else answers it."
         }
       },
       "required": [
@@ -77,7 +81,7 @@
   },
   {
     "name": "remark_answer",
-    "description": "Tell the person what you did about a remark, or ask them back. With done there is nothing for them to look at.",
+    "description": "Tell the person what you did about a remark, or ask them back. Refused while another agent has it. With done there is nothing for them to look at.",
     "inputSchema": {
       "type": "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",

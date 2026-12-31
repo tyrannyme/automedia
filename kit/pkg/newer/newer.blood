@@ -109,9 +109,14 @@ pub fn Controller.ask(c: Controller, k: auto.look.Look, first: u32, mut v: ui.Vi
             let w = std.num.min<f32>(auto.look.size.DIALOG,k.w-16.0)-32.0
             let _ = auto.look.lines(mut v,"about",text,auto.look.type.NOTE,auto.look.color.text(),w,10)
         }
-        let buttons: Vec<(str,auto.look.Does)> = []
-        if label != "" { buttons.push((label.clone(),auto.look.does(k,first+action))) }
-        buttons.push(("Close",auto.look.does(k,close)))
-        auto.look.dialog_foot(mut v,k,buttons)
+        auto.look.dialog_foot(mut v,k,answers(k,first,label,action))
     }
+}
+
+// Enter takes the last button. It may start work but should never stop it.
+fn answers(k: auto.look.Look, first: u32, label: str, action: u32) -> Vec<(str,auto.look.Does)> {
+    let close = ("Close",auto.look.does(k,first+HIDE))
+    if label == "" { return [close] }
+    let offer = (label.clone(),auto.look.does(k,first+action))
+    if action == ACCEPT { [close,offer] } else { [offer,close] }
 }

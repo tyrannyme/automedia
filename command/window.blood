@@ -88,10 +88,11 @@ fn window_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { a
     if name != "windowRemark" { fail missing("unknown operation $name") }
     let act = req.field("act")?.as_str()?; let file = ""
     if act == "make" {
-        let at = now(); let r = Remark { id: uuid()?, createdAt: at.clone(), updatedAt: at, text: cut_to(req.str_or("text","")?.trim().clone(),4000)?, view: value(req,"view")?, marks: values(req,"marks")?, picks: values(req,"picks")?, picture: .None, takenBy: .None, takenAt: .None, answers: [] }
+        let at = now(); let r = Remark { id: uuid()?, createdAt: at.clone(), updatedAt: at, text: cut_to(req.str_or("text","")?.trim().clone(),4000)?, view: value(req,"view")?, marks: values(req,"marks")?, picks: values(req,"picks")?, picture: .None, noPicture: .None, takenBy: .None, takenAt: .None, answers: [] }
         if r.text == "" && r.marks.len() == 0 { fail wrong("say something, or mark something") }
         if r.marks.len() > 60 || r.picks.len() > 60 { fail wrong("too many marks") }
         file = req.str_or("picture","")?
+        let why = cut_to(req.str_or("noPicture","")?,300)?; if file == "" && why != "" { r.noPicture = .Some(why) }
         if file != "" {
             let png = std.sys.Fs.read(file)?; if png.len() < 8 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G' || png.len() > 67108864 { fail wrong("the picture is not a PNG") }
             std.sys.Fs.make_dir_all(safe(root,"$id/.remarks")?)?; std.sys.Fs.write_atomic(safe(root,"$id/.remarks/${r.id}.png")?,png)?; r.picture = .Some(true)

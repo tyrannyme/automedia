@@ -82,6 +82,28 @@ with tempfile.TemporaryDirectory() as folder:
         # taken: another agent doesn't get it, but can look at it
         assert e.api("remarkWait", holder="ben", waitSeconds=0) == {}
         assert e.api("remarkShow", holder="ben", remark=first["id"])["remark"]["takenBy"] == "ada"
+        # what somebody has, nobody else takes or answers, and the refusal names them
+        for name, more in (("remark_answer", dict(text="Blue now")), ("remark_show", dict(take=True))):
+            r = e.tool(name, holder="ben", remark=first["id"], **more)
+            assert r["isError"] and "ada" in r["content"][0]["text"], r
+        assert kept()["remarks"][0]["answers"] == [] and kept()["remarks"][0]["takenBy"] == "ada"
+        # looking at a free one takes nothing. Taking it is asked for
+        free = say(id=two, text="Bigger", noPicture="The page didn't draw in 5 seconds")
+        r = e.tool("remark_show", holder="ben", remark=free["id"])
+        assert [c["type"] for c in r["content"]] == ["text"] and r["structuredContent"]["remark"]["noPicture"] == "The page didn't draw in 5 seconds", r
+        assert "pictureFile" not in r["structuredContent"]["remark"] and "No picture" in r["structuredContent"]["remark"]["next"]
+        assert "takenBy" not in kept(two)["remarks"][0] or kept(two)["remarks"][0]["takenBy"] is None
+        assert e.api("remarkShow", holder="ben", remark=free["id"], take=True)["remark"]["takenBy"] == "ben"
+        e.refuses("remarkAnswer", "conflict", holder="ada", remark=free["id"], text="Mine")
+        assert e.api("remarkAnswer", holder="ben", remark=free["id"], text="Bigger now", done=True)["state"] == "done"
+        # a picture that went missing is said too, and one that is there says where it lies
+        r = e.api("remarkShow", holder="ada", remark=first["id"])["remark"]
+        lies = Path(r["pictureFile"])
+        assert lies.read_bytes() == PNG and r.get("noPicture") is None
+        lies.rename(folder / "away.png")
+        r = e.tool("remark_show", holder="ada", remark=first["id"])
+        assert len(r["content"]) == 1 and "can't be read" in r["structuredContent"]["remark"]["noPicture"], r
+        (folder / "away.png").rename(lies)
         rows = e.tool("remark_list")["structuredContent"]["remarks"]
         assert len(rows) == 1 and rows[0]["composition"] == dict(id=one, name="One") and rows[0]["marks"] == 1
         assert [x.get("remarks") for x in e.api("workspaceStatus")["compositions"]].count(1) == 1
@@ -95,6 +117,16 @@ with tempfile.TemporaryDirectory() as folder:
         assert act(first, "reopen")["state"] == "waiting" and act(first, "done")["state"] == "done"
         e.refuses("remarkAnswer", "invalid_input", holder="ada", remark=first["id"], text=" ")
         e.refuses("remarkShow", "not_found", holder="ada", remark="nothing")
+
+        # a misspelled field is refused before anything is written, also one inside a marker
+        was = e.api("getMedia", compositionId=two)
+        for name, input, word in (("put_marker", dict(compositionId=two, marker=dict(id="m", timeSeconds=1, label="Here", colour="red")), "marker.colour"),
+                                  ("put_marker", dict(compositionId=two, marker=dict(id="m", timeSeconds=1, label="Here"), compositonId=two), "compositonId"),
+                                  ("update_settings", dict(compositionId=two, nme="Three"), "Did you mean 'name'"),
+                                  ("put_marker", dict(compositionId=two), "Missing marker")):
+            r = e.tool(name, **input)
+            assert r["isError"] and word in r["content"][0]["text"], r
+        assert e.api("getMedia", compositionId=two) == was and e.api("getComposition", compositionId=two)["name"] == "Two"
 
         # deleted, put back, and any step taken back while nothing else happened
         second = say(text="Slower")
@@ -179,6 +211,13 @@ with tempfile.TemporaryDirectory() as folder:
         e.refuses("windowEdit", "conflict", compositionId=three, changes=back)
         assert e.api("getMedia", compositionId=three)["tracks"][0]["start"] == 1.5, "refused as a whole"
         e.api("putMarker", compositionId=three, marker=dict(id="m1", timeSeconds=1, label="Here"))
+        # what an agent reads it can write again as it is
+        for one_track in e.tool("get_media", compositionId=three)["structuredContent"]["tracks"]:
+            r = e.tool("put_track", compositionId=three, track=one_track)
+            assert not r.get("isError"), r
+        for one_knob in e.tool("list_controls", compositionId=three)["structuredContent"]["controls"]:
+            r = e.tool("put_control", compositionId=three, control=one_knob)
+            assert not r.get("isError"), r
         old = e.api("windowEdit", compositionId=three, changes=back)
         assert old["media"] == have["media"] and old["controls"] == have["controls"] and old["about"]["name"] == "Three"
         e.refuses("windowEdit", "not_found", compositionId=three, changes=[dict(kind="track", id="new", **{"from": None, "to": dict(track, id="new", lane=5, asset="gone")})])

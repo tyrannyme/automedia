@@ -24,7 +24,7 @@ fn shelf(aside: str, log: str, host: u64, chores: std.sync.Channel<Chore>, came:
                 for x in items_of(v) { all.push((words_of(x,"id"),words_of(x,"name"),words_of(x,"description"))) }; let _ = came.send(.New { all: all.clone() }); auto.desktop.wake(host)
                 for (id,_,_) in all { let _ = came.send(.Strip { id: id.clone(), dots: try { cut_up(std.sys.Fs.read("$folder/$id.jpg")?)? } catch { _ => [] } }); auto.desktop.wake(host) }
             }
-            .Picture { said, id, n, data } => { let path = "$aside/automedia-remark-${std.sys.Clock.wall().ns}.png"; let ok = try { std.sys.Fs.write_atomic(path,marked(data,said.at,n)?)?; true } catch { _ => false }; let _ = came.send(.Pictured { said, id, path: if ok { path } else { "" } }); auto.desktop.wake(host) }
+            .Picture { said, id, n, data } => { let path = "$aside/automedia-remark-${std.sys.Clock.wall().ns}.png"; let why = try { std.sys.Fs.write_atomic(path,marked(data,said.at,n)?)?; "" } catch { std.sys.IoError { kind, .. } => "The window couldn't write the picture: ${kind.message()}", _ => "The window couldn't draw the marks into the picture" }; let _ = came.send(.Pictured { said, id, path: if why == "" { path } else { "" }, why }); auto.desktop.wake(host) }
             .Keep { path, text } => { let ok = try { std.sys.Fs.write_durable(path,text,.Ordered)?; true } catch { _ => false }; let _ = came.send(.Kept { text, ok }); auto.desktop.wake(host) }
             .Tidy { path } => { let _ = try std.sys.Fs.remove(path) }
             .Run { path } => outside(path,false,log)

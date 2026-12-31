@@ -9,8 +9,8 @@ That is a remark. The same words and states are used by the other Auto tools.
 |---|---|
 | `remark_wait` | Waits for the next remark and takes it. Comes back at once when there is one. `{}` means nothing was said in that time: call it again. |
 | `remark_list` | Lists remarks. Takes none. |
-| `remark_show` | One remark, with its picture and all answers. |
-| `remark_answer` | Says what you did, or asks back. |
+| `remark_show` | One remark, with its picture and all answers. Looking takes nothing. With `take` it is yours, if nobody else has it. |
+| `remark_answer` | Says what you did, or asks back. Refused, with their name, while another agent has it. |
 
 Give your name as `holder`, the same one as in `claim_composition`. What you took is yours for 30 minutes
 after the engine last heard from you with that name. Then it is free again.
@@ -21,7 +21,7 @@ A remark has:
 - `view`: `time` in seconds and `frame`, the moment they mean. With `to` it is about a stretch of time.
 - `marks`: where they pointed, `at` in percent of the picture, across then down. `n` is the number on the picture.
 - `picks`: the layers that were picked, `id` and `name`.
-- the picture they saw, with the marks on it.
+- the picture they saw, with the marks on it. `pictureFile` is where it lies. Where there is none, `noPicture` says why.
 
 | State | Who has the next word |
 |---|---|
