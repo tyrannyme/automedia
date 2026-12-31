@@ -45,34 +45,37 @@ function roundRect(x, y, w, h, r) {
   ctx.closePath();
 }
 
-function corner(size, t) {
-  const thick = size * 0.16;
-  const cut = size * 0.3;
-  ctx.beginPath();
-  ctx.moveTo(cut, 0);
-  ctx.lineTo(size, 0);
-  ctx.lineTo(size, size - cut);
-  ctx.lineTo(size - thick, size - cut - thick * 0.2);
-  ctx.lineTo(size - thick, thick);
-  ctx.lineTo(cut + thick * 0.2, thick);
-  ctx.closePath();
-  ctx.fillStyle = `rgba(245,245,245,${t})`;
-  ctx.fill();
+// The icon on its 48 by 48 grid: the cut corner, the page and its fold
+const cut = new Path2D("M0 0L0 12L12 0Z");
+const page = new Path2D("M0 48L31.5 48L48 31.5L48 0L18 0L0 18ZM14.7 10.71L32.19 21.6L14.7 32.49Z");
+const fold = new Path2D("M48 31.5L31.5 48V31.5Z");
+
+function piece(x, y, size, alpha, layers) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.scale(size / 48, size / 48);
+  for (const [path, color] of layers) {
+    ctx.fillStyle = color;
+    ctx.fill(path, "evenodd");
+  }
+  ctx.restore();
 }
 
+// Both pieces travel along the cut, so they slide past each other into place
 function mark(cx, cy, size, t) {
   const a = outBack(span(t, 0, 0.7));
   const b = outBack(span(t, 0.12, 0.82));
   const travel = 260;
-  ctx.save();
-  ctx.translate(cx - size / 2 + (1 - a) * travel, cy - size / 2 - (1 - a) * travel);
-  corner(size, clamp(a * 1.4));
-  ctx.restore();
-  ctx.save();
-  ctx.translate(cx + size / 2 - (1 - b) * travel, cy + size / 2 + (1 - b) * travel);
-  ctx.rotate(Math.PI);
-  corner(size, clamp(b * 1.4));
-  ctx.restore();
+  const x = cx - size / 2;
+  const y = cy - size / 2;
+  const far = (1 - a) * travel;
+  const near = (1 - b) * travel;
+  piece(x + far, y - far, size, clamp(a * 1.4), [[cut, "#FFFFFF"]]);
+  piece(x - near, y + near, size, clamp(b * 1.4), [
+    [page, "#FFFFFF"],
+    [fold, "#E8302C"],
+  ]);
 }
 
 function background(t) {
