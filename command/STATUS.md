@@ -6,6 +6,22 @@ entry remains unchanged in purpose and still starts the Node engine.
 Use a separate library and port for comparisons. Never point both engines
 at one library, since only the native daemon honours the new lock.
 
+## Acceptance run
+
+The native engine passed the independent library check. The installed
+0.8.0 release remains in place pending review of the window.
+
+* Native rendered one PNG for each of 248 private composition copies.
+  The reference engine failed to capture 12 screenshots. Of the 236 pairs
+  available for comparison, 235 matched pixel for pixel. The remaining
+  pair differed in a few pixels with no visible difference on inspection.
+* The three demanding stills took 73, 65 and 275 seconds in this run.
+  The slowest took 299 seconds with the reference engine. The separate
+  concurrent stress test below ran under different load.
+* Native finished all nine video exports faster than the reference engine.
+  The revised MP4 sizes passed the comparison. The measurements below
+  include the earlier runs and the quality cost of reducing the bitrate.
+
 ## Build and run
 
 Run from the repository root with the locked workspace dependencies installed.
