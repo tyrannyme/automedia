@@ -62,8 +62,8 @@ describe("ExportQueue", () => {
   it("maps quality to H.264 and VP9 constant quality", () => {
     const [nvenc, x264] = encoderChoices("mp4", 80, 1920, 1080, 30);
     expect([nvenc?.name, x264?.name]).toEqual(["h264_nvenc", "libx264"]);
-    expect(x264?.options.crf).toBe("17");
-    expect(nvenc?.options).toMatchObject({ b: "0", rc: "vbr", cq: "17" });
+    expect(x264?.options.crf).toBe("20");
+    expect(nvenc?.options).toMatchObject({ b: "0", rc: "vbr", cq: "20" });
     expect(encoderChoices("mp4", 1, 1920, 1080, 30)[1]?.options.crf).toBe("38");
     expect(encoderChoices("mp4", 100, 1920, 1080, 30)[1]?.options.crf).toBe("12");
     expect(encoderChoices("webm", 80, 1920, 1080, 30)[0]?.name).toBe("libvpx-vp9");

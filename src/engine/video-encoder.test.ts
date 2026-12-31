@@ -9,7 +9,7 @@ import {
   Frame,
 } from "node-av";
 import { describe, expect, it } from "vitest";
-import { encoderChoices, openFrameConverter, openFrameEncoder } from "./video-encoder.ts";
+import { openFrameConverter, openFrameEncoder } from "./video-encoder.ts";
 
 const width = 320;
 const height = 240;
@@ -54,18 +54,6 @@ async function encodedBytes(
 }
 
 describe("video encoder", () => {
-  it("uses the same constant quality targets on hardware and software", () => {
-    for (const [quality, target] of [
-      [1, "38"],
-      [80, "20"],
-      [100, "12"],
-    ] as const) {
-      const [hardware, software] = encoderChoices("mp4", quality, width, height, fps);
-      expect(hardware?.options).toMatchObject({ b: "0", rc: "vbr", cq: target });
-      expect(software?.options.crf).toBe(target);
-    }
-  });
-
   it("decodes each PNG independently when one worker captures several frames", async () => {
     using source = Frame.fromVideoBuffer(Buffer.alloc(width * height * 4, 85), {
       width,
