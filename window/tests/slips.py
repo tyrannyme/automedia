@@ -23,9 +23,9 @@ def remarks(id="loop"):
 
 def words(folder, library):
     """Escape, the wall and another composition keep the words that were begun, with their moment."""
-    play(folder, library, "words", ["key S", "type Make it warmer", "key Escape", "see Your words are kept.", "gone Make it warmer", "see Go on writing",
+    play(folder, library, "words", ["key S", "wait 300", "type Make it warmer", "key Escape", "see Your words are kept.", "gone Make it warmer", "see Go on writing",
         "key Backspace", "wait 300", "key Backspace", "wait 300", "see Go on writing",
-        "key Ctrl →", "wait 1500", "see Say what to change", "key S", "type A new sky", "key Ctrl ←", "wait 1500", "see Go on writing",
+        "key Ctrl →", "wait 1500", "see Say what to change", "key S", "wait 300", "type A new sky", "key Ctrl ←", "wait 1500", "see Go on writing",
         "tap Go on writing", "see Make it warmer", "type , please", "key Enter", "see Sent.", "see Say what to change",
         "key Ctrl →", "wait 1500", "see Go on writing", "key S", "see A new sky", "key Ctrl A", "key Delete", "key Escape", "see Say what to change"])
     assert [r["text"] for r in remarks()["remarks"]] == ["Make it warmer, please"], remarks()
@@ -33,7 +33,7 @@ def words(folder, library):
 
 def crash(folder, library):
     """Words about two compositions are there again after the window was killed, and nothing was sent."""
-    w = job.window(folder, library, "crash", ["key S", "type Make it warmer", "key Ctrl →", "wait 1500", "key S", "type A new sky", "wait 9000"])
+    w = job.window(folder, library, "crash", ["key S", "wait 300", "type Make it warmer", "key Ctrl →", "wait 1500", "key S", "wait 300", "type A new sky", "wait 9000"])
     kept = library / "window.json"
 
     def both():
@@ -54,7 +54,7 @@ def disk(folder, library):
     kept = library / "window.json"
     kept.mkdir()
     (kept / "in the way").touch()
-    w = job.window(folder, library, "disk", ["key S", "type Make it warmer", "wait 6500", "see Your words are still here", "tap Try saving again", "wait 600", "see Your words are still here",
+    w = job.window(folder, library, "disk", ["key S", "wait 300", "type Make it warmer", "wait 6500", "see Your words are still here", "tap Try saving again", "wait 600", "see Your words are still here",
         "shot " + str(folder / "said.png"), "wait 9000", "wait 4000", "gone Your words are still here", "see Make it warmer"])
     job.until((folder / "said.png").exists)
     (kept / "in the way").unlink()
@@ -75,7 +75,7 @@ def yes(folder, library):
     """A yes is for what is seen, as it is now."""
     job.api("windowRemark", compositionId="loop", act="make", text="Make it red", view=dict(time=0), marks=[dict(n=1, at=[30, 30])])
     w = job.window(folder, library, "yes", ["key D", "wait 300", "click 1060 93", "wait 100", "see Answer", "key Ctrl Enter", "see A remark is open.", "gone Approved", "key Escape",
-        "key S", "type Redder", "key Ctrl Enter", "see Your remark is still open.", "gone Approved", "see Redder", "key Escape", "key Ctrl Enter", "see Approved.", "wait 300", "gone Go on answering",
+        "key S", "wait 300", "type Redder", "key Ctrl Enter", "see Your remark is still open.", "gone Approved", "see Redder", "key Escape", "key Ctrl Enter", "see Approved.", "wait 300", "gone Go on answering",
         "key Ctrl Z", "wait 300", "see No longer approved.", "key Ctrl Shift Z", "wait 300", "see Approved", "wait 7000", "gone Approved", "see Approve"])
 
     def approved():

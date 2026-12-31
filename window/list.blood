@@ -6,9 +6,11 @@ fn Auto.all_commands(t: Auto) -> Vec<auto.look.Command> {
     let still = true; let broken = false; let approved = false; let empty = true; let sounds = false; let picked = false; let mute = false; let loud = false; let w = ""; let waits: u64 = 0
     if t.open is .Some(o) { still = o.still(); approved = o.approved; empty = o.empty(); sounds = o.sounds(); w = o.name.clone(); waits = o.waits(); if o.layer(t.picked) is .Some(l) { picked = true; loud = l.kind != "block" && l.kind != "image"; mute = l.mute && loud } }
     if t.trouble is .Some(_) { broken = true }
-    let _ = w; let at = t.nth() ?? 0; let chosen = t.hall.chosen.len(); let gone = t.trash is .Some(_) || t.fresh; let layer = "Click a layer first."; let one = "Click the round box on a picture first."
+    let _ = w; let chosen = t.hall.chosen.len(); let gone = t.trash is .Some(_) || t.fresh; let layer = "Click a layer first."; let one = "Click the round box on a picture first."
     let l: Vec<auto.look.Command> = []
     if t.wall { for c in t.hall.commands(SIZES) { l.push(c.clone()) } }
+    // on the stage only what can be done with the one that is open
+    if !gone { for c in t.projects.commands(PROJECTS,t.picks().len()) { if t.wall || c.id == PROJECTS+auto.wall.MOVE { l.push(c.clone()) } } }
     for c in t.tape.commands(TIME) { let q = c.clone(); q.away = film.clone(); q.off = q.off || none || still; if q.id == TIME+auto.time.REPEAT { q.key = "R"; q.tip = "Start over at the end" }; if q.id == TIME+auto.time.LAYERS { q.key = "L"; q.tip = "Each layer on a row of its own" }; l.push(q) }
     let more: Vec<auto.look.Command> = [
         auto.look.Command { id: SOUND, name: if t.loud { "Sound off" } else { "Sound on" }, key: "Shift M", icon: if t.loud { auto.look.icon.SOUND } else { auto.look.icon.SILENT }, group: "Time", on: !t.loud, away: film.clone(), off: !sounds }
@@ -28,9 +30,9 @@ fn Auto.all_commands(t: Auto) -> Vec<auto.look.Command> {
         auto.look.Command { id: DELETE, name: "Delete the layer", key: "Del", icon: auto.look.icon.BIN, group: "Layer", away: film.clone(), off: !picked, first: layer.clone() }
         auto.look.Command { id: CLOSE_GAP, name: "Delete it and close the gap", key: "Shift Del", icon: auto.look.icon.BIN, group: "Layer", away: film.clone(), off: !picked, first: layer.clone() }
         auto.look.Command { id: DESELECT, name: "Pick nothing", key: "Ctrl Shift A", icon: auto.look.icon.DESELECT, group: "Layer", away: film.clone(), off: !picked && t.tape.stretch is .None }
-        auto.look.Command { id: LIBRARY, name: "All compositions", key: "Backspace", icon: auto.look.icon.GRID, group: "Go to", on: t.wall && !gone, off: t.wall && !gone && !t.fresh && t.open is .None }
-        auto.look.Command { id: BEFORE, name: "Previous composition", key: "Ctrl ←", icon: auto.look.icon.LEFT, group: "Go to", away: film.clone(), off: none || at == 0 }
-        auto.look.Command { id: AFTER, name: "Next composition", key: "Ctrl →", icon: auto.look.icon.RIGHT, group: "Go to", away: film.clone(), off: none || at+1 >= t.rows.len() }
+        auto.look.Command { id: LIBRARY, name: if t.wall && !gone { "Back to the picture" } else if t.looked != "" && !gone { "What you searched for" } else { t.projects.name(t.projects.at) }, key: "Backspace", icon: if t.wall && !gone { auto.look.icon.RIGHT } else { auto.look.icon.GRID }, group: "Go to", off: t.wall && !gone && !t.fresh && t.open is .None }
+        auto.look.Command { id: BEFORE, name: "Previous composition", key: "Ctrl ←", icon: auto.look.icon.LEFT, group: "Go to", away: film.clone(), off: none || t.beside(false) == "" }
+        auto.look.Command { id: AFTER, name: "Next composition", key: "Ctrl →", icon: auto.look.icon.RIGHT, group: "Go to", away: film.clone(), off: none || t.beside(true) == "" }
         auto.look.Command { id: LAST, name: "The one before", key: "Ctrl Tab", tip: "Go between the last two", icon: auto.look.icon.BOTH, group: "Go to", off: t.before == "" }
         auto.look.Command { id: TRASH, name: "What was deleted", tip: "Click one to put it back", icon: auto.look.icon.BIN, group: "Go to", on: t.trash is .Some(_) }
         auto.look.Command { id: TOOLS, name: if t.tools { "Fewer tools" } else { "More tools" }, key: "M", tip: if t.half { "It plays at half size now, and is sharp when it stops" } else { "Repeat, sound, and a file of yours" }, icon: auto.look.icon.TOOLS, group: "View", away: film.clone(), on: t.tools }
@@ -72,6 +74,7 @@ fn Auto.all_are(t: Auto, kind: str) -> bool {
 fn Auto.what_it_is(t: Auto) -> auto.look.Item { let none = if t.wall { t.hall.chosen.len() == 0 } else { t.open is .None }; auto.look.Item { name: "What it is", icon: auto.look.icon.PICTURE, sub: M_KIND, off: none } }
 /// Every row has the icon that it has elsewhere. What a value can be stays a plain list.
 fn Auto.menus(t: Auto, k: auto.look.Look, which: u32) -> Vec<auto.look.Item> {
+    if t.projects.menu(k,PROJECTS,which) is .Some(l) { return l }
     let l = t.menus_of(k,which); if which >= M_KNOB { return l }
     for i in 0..l.len() { if l[i].id != 0 && l[i].icon.ink == 0 { l[i].icon = if l[i].id == auto.look.FULL { auto.look.icon.MAX } else { k.command(l[i].id).icon } } }; l
 }
@@ -80,7 +83,7 @@ fn Auto.menus_of(t: Auto, k: auto.look.Look, which: u32) -> Vec<auto.look.Item> 
     if which >= M_KNOB { let l: Vec<auto.look.Item> = []; if t.open is .Some(o) { let i = (which-M_KNOB).to_u64(); if i < o.knobs.len() { let q = o.knobs[i].clone(); let now = part(q,"value"); let n: u64 = 0; for x in list_in(q,"options") { l.push(auto.look.Item { id: KNOB+i.to_u32(), n: .Some(n), name: words_of(x,"label"), on: part(x,"value") == now }); n += 1 } } }; return l }
     match which {
         // the first four are the same in every tool
-        auto.look.MENU => { let l = [k.item(auto.look.SEARCH), bar.clone(), auto.look.Item { name: "File", icon: auto.look.icon.FOLDER, sub: M_FILE }, auto.look.Item { name: "Edit", icon: auto.look.icon.UNDO, sub: M_CHANGE }, auto.look.Item { name: "View", icon: auto.look.icon.EYE, sub: M_VIEW }, bar.clone(), auto.look.Item { name: if t.wall { "Compositions" } else { "Composition" }, icon: auto.look.icon.PICTURE, sub: M_HALL }]; if !t.wall { l.push(auto.look.Item { name: "Time", icon: auto.look.icon.PLAY, sub: M_TIME }); l.push(auto.look.Item { name: "Layer", icon: auto.look.icon.ALL, sub: M_EDIT }) }; l }
+        auto.look.MENU => { let l = [k.item(auto.look.SEARCH), bar.clone(), auto.look.Item { name: "File", icon: auto.look.icon.FOLDER, sub: M_FILE }, auto.look.Item { name: "Edit", icon: auto.look.icon.UNDO, sub: M_CHANGE }, auto.look.Item { name: "View", icon: auto.look.icon.EYE, sub: M_VIEW }]; if t.wall && !t.elsewhere() { l.push(auto.look.Item { name: "Projects", icon: auto.look.icon.SIDE, sub: PROJECTS+auto.wall.ALL_OF_IT }) }; l.push(bar.clone()); l.push(auto.look.Item { name: if t.wall { "Compositions" } else { "Composition" }, icon: auto.look.icon.PICTURE, sub: M_HALL }); if !t.wall { l.push(auto.look.Item { name: "Time", icon: auto.look.icon.PLAY, sub: M_TIME }); l.push(auto.look.Item { name: "Layer", icon: auto.look.icon.ALL, sub: M_EDIT }) }; l }
         M_FILE => { let l = [k.item(NEW), k.item(BRING)]; if !t.wall { l.append_move([bar.clone(), k.item(ADD), k.item(FILES), bar.clone(), k.item(SAVE), k.item(EXPORT)]) }; l.push(bar.clone()); l.push(k.item(CONNECT)); if !(t.newer.state is .None) { l.push(k.item(UPDATES)) }; l }
         M_CHANGE => { let l = [k.item(UNDO), k.item(REDO), bar.clone()]; if t.wall { l.push(k.item(EVERY)) } else { l.push(k.item(DESELECT)) }; l.push(k.item(TRASH)); l }
         M_TIME => [k.item(TIME+auto.time.PLAY), k.item(TIME+auto.time.REPEAT), k.item(SOUND), bar.clone(), k.item(TIME+auto.time.BACK), k.item(TIME+auto.time.ON), k.item(TIME+auto.time.BEFORE), k.item(TIME+auto.time.AFTER), k.item(TIME+auto.time.START), k.item(TIME+auto.time.END), bar.clone(), k.item(MARK), bar.clone(), k.item(TIME+auto.time.CLOSER), k.item(TIME+auto.time.FURTHER), k.item(TIME+auto.time.WHOLE)]
@@ -90,9 +93,10 @@ fn Auto.menus_of(t: Auto, k: auto.look.Look, which: u32) -> Vec<auto.look.Item> 
         M_PART => [auto.look.Item { id: MARK_NAME, name: "Rename this part…", icon: auto.look.icon.WRITE }, auto.look.Item { id: MARK_BIN, name: "Take its name away", icon: auto.look.icon.CLOSE }, bar.clone(), k.item(MARK), k.item(SAY)]
         M_TAPE => [k.item(SAY), k.item(MARK), k.item(ADD), bar.clone(), k.item(TIME+auto.time.WHOLE)]
         M_STAGE => [k.item(SAY), bar.clone(), k.item(PICTURE), k.item(REAL), k.item(auto.look.FULL), bar.clone(), k.item(ADD), t.what_it_is(), k.item(FILES)]
-        M_TILE => if t.trash is .Some(_) || t.fresh { [k.item(ENTER)] } else { [k.item(ENTER), bar.clone(), k.item(COPY), k.item(RENAME), k.item(FIRST), t.what_it_is(), bar.clone(), k.item(THROW)] }
-        M_HALL => { let l: Vec<auto.look.Item> = if t.wall { [k.item(ENTER), bar.clone()] } else { [k.item(SAY), k.item(APPROVE), bar.clone()] }; for id in [COPY,RENAME,FIRST] { l.push(k.item(id)) }; l.push(t.what_it_is()); if t.wall { l.push(k.item(LOOK_FOR)) }; l.push(bar.clone()); l.push(k.item(THROW)); if t.wall { l.push(bar.clone()); for id in [LEFT,RIGHT,UP,DOWN] { l.push(k.item(id)) } }; l }
+        M_TILE => if t.trash is .Some(_) || t.fresh { [k.item(ENTER)] } else { [k.item(ENTER), bar.clone(), k.item(PROJECTS+auto.wall.MOVE), k.item(COPY), k.item(RENAME), k.item(FIRST), t.what_it_is(), bar.clone(), k.item(THROW)] }
+        M_HALL => { let l: Vec<auto.look.Item> = if t.wall { [k.item(ENTER), bar.clone()] } else { [k.item(SAY), k.item(APPROVE), bar.clone()] }; for id in [PROJECTS+auto.wall.MOVE,COPY,RENAME,FIRST] { l.push(k.item(id)) }; l.push(t.what_it_is()); if t.wall { l.push(k.item(LOOK_FOR)) }; l.push(bar.clone()); l.push(k.item(THROW)); if t.wall { l.push(bar.clone()); for id in [LEFT,RIGHT,UP,DOWN] { l.push(k.item(id)) } }; l }
         M_KIND => [k.item(IS_IMAGE), k.item(IS_FILM), k.item(IS_SOUND)]
+        M_SORTS => [k.item(NEWEST), k.item(BY_NAME), k.item(MY_ORDER)]
         M_WALL => [k.item(NEWEST), k.item(BY_NAME), k.item(MY_ORDER), bar.clone(), k.item(SIZES), k.item(SIZES+1), k.item(SIZES+2)]
         _ => []
     }

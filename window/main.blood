@@ -94,7 +94,14 @@ fn for_agents(here: str) -> str needs { std.sys.Fs, std.sys.Env } {
 /// Small moving pictures: which one on the wall, and the one that is up.
 struct Strip { n: u64, dots: Vec<Dots>, at: Option<u64> = .None }
 /// What goes on between the window and the threads beside it.
+/// When this day began and the one before, in milliseconds. The clocks may have changed in between.
+fn days_of(now: u64) -> (u64,u64) needs { auto.desktop.Desktop } { let a = day_began(now); (a,day_began(a-1)) }
+fn day_began(now: u64) -> u64 needs { auto.desktop.Desktop } {
+    let day = auto.desktop.day_of(now.to_i64()); let from = now-std.num.min<u64>(now,97200000); let to = now
+    while from+1 < to { let mid = (from+to)/2; if auto.desktop.day_of(mid.to_i64()) == day { to = mid } else { from = mid } }; to
+}
 struct Live {
+    day: i64 = 0
     off: bool
     mute: bool
     painters: u64
@@ -303,9 +310,13 @@ fn Live.round(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channe
     l.send(mut w,calls,came,chores,reel)
     while came.try_recv() is .Ok(c) { l.hear(mut w,chores,move c) }
     l.files(mut w)
-    if w.app.tool.wall { if w.place(hall_id()) is .Some(r) {
-        w.app.tool.sizes(r.w); if w.app.tool.hall.tick(mut w.app.look,hall_id(),.Some(r)) { w.changed() }
-        if w.app.tool.seek is .Some(n) { w.app.tool.seek = .None; w.app.tool.hall.show(mut w.app.look,hall_id(),n); w.changed() }
+    // the day turns at midnight where the person is
+    let day = auto.desktop.day_of(w.app.tool.ms.to_i64()); if day != l.day { l.day = day; let (a,b) = days_of(w.app.tool.ms); w.app.tool.today = a; w.app.tool.yesterday = b; if w.app.tool.ready { w.app.tool.hangs(); w.changed() } }
+    if w.app.tool.wall && !w.app.tool.elsewhere() { let r = w.place(list_id()); if w.app.tool.projects.tick(mut w.app.look,list_id(),r) { w.changed() } }
+    let hall = w.app.tool.hall_id()
+    if w.app.tool.wall { if w.place(hall) is .Some(r) {
+        w.app.tool.sizes(r.w); if w.app.tool.hall.tick(mut w.app.look,hall,.Some(r)) { w.changed() }
+        if w.app.tool.seek is .Some(n) { w.app.tool.seek = .None; w.app.tool.hall.show(mut w.app.look,hall,n); w.changed() }
         if w.app.look.now-l.looked >= 300000000 { l.looked = w.app.look.now; w.app.tool.sees(w.app.look,r.w) }
     } }
     if w.app.tool.settles(mut w.app.look) { w.changed() }

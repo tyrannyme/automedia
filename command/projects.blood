@@ -134,7 +134,7 @@ fn unpack(store:Store,req:std.json.Cursor,folder:str) -> (Composition,bool) need
 }
 
 fn install(mut store:Store,req:std.json.Cursor,duplicate:bool) -> str
-    needs {std.sys.Fs,std.sys.Clock,std.sys.Random}
+    needs {std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random}
     fails {std.sys.IoError,automedia.engine.Failed,std.json.Bad,std.Malformed,std.os.Errno} {
     let root=store.root.clone()
     let old=req.str_or("compositionId","")?

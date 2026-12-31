@@ -34,7 +34,6 @@ pub struct Store {
     wanted_large: Vec<str> = []  // of these somebody sees a picture bigger than the small one is
     book: str = ""               // where the projects of all the tools on this computer have their names
     book_seen: u64 = 0           // how that file was when it was looked at last
-    merges: Vec<auto.projects.Undo> = []     // what it takes to part them again
     picture: str = ""            // goes along with the answer that is being made
 }
 
@@ -144,7 +143,7 @@ fn file_result(path: str, bytes: [u8]) -> str {
 }
 
 pub fn run(mut store: Store, name: str, input: str) -> str
-    needs {auto.formats.Reader, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Random }
+    needs {std.sys.Env,auto.formats.Reader, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Random }
     fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed, std.os.Errno } {
     let root = store.root.clone()
     recover(root)?

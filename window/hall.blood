@@ -1,7 +1,6 @@
 // The wall of compositions: what waits for the person first.
 namespace automedia.window
 
-fn hall_id() -> ui.Id { auto.look.id("work").child("hall") }
 fn went_id() -> ui.Id { auto.look.id("work").child("went").child("in").child("i") }
 /// The window's own number for something with a picture. It never changes while the window is open.
 fn Auto.number_of(mut t: Auto, id: str) -> u64 { if t.numbers.get_cloned(id) is .Some(n) { return n }; let n = t.numbers.len(); t.numbers.insert(id.clone(),n); n }
@@ -10,19 +9,19 @@ fn Auto.lists(mut t: Auto, value: std.json.Value) {
     let first = !t.ready; t.ready = true; let folder = words_of(value,"folder"); let had: Map<str,u64> = Map.new<str,u64>(); for r in t.rows { had.insert(r.id.clone(),r.answered) }; t.rows.clear()
     for a in list_in(value,"compositions") {
         let id = words_of(a,"id"); let n = t.number_of(id); let long = number(a,"durationSeconds")
-        let r = Row { n, id: id.clone(), name: words_of(a,"name"), w: whole(a,"width"), h: whole(a,"height"), seconds: long, kind: words_of(a,"kind"), guessed: automedia.library.flag(a,"kindGuessed"), at: words_of(a,"updatedAt"), approved: automedia.library.flag(a,"approved"), waiting: whole(a,"waiting"), answered: whole(a,"answered"), busy: words_of(part(a,"lease"),"holder") != "" }
+        let r = Row { n, id: id.clone(), name: words_of(a,"name"), w: whole(a,"width"), h: whole(a,"height"), seconds: long, kind: words_of(a,"kind"), guessed: automedia.library.flag(a,"kindGuessed"), at: words_of(a,"updatedAt"), approved: automedia.library.flag(a,"approved"), waiting: whole(a,"waiting"), answered: whole(a,"answered"), busy: words_of(part(a,"lease"),"holder") != "", home: words_of(a,"home"), when: time_of(words_of(a,"updatedAt")) }
         if !first && r.answered > (had.get_cloned(id) ?? r.answered) && !t.is_open(id) { t.news = .Some((id.clone(),"")) }
         if !had.contains(id) { t.wants.push(.Thumb { n, path: "$folder/$id/.automedia/thumbnail.png", side: SQUARE.to_u64() }) }
         t.rows.push(r)
     }
-    t.hangs()
+    t.lists_projects(value); t.hangs()
 }
 /// The sign of what moves or sounds, and how long it lasts. An image has none.
 fn sign_of(r: Row) -> auto.look.icon.Icon { match r.kind { "image" => auto.look.icon.NONE, "sound" => auto.look.icon.SOUND, _ => auto.look.icon.PLAY } }
 fn lasts(r: Row) -> str { if r.kind == "image" { return "" }; let n = std.num.max<u64>(1,r.seconds.round().to_u64()); let s = n%60; "${n/60}:${if s < 10 { "0" } else { "" }}$s" }
 /// What the search finds it by, beside its name.
 fn kind_words(k: str) -> str { match k { "image" => "images pictures stills", "sound" => "sounds only sound music", _ => "films videos" } }
-/// What hangs on the wall: what the search leaves, in the order that was chosen, by how it stands.
+/// What hangs on the wall.
 fn Auto.hangs(mut t: Auto) {
     if t.trash is .Some(l) {
         let tiles: Vec<auto.wall.Tile> = []
@@ -35,34 +34,15 @@ fn Auto.hangs(mut t: Auto) {
         for (id,name,about) in t.examples { let n = t.number_of("new $id"); if auto.look.says("$name $about",hears) { tiles.push(auto.wall.Tile { n, name: name.clone(), picture: t.thumbs.get_cloned(n) ?? ui.ImageId.none(), sign: auto.look.icon.PICTURE, about: about.clone() }) } }
         t.hall.groups = if tiles.len() > 0 { [auto.wall.Group { name: "Begin with one of these. It is yours to change", dot: false, tiles }] } else { [] }; t.hall.tidy(); return
     }
-    let order: Vec<u64> = []; for i in 0..t.rows.len() { if auto.look.says("${t.rows[i].name} ${t.rows[i].id} ${kind_words(t.rows[i].kind)}",t.looked.trim()) { order.push(i) } }
-    if t.sort == NEWEST { order.sort_by { a, b => if t.rows[a].at > t.rows[b].at { .Less } else if t.rows[a].at < t.rows[b].at { .Greater } else { .Equal } } }
-    if t.sort == BY_NAME { let names: Vec<str> = []; for r in t.rows { names.push(std.text.ascii_lower_str(r.name)) }; order.sort_by { a, b => if names[a] < names[b] { .Less } else if names[a] > names[b] { .Greater } else { .Equal } } }
-    let sets: Vec<Vec<auto.wall.Tile>> = [[],[],[],[]]; let said = false
-    for i in order {
-        let r = t.rows[i]; let g: u64 = if r.answered > 0 { 0 } else if r.waiting > 0 || r.busy { 1 } else if r.approved { 3 } else { 2 }; if g != 2 { said = true }
-        let tune = r.kind == "sound"; let bad = t.undrawn.contains(r.n); let blank = t.blank.contains(r.n)
-        sets[g].push(auto.wall.Tile { n: r.n, name: r.name.clone(), picture: t.cover_of(r.n), sign: if blank && tune { auto.look.icon.SOUND } else { auto.look.icon.PICTURE }, words: if bad { "Can’t be drawn" } else if blank && tune { "Only sound" } else if blank { "Nothing to see yet" } else { "" }, about: "${match r.kind { "image" => "Image", "sound" => "Only sound, ${length_of(r.seconds)}", _ => "Film, ${length_of(r.seconds)}" }}, ${r.w} × ${r.h}. ${ago(t.ms,r.at)}", kind: sign_of(r), news: lasts(r), said: r.waiting+r.answered > 0 })
-    }
-    let out: Vec<auto.wall.Group> = []
-    if said {
-        for (i,name,state) in [(0u64,"Your agent answered",auto.look.State.New),(1,"Your agent has it",.Remark),(2,"Not approved yet",.Waits),(3,"Approved",.Done)] { if sets[i].len() > 0 { out.push(auto.wall.Group { name: name.clone(), state: state.clone(), tiles: sets[i].clone() }) } }
-    } else if sets[2].len() > 0 { out.push(auto.wall.Group { name: "Compositions", dot: false, tiles: sets[2].clone() }) }
-    t.hall.groups = move out; t.hall.tidy()
+    t.places()
 }
 fn Auto.library_wall(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
     let gone = t.trash is .Some(_)
-    auto.wall.strip(mut v,k,"strip",LOOKED,if gone { "Search what was deleted" } else if t.fresh { "Search these" } else { "Search ${auto.look.thousands(t.rows.len())} compositions" },t.looked,k.w,if t.fresh { auto.look.Handle { id: BRING, name: "Open a saved file", icon: auto.look.icon.FOLDER } } else { auto.look.Handle { id: NEW, name: "New" } },if gone || t.fresh { LIBRARY } else { 0 },"All compositions")
+    auto.wall.strip(mut v,k,"strip",LOOKED,if gone { "Search what was deleted" } else if t.fresh { "Search these" } else { "Search ${auto.look.thousands(t.rows.len())} compositions" },t.looked,k.w,if t.fresh { auto.look.Handle { id: BRING, name: "Open a saved file", icon: auto.look.icon.FOLDER } } else { auto.look.Handle { id: NEW, name: "New" } },if gone || t.fresh { LIBRARY } else { 0 },t.projects.name(t.projects.at),false,if gone || t.fresh { 0 } else { t.projects.button(PROJECTS) })
     let none = !gone && !t.fresh && t.ready && t.rows.len() == 0
     if none || !t.ready { t.nothing(k,mut v,none); return }
     v.stack("work",ui.Box { h: .Fill }) { mut v =>
-        let clear = if t.looked != "" { auto.look.Few { name: "Show all", does: auto.look.Does { what: .Write { id: LOOKED, text: "" } } } } else { few("All compositions",LIBRARY) }
-        auto.wall.wall(mut v,k,"hall",HALL,t.hall,if t.looked != "" { "Nothing is called that" } else if t.fresh { "The examples are not beside Automedia. Install it again" } else { "Nothing was deleted" },clear)
-        let n = t.hall.chosen.len()
-        auto.look.dock(mut v,k,"") { mut v => if n > 0 {
-            auto.look.answer(mut v,k,"open",if gone { auto.look.icon.UNDO } else if t.fresh { auto.look.icon.ADD } else { auto.look.icon.PLAY },if gone { if n > 1 { "Put these $n back" } else { "Put it back" } } else if t.fresh { "Begin with it" } else { "Open" },.Plain,auto.look.does(k,ENTER))
-            if !gone && !t.fresh { let l: Vec<auto.look.Few> = [few("Copy",COPY)]; if n == 1 { l.push(few("Rename",RENAME)) }; l.push(few(if n > 1 { "Delete $n" } else { "Delete" },THROW)); auto.look.few(mut v,k,"few",l) }
-        } }
+        if t.elsewhere() { t.hung_up(k,mut v) } else { auto.wall.projects(mut v,k,"projects",PROJECTS,t.projects,k.w) { mut v, w => let _ = w; t.hung_up(k,mut v) } }
         // the picture that was open, until it travels
         if t.went is .Some((x,y,a,b)) { if t.open is .Some(o) {
             let round = round_of((x,y-auto.look.size.STRIP,a,b)); let there = v.style(ui.Style { opacity: if t.went_for > 4 { 0.0 } else { 1.0 } })
@@ -71,6 +51,16 @@ fn Auto.library_wall(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
             } },round.2,round.2)
         } }
     }
+}
+/// The wall itself, and what can be done to what is picked on it.
+fn Auto.hung_up(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
+        let gone = t.trash is .Some(_); let clear = if t.looked != "" { auto.look.Few { name: "Show all", does: auto.look.Does { what: .Write { id: LOOKED, text: "" } } } } else { few("All compositions",if t.elsewhere() { LIBRARY } else { PROJECTS+1 }) }
+        auto.wall.wall(mut v,k,"hall",HALL,t.hall,if t.looked != "" { "Nothing is called that" } else if t.fresh { "The examples are not beside Automedia. Install it again" } else if gone { "Nothing was deleted" } else { "Nothing is in it yet. Drag compositions onto its name" },clear)
+        let n = t.hall.chosen.len()
+        auto.look.dock(mut v,k,"") { mut v => if n > 0 {
+            auto.look.answer(mut v,k,"open",if gone { auto.look.icon.UNDO } else if t.fresh { auto.look.icon.ADD } else { auto.look.icon.PLAY },if gone { if n > 1 { "Put these $n back" } else { "Put it back" } } else if t.fresh { "Begin with it" } else { "Open" },.Plain,auto.look.does(k,ENTER))
+            if !gone && !t.fresh { let l: Vec<auto.look.Few> = [few("Move to project",PROJECTS+auto.wall.MOVE), few("Copy",COPY)]; if n == 1 { l.push(few("Rename",RENAME)) }; l.push(few(if n > 1 { "Delete $n" } else { "Delete" },THROW)); auto.look.few(mut v,k,"few",l) }
+        } }
 }
 /// The library is empty, or not there yet.
 fn Auto.nothing(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, empty: bool) {
@@ -86,17 +76,26 @@ fn Auto.nothing(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, empty:
         auto.look.dock(mut v,k,"") { mut v => auto.look.answer(mut v,k,"agent",auto.look.icon.WRITE,"Copy what your agent needs",.Mark,auto.look.does(k,CONNECT)); auto.look.answer(mut v,k,"new",auto.look.icon.ADD,"New composition",.Plain,auto.look.does(k,NEW)) }
     }
 }
+/// A new one begins in the project one is in.
+fn Auto.where_to(t: Auto) -> str { let id = t.inside(); if id == "" { "" } else { ",\"project\":${quoted(id)}" } }
 /// A picture on the wall was clicked, or Enter pressed on it.
 fn Auto.opens(mut t: Auto, n: u64) {
     if t.trash is .Some(l) { t.group += 1; for (id,name) in l { if t.numbers.get_cloned("trash $id") == .Some(n) { t.sends(.New,t.group,.PutBack { id: id.clone(), name: name.clone(), index: 0 }) } }; t.trash = .None; t.hangs(); return }
     if t.fresh {
-        if t.numbers.get_cloned("new ") == .Some(n) { t.from_new = .Some(n); t.call(.Made { say: "An empty one. Say what to make, and your agent begins." },"createComposition","{\"name\":\"New composition\"}"); return }
-        for (id,name,_) in t.examples { if t.numbers.get_cloned("new $id") == .Some(n) { t.from_new = .Some(n); t.call(.Made { say: "“$name” is yours to change now." },"createComposition","{\"name\":${quoted(name)},\"example\":${quoted(id)}}") } }; return
+        if t.numbers.get_cloned("new ") == .Some(n) { t.from_new = .Some(n); t.call(.Made { say: "An empty one. Say what to make, and your agent begins." },"createComposition","{\"name\":\"New composition\"${t.where_to()}}"); return }
+        for (id,name,_) in t.examples { if t.numbers.get_cloned("new $id") == .Some(n) { t.from_new = .Some(n); t.call(.Made { say: "“$name” is yours to change now." },"createComposition","{\"name\":${quoted(name)},\"example\":${quoted(id)}${t.where_to()}}") } }; return
     }
     for r in t.rows { if r.n == n { let id = r.id.clone(); t.to(id); return } }
 }
 fn Auto.hung(mut t: Auto, mut k: auto.look.Look, touch: auto.look.Touch) {
-    match t.hall.touch(mut k,hall_id(),touch) { .Open { n } => t.opens(n), .Menu { on, left, top } => k.open_at(if on { M_TILE } else { M_WALL },left,top), _ => () }
+    match t.hall.touch(mut k,t.hall_id(),touch) {
+        .Open { n } => t.opens(n)
+        .Above { n } => if t.row_of(n) is .Some(r) { let to = t.folder_n(r.home); t.goes_to(mut k,.In { n: to }) }
+        .Carry { all } => if !t.elsewhere() && t.projects.any() { k.carry(t.cover_of(all[0]),all.len(),[]) }
+        .Drop { all } => { let w = t.projects.dropped(mut k,all); t.wishes(mut k,w) }
+        .Menu { on, left, top } => k.open_at(if on { M_TILE } else { M_WALL },left,top)
+        _ => ()
+    }
 }
 /// How big the pictures are: as the person likes them, and on the page "New" so that they fill the room. Each has its own wall,
 /// so nothing grows from one into the other.
@@ -114,7 +113,7 @@ fn side_for(wide: f32) -> u64 { if wide <= SQUARE.to_f32()*1.1 { 0 } else if wid
 /// The engine draws first what is in sight and has no picture yet, then what is a row away. Where they hang big, it draws them bigger too,
 /// and what went out of sight is let go.
 fn Auto.sees(mut t: Auto, k: auto.look.Look, w: f32) {
-    if t.hall.sizing() || t.trip != .None { return }; let now = t.hall.visible(k,hall_id()); if now.len() == 0 || w <= auto.look.size.WAY { return }
+    if t.hall.sizing() || t.trip != .None { return }; let now = t.hall.visible(k,t.hall_id()); if now.len() == 0 || w <= auto.look.size.WAY { return }
     let all = t.hall.order(); let room = w-auto.look.size.WAY; let cols = std.num.max<u64>(1,(room/t.hall.size).to_u64()); let near = now.clone()
     if (all.find_index { n => n == now[now.len()-1] }) is .Some(i) { for j in i+1..std.num.min<u64>(all.len(),i+1+cols) { near.push(all[j]) } }
     if (all.find_index { n => n == now[0] }) is .Some(i) { for j in (if i > cols { i-cols } else { 0 })..i { near.push(all[j]) } }
@@ -138,8 +137,9 @@ fn Auto.covers(mut t: Auto, id: str) {
     if t.large.get_cloned(n) is .Some(l) { if l.side >= 1000 && !l.is.is_none() { return } } else { t.large.insert(n,Large { side: 1000 }) }; t.wants.push(.Thumb { n, path: "${t.library}/compositions/$id/.automedia/cover.png", side: 1000 })
 }
 fn Auto.walks(mut t: Auto, mut k: auto.look.Look, id: u32) {
+    let at = t.hall_id()
     match id {
-        LEFT => t.hall.step(mut k,hall_id(),-1,0), RIGHT => t.hall.step(mut k,hall_id(),1,0), UP => t.hall.step(mut k,hall_id(),0,-1), DOWN => t.hall.step(mut k,hall_id(),0,1)
+        LEFT => t.hall.step(mut k,at,-1,0), RIGHT => t.hall.step(mut k,at,1,0), UP => t.hall.step(mut k,at,0,-1), DOWN => t.hall.step(mut k,at,0,1)
         EVERY => t.hall.choose_all()
         LOOK_FOR => k.focus_on(auto.wall.strip_words(auto.look.id("strip")))
         _ => { let l = t.hall.all_chosen(); if t.trash is .Some(all) { t.group += 1; for (one,name) in all { if t.numbers.get_cloned("trash $one") is .Some(n) { if l.contains(n) { t.sends(.New,t.group,.PutBack { id: one.clone(), name: name.clone(), index: 0 }) } } }; t.trash = .None; t.hangs() } else if l.len() > 0 { t.opens(l[0]) } }

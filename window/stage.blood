@@ -22,7 +22,7 @@ fn Auto.flies_in(mut t: Auto, mut k: auto.look.Look, id: str, from: ui.Id) {
 }
 /// The moment it stood at travels to its place on the wall, and turns into the picture that hangs there.
 fn Auto.flies_home(mut t: Auto, mut k: auto.look.Look, o: Open, from: ui.Id) {
-    let .Some(n) = t.numbers.get_cloned(o.id) else { return }; let to = t.hall.spot(hall_id(),n)
+    let .Some(n) = t.numbers.get_cloned(o.id) else { return }; let to = t.hall.spot(t.hall_id(),n)
     if t.shown.is_none() || t.trouble is .Some(_) { let _ = k.fly(t.cover_of(n),from,to,1.0,1.0) } else { let _ = k.fly(t.shown,from,to,1.0,o.w.to_f32()/o.h.to_f32()) }
     t.trip = .Home; t.into = .None; t.end = to
 }
@@ -101,8 +101,6 @@ fn Auto.stage(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32, 
         t.tools_of(k,mut v,o,w)
         if t.saying is .Some(s) { t.asks(k,mut v,s,(x,y,a,b),w,free) }
         else if t.reading != "" { for i in 0..o.said.len() { if o.said[i].id == t.reading { t.reads_out(k,mut v,o.said[i],i+1,(x,y,a,b),w,free) } } }
-        // words typed while no field is open go into the box: this holds its place until it is there
-        else { v.col("ask at",ui.Box { w: .Hug, h: .Hug }) { mut v => v.col("ask",ui.Box { w: .Hug, h: .Hug }) { mut v => v.col("in",ui.Box { w: .Hug, h: .Hug }) { mut v => v.col("all",ui.Box { w: .Hug, h: .Hug }) { mut v => v.col("box",ui.Box { w: .Hug, h: .Hug }) { mut v => v.spacer("words",.Fixed(0.0),.Fixed(0.0)) } } } } } }
     }
 }
 /// The tools over the time: the everyday ones at the left, the rest under More tools, and those of the picked layer in the middle.
@@ -163,6 +161,7 @@ fn Auto.stands_how(t: Auto, s: Said, still: bool) -> str {
     "$when${match s.state { "done" => "Closed", "answered" => "Your agent answered", _ => if s.taken != "" { "Your agent is on it" } else { "Waits for your agent" } }} · ${ago(t.ms,s.at)}"
 }
 /// How long ago that was.
+fn time_of(at: str) -> u64 { (try { std.time.parse_rfc3339(at)?.ns } catch { _ => return 0 }/1000000).to_u64() }
 fn ago(now: u64, at: str) -> str { let then = (try { std.time.parse_rfc3339(at)?.ns } catch { _ => return "" })/1000000; ago_ms(now,then.to_u64()) }
 fn ago_ms(now: u64, then: u64) -> str {
     if now < then+60000 { return "just now" }; let m = (now-then)/60000

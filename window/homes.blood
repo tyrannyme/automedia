@@ -1,0 +1,141 @@
+// The projects beside the wall. The list, its menus and its boxes are a shared part (auto.wall.Projects); here is what belongs where,
+// what hangs on the wall for the place one is in, and what the engine is asked to do.
+namespace automedia.window
+
+/// A project of this computer. All the Auto tools share the names.
+struct Folder { id: str, name: str }
+const PROJECTS: u32 = 340                // the shared part's own commands and menus, twenty of them
+const M_SORTS: u32 = 318
+
+/// The list, inside the work of the wall.
+fn list_id() -> ui.Id { auto.look.id("work").child("projects") }
+/// The wall stands beside it. What was deleted, and what a new one can begin with, have the room to themselves.
+fn Auto.hall_id(t: Auto) -> ui.Id { if t.elsewhere() { auto.look.id("work").child("hall") } else { auto.wall.in_projects(list_id()).child("hall") } }
+fn Auto.elsewhere(t: Auto) -> bool { t.fresh || t.trash is .Some(_) }
+
+fn Auto.folder_n(mut t: Auto, id: str) -> u64 { t.number_of("project $id") }
+fn Auto.folder_id(t: Auto, n: u64) -> str { for f in t.folders { if t.numbers.get_cloned("project ${f.id}") == .Some(n) { return f.id.clone() } }; "" }
+fn Auto.folder_name(t: Auto, id: str) -> str { if id != "" { for f in t.folders { if f.id == id { return f.name.clone() } } }; "" }
+/// The project one is in, or "".
+fn Auto.inside(t: Auto) -> str { if t.projects.at is .In { n } { t.folder_id(n) } else { "" } }
+
+/// The library came in: its projects too.
+fn Auto.lists_projects(mut t: Auto, value: std.json.Value) {
+    t.folders.clear(); for x in list_in(value,"projects") { t.folders.push(Folder { id: words_of(x,"id"), name: words_of(x,"name") }) }
+    if t.projects.at is .In { n: _ } { if t.inside() == "" { t.projects.at = .All } }
+    t.loose = part(value,"sorted") == yes_json(false)
+}
+/// They are sorted by their names once, and never again: when the person looks at the wall, so that they see it and can take it back.
+fn Auto.sorts_once(mut t: Auto) { if t.loose && t.wall && !t.elsewhere() && t.trip == .None { t.loose = false; t.does(.Homes { input: "{\"act\":\"sort\"}", say: "Sorted by their names" }) } }
+/// What stands in the list.
+fn Auto.fills_projects(mut t: Auto) {
+    let all: Vec<auto.wall.Project> = []; let nth = Map.new<str,u64>(); let loose = 0u64; let waits = 0u64
+    for f in t.folders.clone() { nth.insert(f.id.clone(),all.len()); all.push(auto.wall.Project { n: t.folder_n(f.id), name: f.name.clone() }) }
+    for r in t.rows {
+        if r.answered > 0 { waits += 1 }
+        let .Some(i) = nth.get_cloned(r.home) else { loose += 1; continue }
+        all[i].count += 1; if all[i].count == 1 || r.when > all[i].changed { all[i].changed = r.when; all[i].cover = t.thumbs.get_cloned(r.n) ?? ui.ImageId.none() }
+    }
+    for i in 0..all.len() { all[i].elsewhere = all[i].count == 0 && !t.just.contains(t.folders[i].id) }
+    t.projects.all = move all; t.projects.loose = loose; t.projects.waits = waits; t.projects.total = t.rows.len(); t.projects.words = t.looked.clone()
+    if t.projects.at == .Waits && waits == 0 { t.projects.at = .All }
+}
+/// The name under a picture. Where its project's name says how it begins, that isn't said twice.
+fn caption(title: str, project: str) -> str {
+    let n = project.len(); if n == 0 || title.len() <= n || !std.text.ascii_lower_str(title).starts_with(std.text.ascii_lower_str(project)) { return title.clone() }
+    let rest = title[n..].clone(); let cut = false
+    loop { let on = false; for s in [" ","·","•","—","–","-",":","|","/","_"] { if rest.starts_with(s) { rest = rest[s.len()..].clone(); on = true; cut = true; break } }; if !on { break } }
+    if cut && rest != "" { rest } else { title.clone() }
+}
+/// What the search finds it by.
+fn Auto.found_by(t: Auto, r: Row) -> str { "${r.name} ${t.folder_name(r.home)} ${r.id} ${kind_words(r.kind)} ${if r.at.len() >= 10 { r.at[0..10].clone() } else { "" }}" }
+
+/// What hangs there now, in the order it hangs: what waits for the person, then day by day, or all in one.
+fn Auto.places(mut t: Auto) {
+    t.fills_projects(); let finds = t.looked.trim() != ""; let at = t.projects.at; let inside = t.inside(); let words = t.looked.trim(); let order: Vec<u64> = []
+    for i in 0..t.rows.len() {
+        let r = t.rows[i]
+        if if finds { auto.look.says(t.found_by(r),words) } else { match at { .All => true, .Waits => r.answered > 0, .Loose => t.folder_name(r.home) == "", .In { n: _ } => r.home == inside } } { order.push(i) }
+    }
+    if t.sort == NEWEST { order.sort_by { a, b => if t.rows[a].at > t.rows[b].at { .Less } else if t.rows[a].at < t.rows[b].at { .Greater } else { .Equal } } }
+    if t.sort == BY_NAME { let names: Vec<str> = []; for r in t.rows { names.push(std.text.ascii_lower_str(r.name)) }; order.sort_by { a, b => if names[a] < names[b] { .Less } else if names[a] > names[b] { .Greater } else { .Equal } } }
+    let home = !finds && at == .All; let days = home && t.sort == NEWEST; let sets: Vec<Vec<auto.wall.Tile>> = [[],[],[],[]]
+    for i in order {
+        let r = t.rows[i]; let g: u64 = if home && r.answered > 0 { 0 } else if !days { 3 } else if r.when >= t.today { 1 } else if r.when >= t.yesterday { 2 } else { 3 }
+        sets[g].push(t.tile_of(r,finds || at == .All || at == .Waits))
+    }
+    let out: Vec<auto.wall.Group> = []; let headed = false
+    let names: [str; 4] = ["Waiting for you","Today","Yesterday",if days { "Earlier" } else if finds { if t.projects.any() { "Results in all projects" } else { "Results" } } else { t.projects.name(at) }]
+    for g in 0..4u64 {
+        // a place with nothing in it still says where one is
+        if sets[g].len() == 0 && !(g == 3 && !finds && !home) { continue }
+        let one = auto.wall.Group { name: names[g].clone(), dot: false, tiles: sets[g].clone() }
+        if g > 0 && !headed { headed = true; one.sort = t.sort_name(); one.sorts = M_SORTS; if !finds { one.more = t.projects.more(PROJECTS) } }
+        out.push(one)
+    }
+    t.hall.leads = finds || at == .All || at == .Waits; t.hall.groups = move out; t.hall.tidy()
+}
+fn Auto.sort_name(t: Auto) -> str { if t.sort == BY_NAME { "By name" } else if t.sort == MY_ORDER { "My order" } else { "Newest first" } }
+fn Auto.tile_of(t: Auto, r: Row, outside: bool) -> auto.wall.Tile {
+    let tune = r.kind == "sound"; let bad = t.undrawn.contains(r.n); let blank = t.blank.contains(r.n); let project = t.folder_name(r.home); let name = caption(r.name,project)
+    // one that is called just like its project says it once
+    let above = if outside && std.text.ascii_lower_str(r.name) != std.text.ascii_lower_str(project) { project } else { "" }
+    auto.wall.Tile {
+        n: r.n, name, above, picture: t.cover_of(r.n), sign: if blank && tune { auto.look.icon.SOUND } else { auto.look.icon.PICTURE }
+        words: if bad { "Can’t be drawn" } else if blank && tune { "Only sound" } else if blank { "Nothing to see yet" } else { "" }
+        about: "${match r.kind { "image" => "Image", "sound" => "Only sound, ${length_of(r.seconds)}", _ => "Film, ${length_of(r.seconds)}" }}, ${r.w} × ${r.h}. ${if r.approved { "Approved, changed" } else { "Changed" }} ${ago(t.ms,r.at)}"
+        kind: sign_of(r), news: lasts(r), said: r.waiting+r.answered > 0
+    }
+}
+
+/// Somewhere else on the wall. Back in the whole library one is where one was.
+fn Auto.goes_to(mut t: Auto, mut k: auto.look.Look, to: auto.wall.At) { t.leaves_place(k); t.projects.at = to; t.arrives(mut k) }
+fn Auto.arrives(mut t: Auto, mut k: auto.look.Look) { t.looked = ""; t.hall.choose_none(); t.hangs(); t.scrolls(mut k,t.projects.at == .All) }
+/// How far the whole library is scrolled, before one goes on from it or searches.
+fn Auto.leaves_place(mut t: Auto, k: auto.look.Look) { if t.projects.at == .All && t.looked == "" && t.wall && !t.elsewhere() { t.far = k.scroll_of(t.hall_id().child("list")) } }
+fn Auto.scrolls(t: Auto, mut k: auto.look.Look, back: bool) { k.scroll_to(t.hall_id().child("list"),if back { t.far } else { 0.0 }) }
+/// Other words in the search. Without any, one is where one was before the first.
+fn Auto.looks_for(mut t: Auto, mut k: auto.look.Look, text: str) { t.leaves_place(k); let back = text == "" && t.projects.at == .All; t.looked = text.clone(); t.hangs(); t.scrolls(mut k,back) }
+
+/// What the list was asked for. It told the person already; here it happens.
+fn Auto.wishes(mut t: Auto, mut k: auto.look.Look, w: auto.wall.Wish) {
+    match w {
+        .Nothing => ()
+        .Go { to: _ } => { t.arrives(mut k); if !t.wall { t.to_wall(mut k) } }
+        .Move { all, to } => {
+            let id = if to is .Some(n) { t.folder_id(n) } else { "" }; let ids = t.ids_of(all); if ids.len() == 0 { return }; for i in 0..t.rows.len() { if ids.contains(t.rows[i].id) { t.rows[i].home = id.clone() } }
+            let say = if id == "" { "Moved to no project" } else { "Moved to “${t.folder_name(id)}”" }; t.hall.choose_none(); t.hangs(); t.does(.Homes { input: "{\"act\":\"move\",\"ids\":${ids_json(ids)},\"project\":${quoted(id)}}", say })
+        }
+        .New { name, all } => { let ids = t.ids_of(all); t.hall.choose_none(); t.does(.Homes { input: "{\"act\":\"new\",\"ids\":${ids_json(ids)},\"name\":${quoted(name)}}", say: "Made “$name”" }) }
+        .Rename { n, name } => { let id = t.folder_id(n); let was = t.folder_name(id); for i in 0..t.folders.len() { if t.folders[i].id == id { t.folders[i].name = name.clone() } }; t.hangs(); t.does(.Homes { input: "{\"act\":\"rename\",\"project\":${quoted(id)},\"name\":${quoted(name)}}", say: "“$was” is “$name” now" }) }
+        .Merge { from, into } => { let a = t.folder_id(from); let b = t.folder_id(into); t.does(.Homes { input: "{\"act\":\"merge\",\"project\":${quoted(a)},\"into\":${quoted(b)}}", say: "“${t.folder_name(a)}” is part of “${t.folder_name(b)}” now" }) }
+        .Apart { n } => { let id = t.folder_id(n); t.does(.Homes { input: "{\"act\":\"apart\",\"project\":${quoted(id)}}", say: "“${t.folder_name(id)}” is taken apart" }) }
+    }
+}
+fn Auto.ids_of(t: Auto, all: Vec<u64>) -> Vec<str> { let l: Vec<str> = []; for r in t.rows { if all.contains(r.n) { l.push(r.id.clone()) } }; l }
+/// What a command about projects is about: what is picked on the wall, or the open composition.
+fn Auto.picks(t: Auto) -> Vec<u64> { if t.wall { return if t.elsewhere() { [] } else { t.hall.all_chosen() } }; let l: Vec<u64> = []; if t.nth() is .Some(i) { l.push(t.rows[i].n) }; l }
+/// The engine did it. What it says about the way there, or "" when the list said it.
+fn Auto.housed(mut t: Auto, mut k: auto.look.Look, way: Way, input: str, say: str, value: std.json.Value) -> str {
+    t.old_rows = true; let step = part(value,"step"); let homes = list_in(step,"homes"); let left = whole(value,"left")
+    // a new one is there at once, and the person in it when nothing was picked for it
+    if way == .New && input.starts_with("{\"act\":\"new\"") { let id = words_of(value,"project"); t.just.push(id.clone()); t.folders.push(Folder { id: id.clone(), name: words_of(std.json.Value.parse(input) ?? .Null,"name") }); if homes.len() == 0 { let n = t.folder_n(id); t.projects.at = .In { n }; t.looked = "" } ; t.hangs() }
+    if way == .New { if homes.len() > 0 && input.starts_with("{\"act\":\"sort\"") { k.tell("${homes.len()} compositions are in ${many_projects(homes)} now, by how their names begin.","Undo",UNDO) }; return "" }
+    let more = if left == 0 { "" } else if left == 1 { " One was changed since, and stays." } else { " $left were changed since, and stay." }
+    "${if way == .Back { "Undone" } else { "Done again" }}: $say.$more"
+}
+fn many_projects(homes: Vec<std.json.Value>) -> str { let l: Vec<str> = []; for h in homes { let id = words_of(part(h,"to"),"project"); if id != "" && !l.contains(id) { l.push(id) } }; if l.len() == 1 { "one project" } else { "${l.len()} projects" } }
+/// The step the engine answered, the other way round.
+fn turned_step(step: std.json.Value) -> std.json.Value {
+    let out = step.clone()
+    for key in ["homes","apart"] { let l: Vec<std.json.Value> = []; for x in list_in(step,key) { l.push(with(with(x,"from",part(x,"to")),"to",part(x,"from"))) }; out = with(out,key,std.json.Value.parse(std.json.encode(l)) ?? .Null) }; out
+}
+
+test "the name of its project isn't said twice" {
+    assert caption("Lamp Oil · icon","lamp oil") == "icon" && caption("tidy-shelf","tidy") == "shelf" && caption("Lampion","Lamp") == "Lampion" && caption("Lamp","Lamp") == "Lamp" && caption("Kite — ","Kite") == "Kite — " && caption("A door","") == "A door" && caption("Kitewing 2 cover","Kitewing") == "2 cover"
+}
+test "a step of the projects goes back and forth" {
+    let answer = std.json.Value.parse("{\"project\":\"p\",\"left\":0,\"step\":{\"names\":[{\"before\":\"a\",\"after\":\"b\"}],\"homes\":[{\"id\":\"x\",\"from\":{\"id\":\"x\",\"project\":\"a\",\"by\":\"name\"},\"to\":{\"id\":\"x\",\"project\":\"p\",\"by\":\"person\"}}],\"apart\":[],\"whole\":true}}") ?? .Null
+    let b = (Step.Homes { input: "{}", say: "Made “Lit”" }).back(answer); let (name,input) = b.call(); assert name == "windowProjects"; let v = std.json.Value.parse(input) ?? .Null; assert words_of(v,"act") == "turn" && list_in(part(v,"step"),"names").len() == 1
+    let h = list_in(part(v,"step"),"homes"); assert words_of(part(h[0],"to"),"project") == "a" && words_of(part(h[0],"from"),"project") == "p"
+}

@@ -12,7 +12,7 @@ kit/tools/test automedia.window                                   # the window's
 kit/tools/whole kit/pin.json --archives FOLDER_WITH_THE_ARCHIVE   # the kit is as it came, and nothing works around it
 ```
 
-The programs in `tests` use the window as a person does, each on a hidden screen (KDE's KWin and an AMD graphics card) with a library of its own. `python3 window/tests/job.py` does a whole job, from opening a film to the exported file. The others each try one thing that goes wrong for people: a second start, a port that is taken, a full disk, a crash while they type, an export that is cut off, many heavy pictures. None of them touches your own library, nor the names of projects that all the tools share.
+The programs in `tests` use the window as a person does, each on a hidden screen (KDE's KWin and an AMD graphics card) with a library of its own. `python3 window/tests/job.py` does a whole job, from opening a film to the exported file. The others each try one thing that goes wrong for people: a second start, a port that is taken, a full disk, a crash while they type, an export that is cut off, many heavy pictures. `projects.py` sorts, moves, renames, merges and takes apart. None of them touches your own library, nor the names of projects that all the tools share.
 
 To measure how a film plays, give the window `--measure SECONDS`, and `--times FILE` for when each picture went up. `tools/heard` records what would be played without a sound, and `tools/sync` says how far sound and picture lie apart. Measure with sound on Windows too: a muted film goes by another clock.
 

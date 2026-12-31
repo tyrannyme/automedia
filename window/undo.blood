@@ -7,6 +7,8 @@ enum Step {
     Delete { id: str, name: str, index: u64 }
     PutBack { id: str, name: str, index: u64 }
     Order { from: Vec<str>, to: Vec<str> }
+    /// Something about projects. `input` says what, and the engine answers with the step that it was.
+    Homes { input: str, say: str }
     /// `about` is the remark once there is one.
     Say { id: str, input: str, picture: str }
     Unsay { id: str, remark: str }
@@ -52,6 +54,7 @@ fn Step.call(s: Step) -> (str,str) {
         .Hand { id, say, turns } => ("windowEdit","{\"compositionId\":${quoted(id)},\"say\":${quoted(say)},\"changes\":${turns_json(turns)}}")
         .Delete { id, name: _, index: _ } => ("deleteComposition","{\"compositionId\":${quoted(id)}}")
         .PutBack { id, name: _, index } => ("windowPutBack","{\"compositionId\":${quoted(id)},\"index\":$index}")
+        .Homes { input, say: _ } => ("windowProjects",input)
         .Order { from: _, to } => ("reorderCompositions","{\"ids\":${ids_json(to)}}")
         .Say { id: _, input, picture: _ } => ("windowRemark",input)
         .Unsay { id, remark } => ("windowRemark","{\"compositionId\":${quoted(id)},\"act\":\"delete\",\"remark\":${quoted(remark)}}")
@@ -69,6 +72,7 @@ fn Step.back(s: Step, answer: std.json.Value) -> Step {
         .Delete { id, name, index } => Step.PutBack { id, name, index }
         .PutBack { id, name, index } => Step.Delete { id, name, index }
         .Order { from, to } => Step.Order { from: to, to: from }
+        .Homes { input: _, say } => Step.Homes { input: "{\"act\":\"turn\",\"step\":${turned_step(part(answer,"step")).encode()}}", say }
         .Say { id, input: _, picture: _ } => Step.Unsay { id, remark: words_of(part(answer,"remark"),"id") }
         .Unsay { id, remark } => Step.Resay { id, remark }
         .Resay { id, remark } => Step.Unsay { id, remark }
@@ -85,6 +89,7 @@ fn Step.says(s: Step, way: Way) -> str {
         .Delete { id: _, name, index: _ } => if way == .New { "“$name” is deleted" } else { "“$name” is gone again" }
         .PutBack { id: _, name, index: _ } => "“$name” is back"
         .Order { .. } => "Its place on the wall"
+        .Homes { input: _, say } => say
         .Say { .. } | .Resay { .. } => if way == .New { return "Sent. Your agent finds it when it asks what to do." } else { "What you said is back" }
         .Unsay { .. } => if way == .New { "The remark is deleted" } else { "Taken back: your agent won’t see it" }
         .Judge { id: _, act, .. } => match act { "done" => "Closed", "reopen" => "Your agent looks at it again", _ => { return "Sent. Your agent finds it when it asks what to do." } }
@@ -92,7 +97,7 @@ fn Step.says(s: Step, way: Way) -> str {
         .Approve { .. } => { return "Approved. Your agent is told." }
         .Unapprove { .. } => "No longer approved"
     }
-    match s { .Hand { .. } | .Order { .. } => match way { .New => "$one.", .Back => "Undone: $one.", .Again => "Done again: $one." }, _ => "$one." }
+    match s { .Hand { .. } | .Order { .. } | .Homes { .. } => match way { .New => "$one.", .Back => "Undone: $one.", .Again => "Done again: $one." }, _ => "$one." }
 }
 fn Step.about(s: Step) -> str {
     match s.clone() { .Hand { id, .. } => id, .Say { id, .. } => id, .Unsay { id, .. } => id, .Resay { id, .. } => id, .Judge { id, .. } => id, .Restore { id, .. } => id, .Approve { id, .. } => id, .Unapprove { id, .. } => id, _ => "" }

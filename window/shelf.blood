@@ -68,7 +68,7 @@ fn marked(data: Vec<u8>, at: Option<(f32,f32)>, n: u64) -> Vec<u8> fails { image
 
 // ---- what the window remembers from one time to the next
 fn Auto.state(t: Auto) -> str {
-    let l: Vec<str> = ["\"wall\":${t.wall}","\"loops\":${t.tape.loops}","\"loud\":${t.loud}","\"all\":${t.tape.all}","\"tools\":${t.tools}","\"sort\":${t.sort}","\"size\":${t.size.to_u64()}"]
+    let l: Vec<str> = ["\"wall\":${t.wall}","\"loops\":${t.tape.loops}","\"loud\":${t.loud}","\"all\":${t.tape.all}","\"tools\":${t.tools}","\"sort\":${t.sort}","\"size\":${t.size.to_u64()}","\"list\":${t.projects.open}","\"list_by_name\":${t.projects.by_name}"]
     if t.open is .Some(o) { l.push("\"open\":${quoted(o.id)}"); if !t.tape.playing { l.push("\"time\":${num_json(t.at_time()).encode()}") } }
     // words that were begun, the ones in the open box too: a crash doesn't lose them
     let words: Vec<str> = []; for (of,s) in t.drafts.all() { words.push(s.kept(of.split(" ")[0],false)) }; if t.sending is .Some((id,s)) { words.push(s.kept(id,false)) }
@@ -85,6 +85,7 @@ fn Auto.remembers(mut t: Auto, text: str) -> str {
     let v = std.json.Value.parse(text) ?? .Null; if v is .Null { return "" }
     t.tape.loops = automedia.library.flag(v,"loops"); t.tape.all = automedia.library.flag(v,"all"); t.loud = part(v,"loud") != yes_json(false); t.tools = automedia.library.flag(v,"tools")
     let sort = whole(v,"sort").to_u32(); if sort == BY_NAME || sort == MY_ORDER { t.sort = sort }; let size = number(v,"size").to_f32(); if size >= auto.wall.LEAST && size <= auto.wall.MOST { t.size = size; t.hall.size = size }
+    t.projects.open = part(v,"list") != yes_json(false); t.projects.by_name = automedia.library.flag(v,"list_by_name")
     for x in list_in(v,"words") { let s = said_before(x); t.drafts.keep(draft(words_of(x,"of"),s.about),s) }
     if automedia.library.flag(v,"wall") { return "" }; t.was = v.clone(); words_of(v,"open")
 }

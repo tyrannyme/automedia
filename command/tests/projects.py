@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory() as folder:
         return next(p["id"] for p in api("windowLibrary")["projects"] if p["name"] == name)
 
     def back(step, fails=False):
-        turned = {k: [dict(id=t["id"], **{"from": t["to"], "to": t["from"]}) for t in v] if isinstance(v, list) else v for k, v in step.items()}
+        turned = {k: [dict(id=t["id"], **{"from": t["to"], "to": t["from"]}) for t in v] if k in ("homes", "apart") else v for k, v in step.items()}
         return api("windowProjects", fails, act="turn", step=turned)
 
     engine = start()

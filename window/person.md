@@ -57,7 +57,10 @@ Everything 0.8.0 lets a person do, how often they need it, and its place in this
 |---|---|---|
 | See all, open one | Always | Screen: ‹ All compositions, beside Menu (Backspace). Arrows by the name go to the next one |
 | Search | Often | Ctrl K anywhere. On the wall, just type |
-| Sort: newest, name | Sometimes | The panel beside the wall |
+| Sort: newest, name, my order | Sometimes | The word at the right over the first pictures |
+| Projects: go into one, see what is in none | Often | The list beside the wall. In a small window its button opens it. A click on the name over a picture goes there |
+| Put something into a project | Sometimes | Drag it onto the name, or "Move to project" on what is picked, with a search and "New project" |
+| Rename a project, merge two, take one apart | Rarely | The right button on its name, or the three dots when one is in it. Undo takes all of it back |
 | Put in an order of your own | Rarely | Right click, Put first in my order |
 | New: an empty one, or one of six moving pictures to begin with | Rarely | On the wall, New (Ctrl N) |
 | Copy, rename, delete | Rarely | Right click, Menu and Search. Delete can be undone; What was deleted brings back older ones |
