@@ -11,7 +11,7 @@ ir() { rm -rf "out/window/$1"; BLOOD_JOBS=${BLOOD_JOBS:-6} nice -n 19 blood buil
 ir win automedia.window.main & a=$!; ir win-engine automedia.programs.native.main & b=$!; wait $a; wait $b
 shell=$(echo out/window/win/native/p*/win/shell_win.c); root=$(dirname "$(dirname "$shell")")
 for p in files-and-frame glyph-memory fonts-from-memory own-title-bar; do patch -s -p3 -d "$root" < "window/patches/windows/$p.patch"; done
-libs="-ldcomp -ld3d12 -ldxgi -ldwrite -ldwmapi -luiautomationcore -limm32 -lole32 -loleaut32 -ldxguid -luser32 -lgdi32 -lshell32 -luuid -lwinmm -lcomctl32 -lcomdlg32"
+libs="-ldcomp -ld3d12 -ldxgi -ldwrite -ldwmapi -luiautomationcore -limm32 -lole32 -loleaut32 -ldxguid -luser32 -lgdi32 -lshell32 -luuid -lwinmm -lcomctl32 -lcomdlg32 -lwinhttp -lbcrypt -lcrypt32"
 sed -i "s/blood0.res @sysLibs/blood0.res @sysLibs $libs/" out/window/win/bootstrap.ps1
 tar czf out/window/win.tar.gz -C out/window win win-engine
 timeout 20 ssh "$host" "powershell -NoProfile -Command \"New-Item -ItemType Directory -Force '$folder/app' | Out-Null\""

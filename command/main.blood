@@ -41,13 +41,14 @@ fn run(args: Vec<str>,native:bool) -> u8 needs {std.os.Libc,auto.formats.Reader,
     // The launcher names the Node it ran on. Without it, the first on the PATH has to do.
     let node = if native { "" } else { std.sys.Env.var("AUTOMEDIA_NODE") ?? "node" }
     let bundle = if native { std.sys.Process.self_path()? } else { std.path.join_in(std.path.host_flavor(), here, "automedia-engine.js") }
+    let install = automedia.engine.Install { bundle: bundle.clone(), version: version.clone(), node: node.clone(), starts: if native { automedia.engine.starter(bundle) } else { "" } }
     match options.command {
         "mcp" => {
             let target = automedia.engine.Target {
                 port, explicit: library.is_some()
                 library: automedia.options.absolute(library ?? automedia.options.default_library(), cwd)
             }
-            automedia.relay.serve(move target, automedia.engine.Install { bundle, version, node }, manifest, cwd)
+            automedia.relay.serve(move target, install, manifest, cwd)
             0
         }
         "daemon" => {
@@ -65,7 +66,7 @@ fn run(args: Vec<str>,native:bool) -> u8 needs {std.os.Libc,auto.formats.Reader,
             if !native { return run_node(node,std.path.join(here,"automedia.js"),args)? }
             if options.archive.is_empty() { return complain("import requires a .automedia file") }
             let target=automedia.engine.Target {port,explicit:library.is_some(),library:automedia.options.absolute(library ?? automedia.options.default_library(),cwd)}
-            automedia.engine.connect(target,automedia.engine.Install {bundle,version:version.clone(),node})?
+            automedia.engine.connect(target,install)?
             let path=automedia.options.absolute(options.archive,cwd)
             let extra=""
             if options.values.get_view("--id") is .Some(id) {
@@ -94,7 +95,7 @@ fn run(args: Vec<str>,native:bool) -> u8 needs {std.os.Libc,auto.formats.Reader,
         }
         _ => {
             let target=automedia.engine.Target {port,explicit:library.is_some(),library:automedia.options.absolute(library ?? automedia.options.default_library(),cwd)}
-            automedia.author.invoke(options,facts,target,automedia.engine.Install {bundle,version,node},cwd)?
+            automedia.author.invoke(options,facts,target,install,cwd)?
         }
     }
 }

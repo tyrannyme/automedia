@@ -16,6 +16,15 @@ pub struct Install {
     version: str
     /// The Node to run it on.
     node: str
+    /// What starts it, when it is not `bundle` itself. See `starter`.
+    starts: str = ""
+}
+
+/// What an AppImage holds is only there for as long as what was started from it runs. An engine outlives that, so it is
+/// started from the AppImage itself, and has the files for itself.
+pub fn starter(bundle: str) -> str needs { std.sys.Env } {
+    let image = std.sys.Env.var("APPIMAGE") ?? ""; let root = std.sys.Env.var("APPDIR") ?? ""
+    if image != "" && root != "" && bundle.starts_with("$root/") { image } else { "" }
 }
 
 /// What an agent or a person is told when something goes wrong.
@@ -127,15 +136,28 @@ pub fn find(port: u16) -> Option<Health> needs { std.sys.Net, std.tasks.Tasks } 
     try { .Some(parse(body)?) } catch { std.json.Bad { .. } => .None }
 }
 
-/// Another version is out of date. So is an older build of this install's engine, as after a rebuild in a checkout. A
+/// An older version is out of date. A newer one isn't: this client, which was not updated yet, can work with it. The two
+/// would stop each other's engines in turn. So is an older build of this install's engine, as after a rebuild in a checkout. A
 /// different install of the same version is not: the two would stop each other's engines in turn.
 fn outdated(h: Health, install: Install) -> bool needs { std.sys.Fs } {
-    if h.version != install.version { return true }
+    if h.version != install.version { return !newer(h.version, install.version) }
     if h.bundle != install.bundle { return false }
     let built = try { std.sys.Fs.stat(install.bundle)?.modified.ns } catch { std.sys.IoError { .. } => return false }
     // Node reports milliseconds with a fraction, which can't hold every nanosecond.
     let apart = built.to_f64() / 1000000.0 - h.builtAt
     apart > 1.0 || apart < -1.0
+}
+
+/// Whether version `a` came after `b`. False when one of them isn't three numbers.
+pub fn newer(a: str, b: str) -> bool {
+    let x = a.split("."); let y = b.split(".")
+    if x.len() != 3 || y.len() != 3 { return false }
+    for i in 0..3u64 {
+        let n = std.num.parse_u64(x[i]) ?? { return false }
+        let m = std.num.parse_u64(y[i]) ?? { return false }
+        if n != m { return n > m }
+    }
+    false
 }
 
 pub fn stop(h: Health, port: u16) needs { std.sys.Net, std.sys.Process, std.sys.Clock, std.tasks.Tasks } fails { Failed } {
@@ -159,7 +181,7 @@ fn launch(target: Target, install: Install) needs { std.sys.Fs, std.sys.Process 
         std.sys.Fs.make_dir_all(target.library)?
         let log = std.path.join(target.library, "engine.log")
         let small = try { std.sys.Fs.stat(log)?.len <= 5242880 } catch { std.sys.IoError { .. } => true }
-        let cmd = std.sys.command(if install.node.is_empty() { install.bundle.clone() } else { install.node.clone() })
+        let cmd = std.sys.command(if !install.starts.is_empty() { install.starts.clone() } else if install.node.is_empty() { install.bundle.clone() } else { install.node.clone() })
         let entry = if install.node.is_empty() { "daemon" } else { install.bundle.clone() }
         for a in [entry, "--library", target.library.clone(), "--port", "${target.port}"] { std.sys.arg(mut cmd, a) }
         let options = std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: log, append: small }, stderr: .MergeStdout, detached: true, ..std.sys.SpawnOptions.piped() }

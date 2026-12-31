@@ -272,10 +272,13 @@ pub fn serve(library: str,port: u16,version: str,idle: u64,slots:u64,light:u64,w
             last = std.sys.Clock.now()
             clients.push_linear(Client {fd:move fd,started:last,input:std.bytes.Bytes.new(),output:std.bytes.Bytes.new()})
         }
+        // While a window listens, a client of another version leaves this engine alone.
+        let heard=false
+        for i in 0..clients.len_linear() { if clients[i].stream {heard=true; break} }
         let next = Vec.new_linear<Client>()
         while clients.len_linear()>0 {
             let c = clients.pop_linear() ?? { break }
-            if step(mut store,mut c,if active.len_linear()>0 { health.replace("false}","true}") } else { health.clone() }) ?? false { next.push_linear(move c) } else { close(move c) }
+            if step(mut store,mut c,if active.len_linear()>0 || heard { health.replace("false}","true}") } else { health.clone() }) ?? false { next.push_linear(move c) } else { close(move c) }
         }
         Vec.drain_with(move clients) { move c => close(move c) }
         clients = move next

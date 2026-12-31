@@ -31,6 +31,11 @@ fn answer(body: str) -> str {
     } catch { std.json.Bad { .. } => "bad" }
 }
 
+test "only what came later is newer" {
+    assert automedia.engine.newer("0.10.0", "0.9.9") && automedia.engine.newer("1.0.0", "0.8.0")
+    assert !automedia.engine.newer("0.8.0", "0.8.0") && !automedia.engine.newer("0.8.0", "0.9.0") && !automedia.engine.newer("next", "0.8.0")
+}
+
 test "an answer is passed on as it is" {
     let image = r#"{"content":[{"type":"image","data":"iVBORw0KGgo=","mimeType":"image/png"}]}"#
     assert answer("event: message\ndata: {\"result\":$image,\"jsonrpc\":\"2.0\",\"id\":1}\n\n") == "result $image"

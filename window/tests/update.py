@@ -1,0 +1,219 @@
+"""From one Automedia to the next, as it happens to a person, on a hidden screen with copies of everything:
+  update.py old OLD.AppImage NEW [LIBRARY [PICTURES]]   a real 0.8.0 updates itself to the one in the folder NEW
+  update.py next FIRST NEXT [LIBRARY [PICTURES]]        the AppImage in FIRST updates itself to the one in NEXT
+The folders are what window/package makes. OLD.AppImage is 0.8.0 with http://127.0.0.1:39750/ in its app-update.yml. FIRST and
+NEXT are trials, made with --test-feed http://127.0.0.1:39750/feed. LIBRARY is copied first, and has to be the same after."""
+import base64, functools, hashlib, http.server, json, os, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+FEED, PORT = 39750, 39751
+UP, DOWN = "ctrl0", "ctrl1"
+started = []
+
+
+def health():
+    try:
+        return json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=1))
+    except (OSError, ValueError):
+        return None
+
+
+def until(what, seconds=15):
+    end = time.time() + seconds
+    while time.time() < end:
+        r = what()
+        if r:
+            return r
+        time.sleep(0.05)
+    raise AssertionError("waited in vain for " + getattr(what, "__name__", "it"))
+
+
+def kept(library):
+    """What a person has: everything in the compositions but the small pictures, which are drawn again."""
+    return {str(p.relative_to(library)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((library / "compositions").rglob("*"))
+            if p.is_file() and "/.automedia/" not in str(p) and p.name != ".lock"}
+
+
+class Page:
+    """The window of 0.8.0, by its own debugging port."""
+
+    def __init__(self, port):
+        def pages():
+            try:
+                return [p for p in json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=1)) if p["type"] == "page"]
+            except (OSError, ValueError):
+                return []
+        url = until(pages)[0]["webSocketDebuggerUrl"]
+        self.s = socket.create_connection(("127.0.0.1", port), 10)
+        self.s.sendall(f"GET /{url.split('/', 3)[3]} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
+        self.f = self.s.makefile("rb")
+        while self.f.readline().strip():
+            pass
+
+    def run(self, code):
+        data = json.dumps(dict(id=1, method="Runtime.evaluate", params=dict(expression=code, awaitPromise=True, returnByValue=True))).encode()
+        mask = os.urandom(4)
+        self.s.sendall(b"\x81" + (bytes([128 | len(data)]) if len(data) < 126 else b"\xfe" + struct.pack(">H", len(data))) + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+        while True:
+            n = self.f.read(2)[1]
+            n = struct.unpack(">H", self.f.read(2))[0] if n == 126 else struct.unpack(">Q", self.f.read(8))[0] if n == 127 else n
+            r = json.loads(self.f.read(n))
+            if r.get("id") == 1:
+                assert "exceptionDetails" not in r["result"], r
+                return r["result"]["result"].get("value")
+
+
+def start(*a, **k):
+    started.append(subprocess.Popen(*a, **k))
+    return started[-1]
+
+
+def shot(folder, name):
+    subprocess.run([ROOT / "window/tools/picture", folder / f"{name}.png"], check=True, timeout=15, stdout=subprocess.DEVNULL)
+
+
+def act(*steps):
+    subprocess.run([ROOT / "out/input/inject", *steps], check=True, timeout=20)
+
+
+def seen(folder, library, app, name, version):
+    """The new one is there: its engine answers, and it has the library."""
+    def its_engine():
+        h = health()
+        return h if h and h["version"] == version and h["library"] == str(library) else None
+    h = until(its_engine)
+    time.sleep(2.5)
+    shot(folder, name)
+    assert app.poll() is None, "the window is gone"
+    return h
+
+
+def from_old(folder, library):
+    env = dict(os.environ, AUTOMEDIA_LOOPBACK_PORT=str(PORT), AUTOMEDIA_CDP_PORT=str(PORT + 1), AUTOMEDIA_LIBRARY=str(library))
+    log = (folder / "app.log").open("w")
+    app = start([folder / "Automedia-0.8.0.AppImage", f"--user-data-dir={library}", "--ozone-platform=wayland"], env=env, stdout=log, stderr=log)
+    page = Page(PORT + 1)
+    assert health()["version"] == "0.8.0"
+    state = lambda: page.run("window.studio?.updates.get()") or dict(status="")
+    found = until(lambda: (s := state())["status"] == "available" and s)
+    shot(folder, "1-offered")
+    page.run("window.studio.updates.download()")
+    until(lambda: state()["status"] == "ready")
+    shot(folder, "2-ready")
+    page.run("void window.studio.updates.install()")
+    app.wait(15)
+    new = folder / f"Automedia-{found['version']}.AppImage"
+    until(new.exists)
+    assert not (folder / "Automedia-0.8.0.AppImage").exists(), "the old one is still there"
+    time.sleep(1.5)
+    # 0.8.0 opens the next one itself where it can. Where it can't, the person does.
+    print("opened by itself:", bool(health()))
+    app = start([new], env=env, stdout=log, stderr=log)
+    return app, found["version"]
+
+
+def from_first(folder, library):
+    log = (folder / "app.log").open("w")
+    image = next(folder.glob("*.AppImage"))
+    before = image.stat().st_ino
+    app = start([image, "--library", library, "--port", str(PORT)], stdout=log, stderr=log)
+    first = until(health)["version"]
+    time.sleep(4)
+    shot(folder, "1-offered")
+    k = lambda *codes: sum((["k" + str(c), "w60"] for c in codes), [])
+    act(DOWN, "k37", UP, "w500", *k(22, 25, 32, 30, 20, 18), "w300", "k28", "w700")
+    shot(folder, "2-asks")
+    act("k28", "w1500")
+    shot(folder, "3-here")
+    act("k28", "w200")
+    until(lambda: image.stat().st_ino != before)
+    version = json.loads(next((folder / "feed").rglob("latest-linux.yml")).read_text())["version"]
+    assert version != first
+    return app, version
+
+
+def inside(how, folder, library):
+    app = None
+    try:
+        app, version = (from_old if how == "old" else from_first)(folder, library)
+        h = seen(folder, library, app, "4-new", version)
+        print("now", version, "with its engine", h["bundle"])
+        # the window goes, and the engine stays with all its files
+        app.terminate()
+        app.wait(10)
+        time.sleep(1)
+        r = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/api/getRuntimeCatalog", b"{}", {"content-type": "application/json"}), timeout=5))
+        assert r["ok"] and Path(h["bundle"]).with_name("ffmpeg").exists(), "the engine lost its files"
+        cli = Path(os.environ["XDG_DATA_HOME"]) / ("automedia" if how == "old" else "trialmedia") / "cli"
+        t = time.time()
+        said = subprocess.run([cli, "status", "--port", str(PORT)], capture_output=True, text=True, timeout=10)
+        assert json.loads(said.stdout)["version"] == version, said
+        print(f"the command answers in {time.time() - t:.2f} s")
+    finally:
+        for p in started:
+            if p.poll() is None:
+                p.terminate()
+                try:
+                    p.wait(5)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+        h = health()
+        if h:
+            os.kill(h["pid"], signal.SIGTERM)
+
+
+def main():
+    how, first, new = sys.argv[1], Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve()
+    given = Path(sys.argv[4]).resolve() if len(sys.argv) > 4 and sys.argv[4] else None
+    pictures = Path(sys.argv[5]).resolve() if len(sys.argv) > 5 else None
+    base = ROOT / "out"
+    with tempfile.TemporaryDirectory(prefix="update-", dir=base) as tmp:
+        folder = Path(tmp)
+        library = folder / "library"
+        if given:
+            subprocess.run(["cp", "-a", "--reflink=auto", given, library], check=True)
+        else:
+            subprocess.run([sys.executable, ROOT / "window/tests/library.py", library], check=True)
+        had = kept(library)
+        feed = folder / "feed"
+        at = feed
+        if how == "next":
+            facts = json.loads((new / "latest-linux.yml").read_text())
+            at = feed / "feed/latest/download"
+            (feed / f"feed/download/v{facts['version']}").mkdir(parents=True)
+            shutil.copy(new / facts["path"], feed / f"feed/download/v{facts['version']}")
+        shutil.copytree(new, at, dirs_exist_ok=True)
+        shutil.copy(first if first.is_file() else next(first.glob("*.AppImage")), folder / "Automedia-0.8.0.AppImage")
+        (folder / "Automedia-0.8.0.AppImage").chmod(0o755)
+
+        class Quiet(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", FEED), functools.partial(Quiet, directory=feed))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("APPIMAGE", "APPDIR", "GSETTINGS_SCHEMA", "LD_LIBRARY_PATH"))}
+        env["AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH"] = os.environ.get("AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH") or str(next(Path.home().glob(".cache/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell")))
+        env["KWIN_LOG"] = str(folder / "screen.log")
+        r = subprocess.run([ROOT / "window/tools/hidden", sys.executable, __file__, "inside", how, folder, library], cwd=ROOT, env=env, timeout=50, stdout=(folder / "said.log").open("w"), stderr=subprocess.STDOUT)
+        server.shutdown()
+        if pictures:
+            pictures.mkdir(parents=True, exist_ok=True)
+            for p in [*folder.glob("*.png"), *folder.glob("*.log")]:
+                shutil.copy(p, pictures)
+        print((folder / "said.log").read_text(), end="")
+        if r.returncode:
+            print((folder / "screen.log").read_text()[-2500:])
+        assert r.returncode == 0
+        has = kept(library)
+        other = [k for k in had.keys() | has.keys() if had.get(k) != has.get(k)]
+        assert not other, other[:20]
+        print(f"the library is as it was: {len(had)} files")
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "inside":
+        assert os.environ["XDG_RUNTIME_DIR"].startswith("/tmp/ab."), "only on the hidden screen"
+        inside(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]))
+    else:
+        main()

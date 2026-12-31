@@ -1,0 +1,32 @@
+#!/bin/bash
+# window/package VERSION OUT [PRODUCT.json] [--test-feed URL]: make the AppImage, the Windows setup and what the updater
+# reads, in the folder OUT, from out/native and out/windows. It publishes nothing. PRODUCT.json replaces fields of the
+# product, for a trial under another name: its id begins with "test." and its name with "Trial".
+set -euo pipefail
+if (($# < 2)); then sed -n '2,4s/^# //p' "$0" >&2; exit 2; fi
+version=$1; to=$(realpath -m "$2"); shift 2; other=; if (($#)) && [[ $1 != --* ]]; then other=$(realpath "$1"); shift; fi
+cd "$(dirname "$0")/.."
+mkdir -p out "$to"; stage=$(mktemp -d "$PWD/out/stage.XXXX"); trap 'rm -rf "$stage"' EXIT
+mkdir -p "$stage/licenses"
+cp -r --reflink=auto out/native "$stage/linux"; mv "$stage/linux/automedia-window" "$stage/linux/window"
+cp -r --reflink=auto out/windows "$stage/windows"; mv "$stage/windows/automedia-window.exe" "$stage/windows/window.exe"
+cp LICENSE "$stage/licenses/Automedia.txt"; cp window/parts/look/fonts/OFL.txt "$stage/licenses/Fonts-OFL.txt"
+echo "wgpu-native (https://github.com/gfx-rs/wgpu-native) is used under the Apache License 2.0, whose text is in Automedia.txt." > "$stage/licenses/wgpu-native.txt"
+cp assets/icon.png "$stage/icon.png"
+python3 - "$stage" "$version" "$other" <<'PY'
+import json, sys
+from pathlib import Path
+stage, version, other = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+for on in ("linux", "windows"):
+    file = stage / on / "automedia.json"
+    facts = json.loads(file.read_text())
+    facts["version"] = facts["serverInfo"]["version"] = version
+    file.write_text(json.dumps(facts, ensure_ascii=False, separators=(",", ":")))
+# The id, the name and the names of the files are those of 0.8.0, whose updater looks for them.
+product = dict(id="dev.automedia.app", name="Automedia", command="automedia", repository="tyrannyme/automedia", version=version,
+               versioned=True, extensions=["automedia"], notes="")
+if other:
+    product |= json.loads(Path(other).read_text())
+(stage / "product.json").write_text(json.dumps(product, indent=2))
+PY
+python3 window/tools/package/linux-windows.py "$stage" "$to" "$@"

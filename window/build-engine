@@ -2,7 +2,7 @@
 # window/build-engine: build the engine for Linux to out/native/automedia, to run from glibc 2.35 on.
 set -eu
 cd "$(dirname "$0")/.."
-source window/tools/linux/environment
+source window/tools/package/linux/environment
 # Blood packs the program's relocations in a way that glibc 2.35 can't read yet.
 cat > out/engine-cc <<'CC'
 #!/bin/bash
@@ -11,5 +11,5 @@ exec "$AUTO_CC" "$@" -Wl,--pack-dyn-relocs=none -Wl,-z,nopack-relative-relocs
 CC
 chmod +x out/engine-cc
 BLOOD_CC=$PWD/out/engine-cc BLOOD_JOBS=${BLOOD_JOBS:-6} nice -n 19 blood build automedia.programs.native.main --release -o out/native/automedia.new
-window/tools/linux/verify-glibc out/native/automedia.new
+window/tools/package/linux/verify-glibc out/native/automedia.new
 mv out/native/automedia.new out/native/automedia

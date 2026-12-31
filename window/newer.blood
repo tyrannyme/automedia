@@ -1,0 +1,96 @@
+// A newer Automedia. The bar says that there is one, and a box says what is new. Nothing is fetched or replaced until the
+// person says so.
+namespace automedia.window
+
+const UPDATES: u32 = 120; const UPDATE: u32 = 121; const LATER: u32 = 122
+const HOUR: u64 = 3600000000000
+
+struct Newer {
+    state: auto.update.Status = .None
+    version: str = ""
+    notes: str = ""
+    progress: u64 = 0
+    open: bool = false
+    later: str = ""                      // the version that was put off
+    goes: bool = false                   // the person said yes to what the box asks
+}
+fn Newer.says(n: Newer) -> str {
+    match n.state { .None => "", .Available => "Automedia ${n.version} is out", .Downloading => "Getting it, ${n.progress}%", .Ready => "Automedia ${n.version} is here", .Failed => "The update didn’t come through" }
+}
+/// What the bar says. A version that was put off isn't brought up again.
+fn Newer.calls(n: Newer) -> str { if n.open || n.state is .Available && n.later == n.version { "" } else { n.says() } }
+fn Auto.ask_newer(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
+    let n = t.newer; if !n.open || n.state is .None { return }
+    let text = match n.state {
+        .Downloading => "Getting it, ${n.progress}%"
+        .Ready => "It is here. Automedia closes and comes back as the new one, with everything as you left it."
+        .Failed => "It didn’t come through. Everything is as it was."
+        _ => if n.notes.trim() == "" { "A new version is out." } else { n.notes.clone() }
+    }
+    auto.look.dialog(mut v,k,"Automedia ${n.version}",LATER) { mut v =>
+        let _ = auto.look.lines(mut v,"a",text,auto.look.type.BODY,auto.look.color.text(),auto.look.size.DIALOG-32.0,12)
+        let on = (match n.state { .Downloading => "Stop", .Ready => "Restart", .Failed => "Try again", _ => "Update" },auto.look.does(k,UPDATE))
+        auto.look.dialog_foot(mut v,k,if n.state is .Downloading { [on,("Go on working",auto.look.does(k,LATER))] } else { [("Later",auto.look.does(k,LATER)),on] })
+    }
+}
+fn Auto.runs_newer(mut t: Auto, mut k: auto.look.Look, id: u32) -> bool {
+    match id {
+        UPDATES => { t.newer.open = true; k.hush() }
+        LATER => { t.newer.open = false; t.newer.later = t.newer.version.clone() }
+        UPDATE => if t.newer.state is .Ready && t.running() is .Some(_) { t.newer.open = false; k.tell("A file is still being made. Restart when it is done.","",0) } else { t.newer.goes = true }
+        _ => return false
+    }
+    true
+}
+
+/// It looks when the window opens and every hour. A copy that wasn't installed never looks.
+struct Renewal { u: auto.update.Updates = auto.update.Updates {}, asked: u64 = 0, again: bool = false }
+/// Asks, fetches and stops as the person says. True when the window closes, to come back as the new one.
+fn Renewal.step(mut r: Renewal, mut w: auto.look.Opened<Auto>) -> bool needs { auto.update.Transfer } {
+    if r.u.installed == "" { return false }
+    let now = std.perf.now_ns(); if r.asked == 0 || now > r.asked+HOUR { r.asked = now }; r.u.tick(now); let n = w.app.tool.newer.clone()
+    if n.goes {
+        w.app.tool.newer.goes = false
+        match r.u.status { .Downloading => r.u.cancel(), .Ready => { r.again = true; return true }, _ => { let _ = r.u.download() } }
+    }
+    n.goes = false; n.state = r.u.status.clone(); n.version = r.u.version.clone(); n.notes = r.u.notes.clone(); n.progress = r.u.progress
+    if n.says() != w.app.tool.newer.says() { w.app.tool.newer = n; w.changed() }
+    // while nothing comes the window sleeps until the next hour
+    w.app.look.again(if r.u.status is .Downloading { 200 } else if now < r.asked+25000000000 { 500 } else { (r.asked+HOUR-now)/1000000+20 })
+    false
+}
+/// Puts the new one in the place of this one, when it is here. This one's engine ends first if it has nothing to do: the
+/// new one starts its own. One that still makes a file for an agent goes on, and the new window waits for it.
+fn Renewal.swaps(mut r: Renewal, place: Place, given: bool) needs { std.sys.Net, std.sys.Env, std.sys.Process, std.sys.Clock, std.tasks.Tasks, auto.update.Transfer } {
+    if !(r.u.status is .Ready) { return }
+    let port = place.target.port
+    for _ in 0..20u64 {
+        let h = (automedia.engine.find(port) ?? .None) ?? { break }
+        if h.library != place.target.library || h.bundle == "" { break }
+        if !h.busy { automedia.engine.stop(h,port) ?? (); break }
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    if r.u.apply(if given { "$port\n${place.target.library}" } else { "" },r.again) || !r.again { return }
+    // it could not be put in place: this one comes back, and says so
+    let cmd = std.sys.command(if place.install.starts != "" { place.install.starts.clone() } else { std.sys.Process.self_path() ?? "" }); std.sys.arg(mut cmd,"--as-it-was")
+    if given { for a in ["--library",place.target.library.clone(),"--port","$port"] { std.sys.arg(mut cmd,a) } }
+    try { match std.sys.spawn_io(cmd,std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, detached: true, ..std.sys.SpawnOptions.piped() })?.detach() { .Ok(_) => (), .Err(e) => { let std.sys.IoDetachError { child, .. } = move e; child.abort() } } } catch { _ => () }
+}
+
+// ---- one program for all
+extern service Handing { fn on(path: [u8]) -> i32 = "window_hand" }
+/// Where Automedia is installed, the window is the program that everything goes through: what isn't for the window is for
+/// the command beside it. A file is for the window, and has a dot or a folder in its name; no command has.
+fn hands_on(args: Vec<str>) -> Option<u8> needs { std.sys.Host, std.sys.ProcSys, Handing } {
+    let me = try { std.sys.Process.self_path()? } catch { _ => return .None }; let name = std.path.file_name_in(std.path.host_flavor(),me) ?? ""
+    if name != "window" && name != "window.exe" { return .None }
+    let first = ""; let i: u64 = 0
+    while i < args.len() {
+        match args[i] { "--library" | "--port" => i += 1, "--help" | "-h" | "--version" | "-v" => { first = args[i].clone(); break }, _ => { if args[i].starts_with("--") { return .None }; first = args[i].clone(); break } }; i += 1
+    }
+    if first == "" || first.contains(".") || first.contains("/") || first.contains("\\") { return .None }
+    let here = std.path.parent_in(std.path.host_flavor(),me) ?? "."
+    if std.os.windows() { return .Some(Handing.on(std.bytes.of_str("$here\\automedia.exe\0")).to_u8()) }
+    let l: Vec<str> = ["automedia"]; for a in args { l.push(a.clone()) }
+    try { std.sys.exec_replace("$here/automedia",l,std.sys.Env.snapshot())? } catch { _ => () }; .Some(1)
+}

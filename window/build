@@ -26,12 +26,12 @@ chmod +x "$prefix/bin/wgpu-clang"
 stage=out/window/ir; rm -rf "$stage"
 mode=--release; if [[ ${1:-} == --dev ]]; then mode=--dev; fi
 if [[ $mode == --dev ]]; then AUTO_GIO_FLAGS=$(pkg-config --cflags-only-I gio-2.0)
-else source window/tools/linux/environment; AUTO_GIO_FLAGS=; fi      # what is released runs from glibc 2.35 on
+else source window/tools/package/linux/environment; AUTO_GIO_FLAGS=; fi      # what is released runs from glibc 2.35 on
 export BLOOD_CC="$prefix/bin/wgpu-clang" BLOOD_JOBS=$jobs AUTO_GIO_FLAGS
 nice -n 19 blood build automedia.window.main $mode --emit ir -o "$stage"
 shell=$(echo "$stage"/native/p*/linux/shell_linux.c); root=$(dirname "$(dirname "$shell")")
 for p in wayland x11 key-up own-title-bar; do patch -s -p3 -d "$root" < window/patches/$p.patch; done
-sed -i "s/ -lm$/ -lm -lwgpu_native -lwayland-client -lxcb -lxcb-randr -lxkbcommon -lfreetype -lharfbuzz -lfontconfig -lX11 -lgio-2.0 -lglib-2.0 -lgobject-2.0 -lasound -ldl -lpthread/" "$stage/bootstrap.sh"
+sed -i "s/ -lm$/ -lm -lwgpu_native -lwayland-client -lxcb -lxcb-randr -lxkbcommon -lfreetype -lharfbuzz -lfontconfig -lX11 -lgio-2.0 -lglib-2.0 -lgobject-2.0 -lasound -lcrypto -ldl -lpthread/" "$stage/bootstrap.sh"
 # a part that is as it was isn't compiled again: a small change is linked in seconds
 cat > "$prefix/bin/kept-clang" <<'CC'
 #!/bin/bash
@@ -48,5 +48,5 @@ chmod +x "$prefix/bin/kept-clang"
 JOBS=$jobs CC=$prefix/bin/kept-clang nice -n 19 sh "$stage/bootstrap.sh"
 find out/window/kept -name '*.o' -mtime +2 -delete 2>/dev/null || true
 mkdir -p out/native/wgpu/lib; cp -u "$prefix/lib/libwgpu_native.so" out/native/wgpu/lib/
-if [[ $mode == --release ]]; then window/tools/linux/verify-glibc "$stage/blood0" out/native/wgpu/lib; fi
+if [[ $mode == --release ]]; then window/tools/package/linux/verify-glibc "$stage/blood0" out/native/wgpu/lib; fi
 mv "$stage/blood0" "out/native/$name"

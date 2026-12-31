@@ -4,24 +4,27 @@ namespace automedia.window
 const READERS: u64 = 2
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, auto.desktop.Desktop, auto.look.Fonts, auto.audio.Device, automedia.devtools.Pipe, Wake } { go(std.os.args()) }
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, auto.desktop.Desktop, auto.look.Fonts, auto.audio.Device, automedia.devtools.Pipe, auto.update.Transfer, Wake, Handing, std.sys.ProcSys } {
+        if hands_on(std.os.args()) is .Some(code) { return code }
+        go(std.os.args())
+    }
 }
 
 /// automedia-window [FILE] [--library FOLDER] [--port N] [--open ID] [--mute] [--script FILE] [--wide W] [--high H] [--measure SECONDS] [--times FILE]
 /// --measure plays for so long and says how it went; --times writes when each picture went up, by the monotonic clock.
 /// A script plays without a window and without sound: its steps are those of auto.look.open.
-struct Asked { file: str = "", library: str = "", port: str = "", open: str = "", script: str = "", mute: bool = false, measure: f64 = 0.0, times: str = "", w: f32 = 1280.0, h: f32 = 800.0 }
+struct Asked { file: str = "", library: str = "", port: str = "", open: str = "", script: str = "", failed: bool = false, mute: bool = false, measure: f64 = 0.0, times: str = "", w: f32 = 1280.0, h: f32 = 800.0 }
 fn read(args: Vec<str>) -> Asked {
     let a = Asked {}; let i: u64 = 0
     while i < args.len() {
         let next = if i+1 < args.len() { args[i+1].clone() } else { "" }; let two = true
-        match args[i] { "--library" => a.library = next, "--port" => a.port = next, "--open" => a.open = next, "--script" => a.script = next, "--times" => a.times = next, "--wide" => a.w = (std.num.parse_f64(next) ?? 1280.0).to_f32(), "--high" => a.h = (std.num.parse_f64(next) ?? 800.0).to_f32(), "--measure" => a.measure = std.num.parse_f64(next) ?? 0.0, "--mute" => { a.mute = true; two = false }, _ => { if !args[i].starts_with("--") { a.file = args[i].clone() }; two = false } }
+        match args[i] { "--library" => a.library = next, "--port" => a.port = next, "--open" => a.open = next, "--script" => a.script = next, "--times" => a.times = next, "--wide" => a.w = (std.num.parse_f64(next) ?? 1280.0).to_f32(), "--high" => a.h = (std.num.parse_f64(next) ?? 800.0).to_f32(), "--measure" => a.measure = std.num.parse_f64(next) ?? 0.0, "--mute" => { a.mute = true; two = false }, "--as-it-was" => { a.failed = true; two = false }, _ => { if !args[i].starts_with("--") { a.file = args[i].clone() }; two = false } }
         i += if two { 2 } else { 1 }
     }
     a
 }
-fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, auto.desktop.Desktop, auto.look.Fonts, auto.audio.Device, automedia.devtools.Pipe, Wake } {
-    let a = read(args)
+fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, auto.desktop.Desktop, auto.look.Fonts, auto.audio.Device, automedia.devtools.Pipe, auto.update.Transfer, Wake } {
+    let a = read(args); let back = (std.sys.Env.var("AUTO_REOPEN") ?? "").split("\n"); if back.len() == 2 && a.library == "" && a.port == "" { a.port = back[0].clone(); a.library = back[1].clone() }
     let script: Vec<str> = if a.script == "" { [] } else { try { std.sys.Fs.read_text(a.script)?.lines() } catch { _ => return 3 } }
     let place = try { placed(a)? } catch { _ => { std.sys.Stdio.eprintln("automedia-window: Automedia's files are not beside it. Install it again."); return 4 } }
     let here = std.path.parent_in(std.path.host_flavor(),place.install.bundle) ?? "."; let port = place.target.port; let library = place.target.library.clone()
@@ -35,7 +38,7 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     let flags = if port == automedia.options.port(.None) { "" } else { " --port $port" }; if library != automedia.options.absolute(automedia.options.default_library(),"/") { flags = "$flags --library \"$library\"" }
     let aside = std.sys.Env.var(if std.os.windows() { "TEMP" } else { "XDG_RUNTIME_DIR" }) ?? "/tmp"
     let program = try { automedia.player.program(library)? } catch { _ => "" }
-    let t = Auto { place: "http://127.0.0.1:$port", library: library.clone(), tool: place.install.bundle.clone(), flags, old_rows: true }
+    let t = Auto { place: "http://127.0.0.1:$port", library: library.clone(), tool: for_agents(here), flags, old_rows: true }
     if program == "" { t.trouble = .Some(Trouble { what: .Browser, why: "It could not be fetched." }) }
     let memory = std.path.join(library,"window.json"); let last = t.remembers(try { std.sys.Fs.read_text(memory)? } catch { _ => "" })
     let first = if a.open != "" { a.open.clone() } else { last }; if first != "" { t.to(first) } else { t.wall = true }
@@ -44,16 +47,18 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     let host = if script.len() > 0 { 0 } else { w.sh.host_handle() }
     let log = std.sys.Env.var("AUTOMEDIA_TEST_OPEN") ?? ""
     let calls = std.sync.Channel.new<Call>(4096); let came = std.sync.Channel.new<Came>(4096); let tunes = std.sync.Channel.new<Tune>(8); let seen = std.sync.Channel.new<Seen>(64); let chores = std.sync.Channel.new<Chore>(4096); let paint = std.sync.Channel.new<u8>(16); let unpack = std.sync.Channel.new<u8>(16)
-    let reel = std.sync.Mutex.new(Reel {}); let closing = std.sync.Atomic.new(false)
+    let reel = std.sync.Mutex.new(Reel {}); let closing = std.sync.Atomic.new(false); let linked = std.sync.Atomic.new(false); let renewal = Renewal {}
     let painters = std.num.clamp(std.num.min<u64>(std.tasks.Tasks.width()/4,automedia.devtools.Pipe.memory_gib()/4),1,6)
     scope {
-        let one = fork { line(place,host,closing,calls,came) }; let two = fork { listen(port,host,closing,came) }; let three = fork { tuner(program,aside,here,library,host,tunes,came) }
+        let one = fork { line(place,host,closing,linked,calls,came) }; let two = fork { listen(port,host,closing,linked,came) }; let three = fork { tuner(program,aside,here,library,host,tunes,came) }
         let four = fork { std.tasks.parallel_for(painters) { _ => painter(program,host,reel,paint,seen,unpack) } }; let five = fork { std.tasks.parallel_for(READERS) { _ => reader(host,reel,unpack,seen) } }; let six = fork { shelf(aside,log,host,chores,came) }
         let live = Live { off: script.len() > 0, file: if a.file != "" { what } else { "" }, mute: a.mute || script.len() > 0, painters, measure: a.measure, times: a.times.clone(), memory: memory.clone(), strips_in: std.path.join(std.path.join(here,"runtime"),"strips"), path: Vec.filled<u8>(65536,0) }
+        if !live.off { renewal.u = auto.update.open() }; if a.failed { w.app.look.keep("The update didn’t come through. Everything is as it was.","",0) }
         while true {
             if live.off { live.settle(mut w,calls,came,tunes,seen,chores,paint,unpack,reel) }
             if !w.next() { break }
             live.round(mut w,calls,came,tunes,seen,chores,paint,unpack,reel)
+            if renewal.step(mut w) { break }
             w.show()
             if live.put is .Some(i) { live.put = .None; if live.times != "" { live.log.push("$i ${std.sys.Clock.now()}") } }
             if live.done { break }
@@ -67,6 +72,7 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     }
     std.sync.Channel.release(move calls); std.sync.Channel.release(move came); std.sync.Channel.release(move tunes); std.sync.Channel.release(move seen); std.sync.Channel.release(move chores); std.sync.Channel.release(move paint); std.sync.Channel.release(move unpack)
     let _ = std.sync.Mutex.into_inner(move reel)
+    renewal.swaps(place,a.library != "" || a.port != "")
     0
 }
 /// The engine beside this window, and the library it is asked for.
@@ -76,7 +82,13 @@ fn placed(a: Asked) -> Place needs { std.sys.Fs, std.sys.Env, std.sys.Process } 
     let cwd = std.sys.Fs.resolve(".")?; let given: Option<str> = if a.library != "" { .Some(a.library.clone()) } else { std.sys.Env.var("AUTOMEDIA_LIBRARY") }
     let port = automedia.options.port(if a.port != "" { .Some(a.port.clone()) } else { std.sys.Env.var("AUTOMEDIA_LOOPBACK_PORT") })
     let library = automedia.options.absolute(given ?? automedia.options.default_library(),cwd)
-    Place { target: automedia.engine.Target { port, library, explicit: true }, install: automedia.engine.Install { bundle: std.path.join(here,if std.os.windows() { "automedia.exe" } else { "automedia" }), version, node: "" } }
+    Place { target: automedia.engine.Target { port, library, explicit: true }, install: automedia.engine.Install { bundle: std.path.join(here,if std.os.windows() { "automedia.exe" } else { "automedia" }), version, node: "", starts: automedia.engine.starter(std.path.join(here,"automedia")) } }
+}
+/// The command, by a name that stays when there is a newer Automedia.
+fn for_agents(here: str) -> str needs { std.sys.Fs, std.sys.Env } {
+    let there = std.sys.Fs.exists(std.path.join(here,"channel.json")) ?? false; let own = std.path.join(here,if std.os.windows() { "automedia.exe" } else { "automedia" }); if !there { return own }
+    let cli = if std.os.windows() { std.path.join(std.path.parent_in(std.path.host_flavor(),here) ?? here,"automedia.com") } else { "${std.sys.Env.var("XDG_DATA_HOME") ?? "${std.sys.Env.var("HOME") ?? "/"}/.local/share"}/automedia/cli" }
+    if std.sys.Fs.exists(cli) ?? false { cli } else { let image = automedia.engine.starter(own); if image != "" { image } else { own } }
 }
 
 /// Small moving pictures: which one on the wall, and the one that is up.

@@ -40,8 +40,8 @@ fn ask(port: u16, name: str, input: str) -> Result<std.json.Value,(str,str)> nee
 }
 
 /// Answers the window's calls in their order. The engine is started when it is not there.
-fn line(place: Place, host: u64, closing: std.sync.Atomic<bool>, calls: std.sync.Channel<Call>, came: std.sync.Channel<Came>) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, Wake } {
-    let port = place.target.port; let lost = !link(place,host,closing,came); Wake.wake(host)
+fn line(place: Place, host: u64, closing: std.sync.Atomic<bool>, linked: std.sync.Atomic<bool>, calls: std.sync.Channel<Call>, came: std.sync.Channel<Came>) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, Wake } {
+    let port = place.target.port; let lost = !link(place,host,closing,linked,came); Wake.wake(host)
     loop {
         let c = try { calls.recv()? } catch { _ => return }
         for again in 0..2u64 {
@@ -49,7 +49,7 @@ fn line(place: Place, host: u64, closing: std.sync.Atomic<bool>, calls: std.sync
             match r {
                 .Ok(value) => { if lost { lost = false; let _ = came.send(.Back) }; let _ = came.send(.Answer { tag: c.tag.clone(), value }); break }
                 .Err((code,why)) => {
-                    if code == "engine_unavailable" && again == 0 { lost = !link(place,host,closing,came); if !lost { continue } }
+                    if code == "engine_unavailable" && again == 0 { lost = !link(place,host,closing,linked,came); if !lost { continue } }
                     let _ = came.send(.Wrong { tag: c.tag.clone(), code, why }); break
                 }
             }
@@ -59,13 +59,13 @@ fn line(place: Place, host: u64, closing: std.sync.Atomic<bool>, calls: std.sync
 }
 /// The engine is there, and it is this window's own. One of another version is replaced when it has nothing to do; until
 /// then the window waits, because it can't work with that one.
-fn link(place: Place, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, Wake } {
-    let waited = false
+fn link(place: Place, host: u64, closing: std.sync.Atomic<bool>, linked: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, Wake } {
+    let waited = false; linked.store(false,.SeqCst)
     while !closing.load(.SeqCst) {
         try {
             automedia.engine.connect(place.target,place.install)?; let older = ""
-            if automedia.engine.find(place.target.port)? is .Some(h) { if h.version != place.install.version { older = h.version.clone() } }
-            if older == "" { if waited { let _ = came.send(.Back) }; return true }
+            if automedia.engine.find(place.target.port)? is .Some(h) { if h.version != place.install.version && !automedia.engine.newer(h.version,place.install.version) { older = h.version.clone() } }
+            if older == "" { linked.store(true,.SeqCst); if waited { let _ = came.send(.Back) }; return true }
             let _ = came.send(.Waits { why: "Version $older makes a file at the moment." }); waited = true
         } catch { automedia.engine.Failed { message, .. } => { let _ = came.send(.Lost { why: message }); return false } }
         Wake.wake(host); std.sys.Clock.sleep(std.time.millis(500))
@@ -84,10 +84,12 @@ fn settled(target: automedia.engine.Target) -> u16 needs { std.sys.Net, std.task
     }
     free ?? target.port
 }
-/// Hears what changes in the library, whoever changes it.
-fn listen(port: u16, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) needs { std.sys.Net, std.sys.Clock, std.tasks.Tasks, Wake } {
+/// Hears what changes in the library, whoever changes it. Only of the window's own engine: one that has a listener isn't
+/// replaced.
+fn listen(port: u16, host: u64, closing: std.sync.Atomic<bool>, linked: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) needs { std.sys.Net, std.sys.Clock, std.tasks.Tasks, Wake } {
     let heard = false
     while !closing.load(.SeqCst) {
+        if !linked.load(.SeqCst) { std.sys.Clock.sleep(std.time.millis(5)); continue }
         try { hear(port,host,closing,came,mut heard)? } catch { _ => () }
         for _ in 0..10u64 { if closing.load(.SeqCst) { return }; std.sys.Clock.sleep(std.time.millis(100)) }
     }

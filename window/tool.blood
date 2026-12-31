@@ -52,6 +52,7 @@ struct Auto {
     tool: str = ""                       // the program an agent starts
     ms: u64 = 0                          // what time it is, by the calendar
     trouble: Option<Trouble> = .None
+    newer: Newer = Newer {}
     flags: str = ""                      // what an agent has to add to reach this library, when it is not the usual one
     calls: Vec<Call> = []
     wants: Vec<Want> = []
@@ -309,6 +310,7 @@ impl auto.look.Tool for Auto {
         if t.wall { b.name = if t.trash is .Some(_) { "Deleted" } else if t.fresh { "New" } else { "" }; if t.hall.chosen.len() == 0 { b.types = auto.wall.strip_words(auto.look.id("strip")); b.types_in = LOOKED } }
         else if t.open is .Some(o) { b.before = BEFORE; b.after = AFTER; b.name = o.name.clone(); b.detail = if o.still() { "${o.w} × ${o.h}" } else { length_of(o.seconds) } }
         if t.news is .Some((id,_)) { if id != "" && !t.is_open(id) { b.news = "Your agent answered"; b.show = SHOW_NEWS } }
+        if b.news == "" { b.news = t.newer.calls(); if b.news != "" { b.show = UPDATES } }; if t.newer.open { b.asks = LATER }
         b
     }
     fn draw(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
@@ -320,7 +322,7 @@ impl auto.look.Tool for Auto {
         t.time(k,mut v,k.w)
     }
     fn ask(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
-        let .Some(n) = t.naming else { return }
+        t.ask_newer(k,mut v); let .Some(n) = t.naming else { return }
         auto.look.dialog(mut v,k,n.title,NOT_NAMED) { mut v =>
             auto.look.field(mut v,k,"name",NAMING,"A name",n.text,auto.look.size.DIALOG-32.0)
             auto.look.dialog_foot(mut v,k,[("Cancel",auto.look.Does { what: .Run { id: NOT_NAMED } }),("OK",auto.look.Does { what: .Run { id: NAMED }, off: n.text.trim() == "" })])
@@ -402,6 +404,7 @@ fn Auto.begins(mut t: Auto, mut k: auto.look.Look) {
 
 fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
     if k.by_key { if !t.wall { t.lettered(k,id) } }
+    if t.runs_newer(mut k,id) { return }
     if id >= TIME && id < TIME+auto.time.MANY { let _ = t.tape.run(TIME,id); if id == TIME+auto.time.LAYERS { t.fills() }; return }
     match id {
         UNDO => { t.turns_back(.Back); return }
