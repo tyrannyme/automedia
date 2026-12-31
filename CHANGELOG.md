@@ -2,6 +2,15 @@
 
 Notable changes to Automedia. Releases also list every merged pull request.
 
+## 0.8.0 (31 Dec 2026)
+
+- Video clips export on older NVIDIA drivers. If the hardware encoder cannot start, Automedia retries in software.
+- Exports wait for block and music scripts to finish loading. This fixes missing or incorrect frames in projects like the vGPU shader example.
+- MP4 files at the default quality were 29% smaller across five examples. The highest quality setting stays the same.
+- MP3 files play from the first beat through the end of the mix without extra silence in players that support gapless playback.
+- Long GIF and lossless WebP exports write one frame at a time. The old 1.5 GB limit on uncompressed WebP frames is gone. Frame decoding and encoding run off the main thread.
+- Import a snapshot with `automedia import project.automedia`. Add `--id <compositionId>` or pass `compositionId` to the MCP tool `import_project` to replace a project. The previous folder, including local edits, exports and activity, stays at the returned `backupPath`. Leaving out the id makes a new copy.
+
 ## 0.7.1 (31 Dec 2026)
 
 ### Fixed
