@@ -25,6 +25,7 @@ struct Reel {
     bytes: u64 = 0
     many: u64 = 0                       // how many are kept
     drawing: Vec<u64> = []
+    busy: Vec<Busy> = []                // the browsers that draw them
     ready: Map<u64,Dots> = Map.new<u64,Dots>()
     opening: Vec<u64> = []
     small: Vec<u64> = []                // small ones the tape waits for, the most wanted first
@@ -45,9 +46,25 @@ struct Reel {
     opened: u64 = 0
     open_ns: u64 = 0
 }
+/// A browser at work. One that is let go stops at once, however long its picture would still take.
+struct Busy { seat: u64, i: u64, since: u64, pipe: Option<automedia.devtools.Handle> = .None, left: bool = false }
+const LONG: u64 = 2000000000            // a picture that takes longer is given up when nobody waits for it any more
+/// Lets go of the browsers whose work isn't wanted: all of them, or those that have been at another picture for long.
+fn Reel.leaves(mut r: Reel, all: bool, now: u64) -> Vec<automedia.devtools.Handle> {
+    let l: Vec<automedia.devtools.Handle> = []
+    for i in 0..r.busy.len() {
+        let b = r.busy[i].clone(); if b.left || !(all || b.i != r.at && now > b.since+LONG) { continue }
+        r.busy[i].left = true; if !all { drop(mut r.drawing,b.i) }; if b.pipe is .Some(p) { l.push(p.clone()) }
+    }
+    l
+}
+/// The browser of this seat, once it runs. False: nobody wants its picture any more.
+fn Reel.sits(mut r: Reel, seat: u64, pipe: automedia.devtools.Handle) -> bool { for i in 0..r.busy.len() { if r.busy[i].seat == seat { r.busy[i].pipe = .Some(pipe.clone()); return !r.busy[i].left } }; false }
+/// Its work is over. True: it had been let go.
+fn Reel.stands(mut r: Reel, seat: u64) -> bool { for i in 0..r.busy.len() { if r.busy[i].seat == seat { let left = r.busy[i].left; let _ = try r.busy.remove(i); return left } }; false }
 fn Reel.load(mut r: Reel, move f: Option<automedia.player.Film>) {
     let turn = r.turn+1; let n = if f is .Some(x) { x.count } else { 0 }
-    r = Reel { film: f, turn, at: if r.at < n { r.at } else { 0 }, on: r.on, again: r.again, kept: Vec.filled<Option<Vec<u8>>>(n,.None), rough: Vec.filled<bool>(n,false) }
+    r = Reel { film: f, turn, at: if r.at < n { r.at } else { 0 }, on: r.on, again: r.again, busy: r.busy.clone(), kept: Vec.filled<Option<Vec<u8>>>(n,.None), rough: Vec.filled<bool>(n,false) }
 }
 /// Other values: all that was drawn is old, but the pages stay.
 fn Reel.dials(mut r: Reel, knobs: str) {
@@ -65,6 +82,9 @@ fn Reel.missing(r: Reel, i: u64) -> bool { (r.kept[i] is .None || (!r.on && r.ro
 fn Reel.next(mut r: Reel) -> Option<u64> {
     let .Some(f) = r.film else { return .None }
     if r.bad is .Some(_) { return .None }
+    // the one somebody waits for has the computer to itself, and an image has no other
+    if !r.on && r.at < r.count() && (r.missing(r.at) || r.drawing.contains(r.at)) { if r.drawing.contains(r.at) { return .None }; r.drawing.push(r.at); return .Some(r.at) }
+    if f.still { return .None }
     let near = std.num.min<u64>(r.count(),if r.on { 24 } else { 1 })
     let one = r.look(0,near)
     if one is .None { for i in r.small { if i < r.count() && r.missing(i) { one = .Some(i); break } } }
@@ -140,7 +160,7 @@ fn Reel.unpack(mut r: Reel) -> Option<(u64,bool)> {
     .None
 }
 struct Work { turn: u64, film: automedia.player.Film, i: u64, dial: u64, knobs: str }
-fn Reel.work(mut r: Reel) -> Option<Work> { if r.next() is .Some(i) { if r.film is .Some(f) { let g = f.clone(); g.scale = r.size(f); return .Some(Work { turn: r.turn, film: g, i, dial: r.dial, knobs: r.knobs.clone() }) } }; .None }
+fn Reel.work(mut r: Reel, seat: u64 = 0, now: u64 = 0) -> Option<Work> { if r.next() is .Some(i) { r.busy.push(Busy { seat, i, since: now }); if r.film is .Some(f) { let g = f.clone(); g.scale = r.size(f); return .Some(Work { turn: r.turn, film: g, i, dial: r.dial, knobs: r.knobs.clone() }) } }; .None }
 fn Reel.parcel(mut r: Reel) -> Option<(u64,u64,bool,Vec<u8>,u64)> { if r.unpack() is .Some((i,small)) { if r.kept[i] is .Some(d) { return .Some((r.turn,i,small,d.clone(),r.dial)) } }; .None }
 /// Whether the tape waits for others than before.
 fn Reel.asks(r: Reel, need: Vec<u64>) -> bool { for i in need { if !r.made.contains(i) && !r.small.contains(i) { return true } }; false }
@@ -155,10 +175,10 @@ fn Reel.tidy(mut r: Reel) {
 enum Seen { Frame, Small { dial: u64, turn: u64, index: u64, dots: Dots }, Bad { turn: u64, why: str } }
 
 /// One browser at work, until the bell is taken away. The first keeps its browser; the others close theirs after a while without work.
-fn painter(program: std.sync.Mutex<str>, host: u64, reel: std.sync.Mutex<Reel>, bell: std.sync.Channel<u8>, seen: std.sync.Channel<Seen>, others: std.sync.Channel<u8>) needs { automedia.devtools.Pipe, std.sys.Clock, std.sys.Stdio, Wake } {
+fn painter(seat: u64, program: std.sync.Mutex<str>, host: u64, reel: std.sync.Mutex<Reel>, bell: std.sync.Channel<u8>, seen: std.sync.Channel<Seen>, others: std.sync.Channel<u8>) needs { automedia.devtools.Pipe, std.sys.Clock, std.sys.Stdio, Wake } {
     let have: Option<automedia.player.Browser> = .None; let of: u64 = 0; let dialed: u64 = 0; let big: f64 = 0.0
     loop {
-        let job: Option<Work> = reel.with { mut r => r.work() }
+        let job: Option<Work> = reel.with { mut r => r.work(seat,std.sys.Clock.now()) }
         let .Some(Work { turn, film, i, dial, knobs }) = job else {
             let gone = false; let _ = try { bell.recv()? } catch { _ => { gone = true; 0u8 } }
             if gone { if have is .Some(b) { b.close() }; return }
@@ -167,12 +187,17 @@ fn painter(program: std.sync.Mutex<str>, host: u64, reel: std.sync.Mutex<Reel>, 
         if of != turn || big != film.scale { if have.take() is .Some(b) { b.close() }; of = turn; big = film.scale; dialed = 0 }
         let from = std.sys.Clock.now(); let had = have is .Some(_)
         let got = try {
-            if have is .None { have = .Some(automedia.player.open(program.with { mut p => p.clone() },film)?) }
+            if have is .None {
+                let pipe = automedia.player.start(program.with { mut p => p.clone() })?
+                if !(reel.with { mut r => r.sits(seat,pipe) }) { automedia.devtools.Pipe.close(pipe); fail automedia.devtools.Error { message: "let go" } }
+                have = .Some(automedia.player.open(pipe,film)?)
+            } else if have is .Some(b) { let _ = reel.with { mut r => r.sits(seat,b.page.pipe) } }
             let .Some(b) = have.take() else { continue }
             let bytes = try { if dial != dialed { if knobs != "" { b.values(knobs)? }; dialed = dial }; b.picture(film,i,false)? } catch { e => { b.close(); fail e } }
             have = .Some(b); (bytes,"")
         } catch { automedia.devtools.Error { message } => (Vec.new<u8>(),message), _ => (Vec.new<u8>(),"The hidden browser gave no picture") }
         let (bytes,why) = move got; let took = std.sys.Clock.now()-from
+        if (reel.with { mut r => r.stands(seat) }) { if have.take() is .Some(b) { b.close() }; let _ = bell.try_send(1u8); continue }
         if why != "" { if (reel.with { mut r => r.turn == turn }) { std.sys.Stdio.eprintln("picture $i of film $turn: $why") }; reel.with { mut r => if r.turn == turn && r.dial == dial { drop(mut r.drawing,i); r.failed.push(i); if r.many == 0 || r.failed.len() > 8 { r.bad = .Some(why.clone()) } } }; let _ = seen.try_send(.Bad { turn, why: why.clone() }); Wake.wake(host); continue }
         reel.with { mut r => if r.turn == turn {
             r.drawn += 1; r.draw_ns += took; let rough = if r.film is .Some(f) { film.scale < f.scale } else { false }
@@ -181,6 +206,8 @@ fn painter(program: std.sync.Mutex<str>, host: u64, reel: std.sync.Mutex<Reel>, 
             r.keep(turn,i,bytes.clone(),rough,dial)
         } }
         let _ = others.try_send(1u8)
+        // the others waited for this one
+        if (reel.with { mut r => !r.on && r.turn == turn && r.at == i }) { ring(bell,6) }
     }
 }
 /// Unpacks what the browsers gave.
@@ -207,7 +234,7 @@ fn ring(bell: std.sync.Channel<u8>, n: u64) { for _ in 0..n { let _ = bell.try_s
 fn film(count: u64) -> automedia.player.Film { automedia.player.Film { url: "", width: 16, height: 9, fps: 10, count, alpha: false } }
 test "a browser draws what is seen next, then the tape, then the rest" {
     let r = Reel {}; r.load(.Some(film(100))); r.at = 50; r.small = [3]
-    assert r.next() == .Some(50); assert r.next() == .Some(3); assert r.next() == .Some(51)
+    assert r.next() == .Some(50); assert r.next() is .None; r.keep(r.turn,50,[1]); assert r.next() == .Some(3); assert r.next() == .Some(51)
     r.at = 99; r.again = true; r.on = true
     assert r.next() == .Some(99); assert r.next() == .Some(0); assert r.next() == .Some(1)
 }
@@ -237,4 +264,9 @@ test "it is counted how many lie drawn without a gap" {
 test "the picture that comes last goes first" {
     let r = Reel {}; r.load(.Some(film(10))); let t = r.turn; for i in 0..10u64 { r.keep(t,i,[1]) }
     r.at = 5; assert r.forget(); assert r.kept[0] is .None || r.kept[4] is .None; assert r.kept[5] is .Some(_)
+}
+test "an image is one picture, and what nobody waits for any more is let go" {
+    let r = Reel {}; let f = film(180); f.still = true; r.load(.Some(f)); r.at = 45; assert r.work(0,1) is .Some(_) && r.work(1,1) is .None; r.keep(r.turn,45,[1]); assert !r.stands(0) && r.work(1,1) is .None
+    r.load(.Some(film(100))); r.at = 5; let _ = r.work(0,1); r.at = 60; let _ = r.leaves(false,2); assert !r.busy[0].left; let _ = r.leaves(false,LONG+2); assert r.busy[0].left && !r.drawing.contains(5)
+    assert r.work(1,LONG+2) is .Some(_); r.load(.None); let _ = r.leaves(true,0); assert r.stands(1) && r.stands(0) && r.busy.is_empty()
 }

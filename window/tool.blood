@@ -157,6 +157,7 @@ struct Auto {
     shown_at: Option<u64> = .None
     half: bool = false                   // drawn half as big while it plays
     late: bool = false                   // the browsers don't keep up
+    slow: bool = false                   // the picture that is wanted takes long
     zoom: f32 = 1.0
     cx: f32 = 0.5
     cy: f32 = 0.5
@@ -204,7 +205,7 @@ fn Auto.take(mut t: Auto, mut k: auto.look.Look, move o: Open) {
         t.keeps_words(mut k); let old = t.tape.clone(); if !(o.still() && t.bar.is > 0.0) { t.gone = .None } else if t.gone is .None { t.gone = .Some(old.clone()) }; t.tape = auto.time.Time { loops: old.loops, all: old.all }
         if t.from_new is .Some(q) { if t.thumbs.get_cloned(q) is .Some(p) { let n = t.number_of(o.id); let _ = t.thumbs.remove(q); t.thumbs.insert(n,p); if t.wall { let from = t.hall.spot(hall_id(),q); t.flies_in(mut k,o.id,from) } } }
         else if t.wall { if t.numbers.get_cloned(o.id) is .Some(n) { let from = t.hall.spot(hall_id(),n); t.flies_in(mut k,o.id,from) } }
-        t.picked = ""; t.reading = ""; t.draft = .None; t.pull = .None; t.zoom = 1.0; t.cx = 0.5; t.cy = 0.5; t.made.clear(); t.made_at = .None; t.format = ""; t.begun = .None; t.job = ""; t.all_ways = false; t.wall = false; t.fresh = false; t.from_new = .None; t.half = false; t.late = false; k.settled()
+        t.picked = ""; t.reading = ""; t.draft = .None; t.pull = .None; t.zoom = 1.0; t.cx = 0.5; t.cy = 0.5; t.made.clear(); t.made_at = .None; t.format = ""; t.begun = .None; t.job = ""; t.all_ways = false; t.wall = false; t.fresh = false; t.from_new = .None; t.half = false; t.late = false; t.slow = false; t.covers(o.id); k.settled()
         if t.panel == EXPORT { t.asks_made(o.id) }
     }
     if t.trouble is .Some(q) { if q.what != .Page { t.trouble = .None } }

@@ -10,6 +10,7 @@ pub struct Film {
     pub count: u64
     pub alpha: bool
     pub scale: f64 = 1.0
+    pub still: bool = false             // an image: one picture is all there is
 }
 
 /// A hidden browser with one composition open in it. Give it back with `close`.
@@ -18,12 +19,16 @@ pub struct Browser { page: automedia.devtools.Page }
 /// The browser that draws, or "" when it isn't there yet: the engine fetches it when it is asked for `windowBrowser`.
 pub fn program(library: str) -> str needs { std.sys.Env,std.sys.Fs } { automedia.render.found(library) ?? "" }
 
-/// Nobody waits half an hour in a window, as an export does.
-const PATIENCE: u64 = 20
+/// How long one picture may take. A scene in three dimensions takes minutes without a graphics card. Whoever doesn't want it
+/// any more ends the browser with `leave`.
+const PATIENCE: u64 = 900
 
-pub fn open(program: str,film: Film) -> Browser needs { automedia.devtools.Pipe,std.sys.Clock }
+pub fn start(program: str) -> automedia.devtools.Handle needs { automedia.devtools.Pipe } fails { automedia.devtools.Error } {
+    automedia.devtools.Pipe.open(program) ?? { fail automedia.devtools.Error { message: "Could not start the hidden browser: $program" } }
+}
+/// Opens the composition in a browser that was started. When that fails the browser is closed.
+pub fn open(pipe: automedia.devtools.Handle,film: Film) -> Browser needs { automedia.devtools.Pipe,std.sys.Clock }
     fails { automedia.devtools.Error,std.json.Bad } {
-    let .Some(pipe) = automedia.devtools.Pipe.open(program) else { fail automedia.devtools.Error { message: "Could not start the hidden browser: $program" } }
     errdefer automedia.devtools.Pipe.close(pipe)
     let page = automedia.devtools.Page.new(pipe)
     page.scale = film.scale

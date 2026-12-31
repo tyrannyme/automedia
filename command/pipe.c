@@ -152,6 +152,15 @@ void am_pipe_stop(void) {
   unlock();
 }
 
+// Ends one of them from another thread, if it is still there.
+void am_pipe_leave(Pipe *one) {
+  lock();
+  for (Pipe *p = live; p; p = p->next)
+    if (p == one)
+      end(p);
+  unlock();
+}
+
 Pipe *am_pipe_open(const char *path, size_t n) {
   if (!n || n > 32767 || memchr(path, 0, n))
     return NULL;

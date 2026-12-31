@@ -131,6 +131,12 @@ fn Auto.sees(mut t: Auto, k: auto.look.Look, w: f32) {
 fn Auto.row_of(t: Auto, n: u64) -> Option<Row> { for r in t.rows { if r.n == n { return .Some(r.clone()) } }; .None }
 /// The big picture of this one is on the disk. It is fetched when somebody still looks.
 fn Auto.large_came(mut t: Auto, id: str) { if t.side > 0 { if t.numbers.get_cloned(id) is .Some(n) { if t.large.contains(n) { t.wants.push(.Thumb { n, path: "${t.library}/compositions/$id/.automedia/cover.png", side: t.side }) } } } }
+/// The one that opens has its big picture, where there is one, until its own is drawn. The one before lets go of it.
+fn Auto.covers(mut t: Auto, id: str) {
+    let n = t.number_of(id); for (old,_) in t.large.entries() { if old != n { t.wants.push(.Forget { n: old }) } }
+    if !t.thumbs.contains(n) { t.wants.push(.Thumb { n, path: "${t.library}/compositions/$id/.automedia/thumbnail.png", side: SQUARE.to_u64() }) }
+    if t.large.get_cloned(n) is .Some(l) { if l.side >= 1000 && !l.is.is_none() { return } } else { t.large.insert(n,Large { side: 1000 }) }; t.wants.push(.Thumb { n, path: "${t.library}/compositions/$id/.automedia/cover.png", side: 1000 })
+}
 fn Auto.walks(mut t: Auto, mut k: auto.look.Look, id: u32) {
     match id {
         LEFT => t.hall.step(mut k,hall_id(),-1,0), RIGHT => t.hall.step(mut k,hall_id(),1,0), UP => t.hall.step(mut k,hall_id(),0,-1), DOWN => t.hall.step(mut k,hall_id(),0,1)

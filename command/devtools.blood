@@ -12,6 +12,8 @@ pub shareable extern service Pipe {
     fn write(h: Handle, data: [u8]) -> i32 = "am_pipe_write"
     fn read(h: Handle, mut data: [u8], timeout: u32) -> u64 = "am_pipe_read"
     fn close(h: Handle) = "am_pipe_close"
+    /// Ends this browser from another thread. Whoever waits for it is told that it closed, and closes it.
+    fn leave(h: Handle) = "am_pipe_leave"
     /// Ends every browser this program runs, and lets no more begin: for a program that closes.
     fn stop() = "am_pipe_stop"
 }

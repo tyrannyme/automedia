@@ -163,6 +163,7 @@ fn Auto.line(t: Auto, k: auto.look.Look) -> (str,str,u32,bool) {
     if o.busy != "" { return ("Your agent is working on this","",0,true) }
     if t.tape.playing { return ("","",0,false) }
     if o.empty() { return ("Nothing is in it yet","",0,false) }
+    if t.slow { return ("Still drawing it. That can take minutes.","",0,false) }
     if o.lost.len() > 0 { if o.layer(o.lost[0]) is .Some(l) { return ("The file of “${l.name}” is gone","",0,true) } }
     if t.tape.stretch is .Some((a,b)) { return ("${length_of(b-a)} from ${clock_of(a)}. Say what to change there","",0,false) }
     (CLICK.clone(),"",0,false)

@@ -51,7 +51,7 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     let painters = std.num.clamp(std.num.min<u64>(std.tasks.Tasks.width()/4,automedia.devtools.Pipe.memory_gib()/4),1,6)
     scope {
         let one = fork { line(place,host,closing,linked,calls,came) }; let two = fork { listen(port,host,closing,linked,came) }; let three = fork { tuner(program,aside,here,library,host,tunes,came) }
-        let four = fork { std.tasks.parallel_for(painters) { _ => painter(program,host,reel,paint,seen,unpack) } }; let five = fork { std.tasks.parallel_for(READERS) { _ => reader(host,reel,unpack,seen) } }; let six = fork { shelf(aside,log,host,chores,came) }
+        let four = fork { std.tasks.parallel_for(painters) { seat => painter(seat,program,host,reel,paint,seen,unpack) } }; let five = fork { std.tasks.parallel_for(READERS) { _ => reader(host,reel,unpack,seen) } }; let six = fork { shelf(aside,log,host,chores,came) }
         let live = Live { off: script.len() > 0, drawn: found != "", file: if a.file != "" { what } else { "" }, mute: a.mute || script.len() > 0, painters, measure: a.measure, times: a.times.clone(), memory: memory.clone(), strips_in: std.path.join(std.path.join(here,"runtime"),"strips"), path: Vec.filled<u8>(65536,0) }
         if !live.off { renewal.u = auto.update.open() }; if a.failed { w.app.look.keep("The update didn’t come through. Everything is as it was.","",0) }
         while true {
@@ -118,6 +118,7 @@ struct Live {
     drawn: bool = false                  // the painters know their browser
     fetched: u64 = 0                     // when it was asked last how far that is
     waits: u64 = 0                       // questions the engine has not answered yet
+    waited: u64 = 0                      // since when the picture that is wanted is missing
     thumbs: u64 = 0                      // pictures for the wall that are on their way
     turn: u64 = 0                        // the composition the browsers have,
     tune: u64 = 0                        // and the one that is mixed
@@ -197,7 +198,7 @@ fn Live.fetches(mut l: Live, mut w: auto.look.Opened<Auto>) -> Option<str> needs
 }
 
 /// The composition is another one, or bigger on the screen: the browsers begin anew. What is up stays until the new picture is there.
-fn Live.loads(mut l: Live, mut w: auto.look.Opened<Auto>, tunes: std.sync.Channel<Tune>, paint: std.sync.Channel<u8>, reel: std.sync.Mutex<Reel>) needs { ui.WindowHost, auto.audio.Device, std.sys.Clock } {
+fn Live.loads(mut l: Live, mut w: auto.look.Opened<Auto>, tunes: std.sync.Channel<Tune>, paint: std.sync.Channel<u8>, reel: std.sync.Mutex<Reel>) needs { automedia.devtools.Pipe, ui.WindowHost, auto.audio.Device, std.sys.Clock } {
     if w.app.tool.open is .None || w.app.tool.turn == 0 || !l.drawn { return }
     let scale = w.app.tool.sharp(w.app.look); let same = w.app.tool.turn == l.turn
     if w.app.tool.tune != l.tune {
@@ -206,16 +207,16 @@ fn Live.loads(mut l: Live, mut w: auto.look.Opened<Auto>, tunes: std.sync.Channe
     }
     if same {
         let knobs = w.app.tool.knobs(); let film = l.film; let dial = reel.with { mut r => if r.turn == film { r.dials(knobs) }; r.dial }
-        if dial != l.dial { l.dial = dial; ring(paint,l.painters); w.app.tool.shown_at = .None }
+        if dial != l.dial { l.dial = dial; l.lets_go(reel,false); ring(paint,l.painters); w.app.tool.shown_at = .None }
         // a smaller one is made from the bigger one. While the window is pulled, or the wheel turns, once that rests
         if scale <= l.scale*1.002 && scale > l.scale*0.6 { return }
         let since = w.app.look.now-w.app.tool.zoomed; if w.app.look.held || since < 250000000 { w.app.look.again(120); return }
     }
     let .Some(o) = w.app.tool.open else { return }
-    if o.empty() { l.turn = w.app.tool.turn; l.scale = scale; l.film = reel.with { mut r => r.load(.None); r.turn }; let old = w.app.tool.shown; w.app.tool.shown = ui.ImageId.none(); w.app.tool.shown_at = .None; if !old.is_none() { w.sh.release_image(old) }; w.changed(); return }
+    if o.empty() { l.turn = w.app.tool.turn; l.scale = scale; l.film = reel.with { mut r => r.load(.None); r.turn }; l.lets_go(reel,true); let old = w.app.tool.shown; w.app.tool.shown = ui.ImageId.none(); w.app.tool.shown_at = .None; if !old.is_none() { w.sh.release_image(old) }; w.changed(); return }
     if l.times != "" { l.log.push("load scale $scale at ${std.sys.Clock.now()}") }
-    let film = automedia.player.Film { url: "${w.app.tool.place}/compositions/${o.id}/content/index.html", width: o.w, height: o.h, fps: o.fps, count: o.count, alpha: o.clear(), scale }
-    let at = w.app.tool.at(); l.film = reel.with { mut r => r.load(.Some(film.clone())); r.at = at; r.turn }; l.dial = 0
+    let film = automedia.player.Film { url: "${w.app.tool.place}/compositions/${o.id}/content/index.html", width: o.w, height: o.h, fps: o.fps, count: o.count, alpha: o.clear(), scale, still: o.still() }
+    let at = w.app.tool.at(); l.film = reel.with { mut r => r.load(.Some(film.clone())); r.at = at; r.turn }; l.lets_go(reel,true); l.dial = 0
     if !same {
         for p in w.app.tool.tape.forget() { w.sh.release_image(p) }; l.given.clear()
         if l.asked != o.id { l.asked = o.id.clone(); let old = w.app.tool.shown; w.app.tool.shown = ui.ImageId.none(); if !old.is_none() { w.sh.release_image(old) } }
@@ -224,6 +225,10 @@ fn Live.loads(mut l: Live, mut w: auto.look.Opened<Auto>, tunes: std.sync.Channe
     l.turn = w.app.tool.turn; l.scale = scale; ring(paint,l.painters); w.changed()
 }
 
+/// The browsers whose pictures nobody waits for any more stop, however long they would still take.
+fn Live.lets_go(l: Live, reel: std.sync.Mutex<Reel>, all: bool) needs { automedia.devtools.Pipe, std.sys.Clock } { let _ = l; for p in (reel.with { mut r => r.leaves(all,std.sys.Clock.now()) }) { automedia.devtools.Pipe.leave(p) } }
+
+const SLOW: u64 = 3000000000             // after so long the window says that a picture is still being drawn
 const LEAD: u64 = 12                     // so many pictures are drawn before it begins
 const PATIENT: u64 = 2500000000
 const RESTS: u64 = 80000000              // the hand is gone when time hasn't moved for so long
@@ -259,15 +264,15 @@ fn Live.starts(mut l: Live, t: f64, loud: bool) needs { auto.audio.Device } {
 }
 
 /// Puts up the picture that is due, and says what comes next.
-fn Live.pictures(mut l: Live, mut w: auto.look.Opened<Auto>, paint: std.sync.Channel<u8>, unpack: std.sync.Channel<u8>, reel: std.sync.Mutex<Reel>) needs { ui.WindowHost } {
+fn Live.pictures(mut l: Live, mut w: auto.look.Opened<Auto>, paint: std.sync.Channel<u8>, unpack: std.sync.Channel<u8>, reel: std.sync.Mutex<Reel>) needs { std.sys.Clock, automedia.devtools.Pipe, ui.WindowHost } {
     if w.app.tool.open is .None || w.app.tool.turn != l.turn || w.app.tool.trip == .Home { return }       // what flies home stays as it is
     let at = w.app.tool.at(); let on = w.app.tool.tape.playing; let again = w.app.tool.tape.loops; let still = if w.app.tool.open is .Some(o) { o.still() } else { true }
     let need: Vec<u64> = if still || w.app.tool.wall { [] } else { w.app.tool.tape.wants(8) }; let given = std.mem.replace(mut l.given,[])
-    let was = w.app.tool.shown_at; let half = false; let film = l.film; let painters = l.painters
+    let was = w.app.tool.shown_at; let half = false; let moved = false; let film = l.film; let painters = l.painters
     let got = reel.with { mut r =>
         if r.turn != film { return Option.None<(Option<(u64,Dots)>,bool)> }
         for i in given { let _ = r.made.remove(i) }
-        let news = r.at != at || r.on != on || r.again != again || r.asks(need); r.at = at; r.on = on; r.again = again; r.small = r.unmade(need); if on { r.pace(painters) }; half = r.half && on
+        let news = r.at != at || r.on != on || r.again != again || r.asks(need); moved = r.at != at && !on; r.at = at; r.on = on; r.again = again; r.small = r.unmade(need); if on { r.pace(painters) }; half = r.half && on
         if news { r.tidy() }
         let one: Option<(u64,Dots)> = r.due()
         if news || one is .Some(_) { .Some((one,true)) } else { .Some((one,false)) }
@@ -285,11 +290,14 @@ fn Live.pictures(mut l: Live, mut w: auto.look.Opened<Auto>, paint: std.sync.Cha
     } else if !up && on {
         if l.starved == 0 { l.starved = now } else if now-l.starved > 400000000 && !w.app.tool.late { w.app.tool.late = true; w.changed() }
     }
+    if moved { l.lets_go(reel,false) }
     if news { ring(paint,l.painters); ring(unpack,READERS) }
+    // one that takes long: what is there stays, and a word says so
+    if up || on || w.app.tool.trouble is .Some(_) { l.waited = 0; if w.app.tool.slow { w.app.tool.slow = false; w.changed() } } else if !w.app.tool.slow { let real = std.sys.Clock.now(); if l.waited == 0 { l.waited = real }; if real-l.waited > SLOW { w.app.tool.slow = true; w.changed() } else { w.app.look.again((l.waited+SLOW-real)/1000000+1) } }
     if on { w.app.look.again(1); w.changed() }
 }
 
-fn Live.round(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channel<Call>, came: std.sync.Channel<Came>, tunes: std.sync.Channel<Tune>, seen: std.sync.Channel<Seen>, chores: std.sync.Channel<Chore>, paint: std.sync.Channel<u8>, unpack: std.sync.Channel<u8>, reel: std.sync.Mutex<Reel>) needs { ui.WindowHost, auto.audio.Device, auto.desktop.Desktop, std.sys.Stdio, std.sys.Clock } {
+fn Live.round(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channel<Call>, came: std.sync.Channel<Came>, tunes: std.sync.Channel<Tune>, seen: std.sync.Channel<Seen>, chores: std.sync.Channel<Chore>, paint: std.sync.Channel<u8>, unpack: std.sync.Channel<u8>, reel: std.sync.Mutex<Reel>) needs { automedia.devtools.Pipe, ui.WindowHost, auto.audio.Device, auto.desktop.Desktop, std.sys.Stdio, std.sys.Clock } {
     if l.began == 0 { l.began = w.app.look.now; if l.times != "" { l.log.push("begins ${l.began}") } }
     w.app.tool.ms = (std.sys.Clock.wall().ns/1000000).to_u64()
     l.send(mut w,calls,came,chores,reel)
@@ -382,7 +390,7 @@ fn Live.measured(mut l: Live, mut w: auto.look.Opened<Auto>, reel: std.sync.Mute
 }
 
 /// For a script: everything that was asked for is there before the next step.
-fn Live.settle(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channel<Call>, came: std.sync.Channel<Came>, tunes: std.sync.Channel<Tune>, seen: std.sync.Channel<Seen>, chores: std.sync.Channel<Chore>, paint: std.sync.Channel<u8>, unpack: std.sync.Channel<u8>, reel: std.sync.Mutex<Reel>) needs { ui.WindowHost, auto.audio.Device, auto.desktop.Desktop, std.sys.Clock, std.sys.Stdio } {
+fn Live.settle(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channel<Call>, came: std.sync.Channel<Came>, tunes: std.sync.Channel<Tune>, seen: std.sync.Channel<Seen>, chores: std.sync.Channel<Chore>, paint: std.sync.Channel<u8>, unpack: std.sync.Channel<u8>, reel: std.sync.Mutex<Reel>) needs { automedia.devtools.Pipe, ui.WindowHost, auto.audio.Device, auto.desktop.Desktop, std.sys.Clock, std.sys.Stdio } {
     let end = std.sys.Clock.now()+15000000000; let still = 0u64
     while std.sys.Clock.now() < end {
         l.round(mut w,calls,came,tunes,seen,chores,paint,unpack,reel); if l.rests(mut w) { still += 1; if still > 2 { return } } else { still = 0 }
@@ -396,6 +404,6 @@ fn Live.rests(mut l: Live, mut w: auto.look.Opened<Auto>) -> bool {
     if w.app.tool.trouble is .Some(q) { if q.what == .Older { return true } }
     if l.waits > 0 || l.thumbs > 0 || w.app.tool.calls.len() > 0 || w.app.tool.wants.len() > 0 || !w.app.tool.ready || w.app.tool.stale || w.app.tool.old_rows { return false }
     if w.app.tool.program == "" || w.app.tool.trouble is .Some(_) || w.app.tool.wall || w.app.tool.tape.playing { return true }
-    let .Some(o) = w.app.tool.open else { return true }; if o.empty() { return true }
+    let .Some(o) = w.app.tool.open else { return true }; if o.empty() || w.app.tool.slow { return true }
     w.app.tool.shown_at == .Some(w.app.tool.at()) && (o.still() || w.app.tool.tape.wants(8).len() == 0)
 }
