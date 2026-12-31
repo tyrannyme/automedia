@@ -68,7 +68,7 @@ fn answer_with(mut store: automedia.library.Store,mut client: Client,data: str) 
 }
 
 fn api(mut store: automedia.library.Store,mut client: Client,req: Request)
-    needs {auto.formats.Reader, std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    needs {auto.formats.Reader, std.sys.Env, std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random } {
     if req.method!="POST" {
         response(mut client,"405 Method Not Allowed",r#"{"ok":false,"error":{"code":"method_not_allowed","message":"POST"}}"#,"")
         return
@@ -98,6 +98,7 @@ fn api(mut store: automedia.library.Store,mut client: Client,req: Request)
             job_json(store.queue,store.queue.items[k])
         } else if name=="windowBrowser" {
             if !store.queue.known && store.queue.amiss.is_empty() || args.bool_or("again",false)? { store.queue.wanted=true; store.queue.amiss="" }
+            if !store.queue.known && (automedia.render.found(store.queue.library) ?? "")!="" { store.queue.known=true }
             coming(store.queue)
         } else if name=="listExportJobs" { jobs(store.queue,"") }
         else { automedia.library.run(mut store,name,input)? }
@@ -120,7 +121,7 @@ fn api(mut store: automedia.library.Store,mut client: Client,req: Request)
 }
 
 fn route(mut store: automedia.library.Store,mut client: Client,req: Request,health: str)
-    needs {auto.formats.Reader, std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    needs {auto.formats.Reader, std.sys.Env,std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random } {
     let events = req.path=="/events"
     let origin = req.headers.get("origin") ?? ""
     let host = req.headers.get("host") ?? ""
@@ -157,7 +158,7 @@ fn route(mut store: automedia.library.Store,mut client: Client,req: Request,heal
 }
 
 fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
-    needs {auto.formats.Reader, std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Net } fails { std.sys.IoError,std.Malformed } {
+    needs {auto.formats.Reader, std.sys.Env,std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Net } fails { std.sys.IoError,std.Malformed } {
     if !c.wish.is_empty() {
         let late=std.sys.Clock.now()>=c.until
         // what an agent took comes free by itself, so look every half minute all the same

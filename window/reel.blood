@@ -155,7 +155,7 @@ fn Reel.tidy(mut r: Reel) {
 enum Seen { Frame, Small { dial: u64, turn: u64, index: u64, dots: Dots }, Bad { turn: u64, why: str } }
 
 /// One browser at work, until the bell is taken away. The first keeps its browser; the others close theirs after a while without work.
-fn painter(program: str, host: u64, reel: std.sync.Mutex<Reel>, bell: std.sync.Channel<u8>, seen: std.sync.Channel<Seen>, others: std.sync.Channel<u8>) needs { automedia.devtools.Pipe, std.sys.Clock, std.sys.Stdio, Wake } {
+fn painter(program: std.sync.Mutex<str>, host: u64, reel: std.sync.Mutex<Reel>, bell: std.sync.Channel<u8>, seen: std.sync.Channel<Seen>, others: std.sync.Channel<u8>) needs { automedia.devtools.Pipe, std.sys.Clock, std.sys.Stdio, Wake } {
     let have: Option<automedia.player.Browser> = .None; let of: u64 = 0; let dialed: u64 = 0; let big: f64 = 0.0
     loop {
         let job: Option<Work> = reel.with { mut r => r.work() }
@@ -167,7 +167,7 @@ fn painter(program: str, host: u64, reel: std.sync.Mutex<Reel>, bell: std.sync.C
         if of != turn || big != film.scale { if have.take() is .Some(b) { b.close() }; of = turn; big = film.scale; dialed = 0 }
         let from = std.sys.Clock.now(); let had = have is .Some(_)
         let got = try {
-            if have is .None { have = .Some(automedia.player.open(program,film)?) }
+            if have is .None { have = .Some(automedia.player.open(program.with { mut p => p.clone() },film)?) }
             let .Some(b) = have.take() else { continue }
             let bytes = try { if dial != dialed { if knobs != "" { b.values(knobs)? }; dialed = dial }; b.picture(film,i,false)? } catch { e => { b.close(); fail e } }
             have = .Some(b); (bytes,"")

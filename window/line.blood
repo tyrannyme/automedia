@@ -115,13 +115,13 @@ fn hear(port: u16, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Cha
 
 /// Makes the sound, away from the drawing.
 struct Tune { turn: u64, id: str, url: str }
-fn tuner(program: str, aside: str, here: str, library: str, host: u64, tunes: std.sync.Channel<Tune>, came: std.sync.Channel<Came>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, automedia.devtools.Pipe, Wake } {
+fn tuner(program: std.sync.Mutex<str>, aside: str, here: str, library: str, host: u64, tunes: std.sync.Channel<Tune>, came: std.sync.Channel<Came>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, automedia.devtools.Pipe, Wake } {
     loop {
         let q = try { tunes.recv()? } catch { _ => return }
         while tunes.try_recv() is .Ok(later) { q = later }
         let pcm = try {
             let dir = "$aside/automedia-window-${std.sys.Clock.wall().ns}"; std.sys.Fs.make_dir_all(dir)?; defer emptied(dir)
-            let path = automedia.player.sound(program,here,library,q.id,q.url,dir)?
+            let path = automedia.player.sound(program.with { mut p => p.clone() },here,library,q.id,q.url,dir)?
             if path == "" { Vec.new<i16>() } else { sixteen(std.sys.Fs.read(path)?) }
         } catch { _ => Vec.new<i16>() }
         let peaks = peaks_of(pcm); let _ = came.send(.Sound { turn: q.turn, pcm: move pcm, peaks }); Wake.wake(host)

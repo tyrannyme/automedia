@@ -71,18 +71,18 @@ fn fetches(mut q: Queue, mut active: Vec<Worker>) needs { std.sys.Fs, std.sys.Pr
     q.amiss = ""
     try { std.sys.Fs.remove_tree(folder)?; std.sys.Fs.make_dir_all(folder)?; let child = employs(work)?; active.push_linear(Worker { id: "browser", child: move child }); q.fetching = true } catch { std.sys.IoError { kind, path } => { q.amiss = "$path: ${kind.message()}"; gives_up(mut q) } }
 }
-/// It is there, or it can't be had: then nothing that waits can be drawn.
+/// It is there, or it can't be had: then nothing that waits can be drawn. Covers go on waiting: they come when it does.
 fn arrived(mut q: Queue) needs { std.sys.Fs } {
     q.fetching = false; let reply = std.json.Cursor.new(std.sys.Fs.read_text("${fetch_folder(q)}/reply") ?? r#"{"error":"The hidden browser could not be fetched."}"#)
     q.amiss = reply.str_or("error","") ?? "The hidden browser could not be fetched."; q.known = q.amiss == ""; std.sys.Fs.remove_tree(fetch_folder(q)) ?? (); if !q.known { gives_up(mut q) }
 }
 fn gives_up(mut q: Queue) needs { std.sys.Fs } {
-    for i in 0..q.items.len() { if q.items[i].state == "waiting" || q.items[i].state == "queued" {
+    for i in 0..q.items.len() { if q.items[i].work.format != "thumbnail" && (q.items[i].state == "waiting" || q.items[i].state == "queued") {
         let light = q.items[i].state == "waiting" && !q.items[i].again; q.items[i].error = q.amiss.clone(); q.items[i].state = if light { "rejected" } else { "failed" }; clears(q.items[i])
     } }
 }
 /// How far it is, for the window.
-fn coming(q: Queue) -> str needs { std.sys.Fs } {
+fn coming(q: Queue) -> str needs { std.sys.Fs, std.sys.Env } {
     let (got,whole) = if q.known { (0u64,0u64) } else { automedia.render.fetched(q.library) }
-    "{\"ready\":${q.known},\"got\":$got,\"whole\":$whole,\"error\":${std.json.encode(q.amiss)}}"
+    "{\"program\":${std.json.encode(if q.known { automedia.render.found(q.library) ?? "" } else { "" })},\"got\":$got,\"whole\":$whole,\"error\":${std.json.encode(q.amiss)}}"
 }

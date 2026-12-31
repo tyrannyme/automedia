@@ -37,9 +37,9 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     port = settled(place.target); place.target.port = port
     let flags = if port == automedia.options.port(.None) { "" } else { " --port $port" }; if library != automedia.options.absolute(automedia.options.default_library(),"/") { flags = "$flags --library \"$library\"" }
     let aside = std.sys.Env.var(if std.os.windows() { "TEMP" } else { "XDG_RUNTIME_DIR" }) ?? "/tmp"
-    let program = try { automedia.player.program(library)? } catch { _ => "" }
-    let t = Auto { place: "http://127.0.0.1:$port", library: library.clone(), tool: for_agents(here), flags, old_rows: true }
-    if program == "" { t.trouble = .Some(Trouble { what: .Browser, why: "It could not be fetched." }) }
+    let found = automedia.player.program(library)
+    let t = Auto { place: "http://127.0.0.1:$port", library: library.clone(), tool: for_agents(here), flags, old_rows: true, program: found.clone() }
+    if found == "" { t.browser = .Some((0,0)); t.fetch = "{}" }; t.call(.Jobs,"listExportJobs","{}")
     let memory = std.path.join(library,"window.json"); let last = t.remembers(try { std.sys.Fs.read_text(memory)? } catch { _ => "" })
     let first = if a.open != "" { a.open.clone() } else { last }; if first != "" { t.to(first) } else { t.wall = true }
     let .Some(w) = auto.look.open("Automedia",a.w,a.h,move t,script) else { return 2 }
@@ -47,17 +47,17 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     let host = if script.len() > 0 { 0 } else { w.sh.host_handle() }
     let log = std.sys.Env.var("AUTOMEDIA_TEST_OPEN") ?? ""
     let calls = std.sync.Channel.new<Call>(4096); let came = std.sync.Channel.new<Came>(4096); let tunes = std.sync.Channel.new<Tune>(8); let seen = std.sync.Channel.new<Seen>(64); let chores = std.sync.Channel.new<Chore>(4096); let paint = std.sync.Channel.new<u8>(16); let unpack = std.sync.Channel.new<u8>(16)
-    let reel = std.sync.Mutex.new(Reel {}); let closing = std.sync.Atomic.new(false); let linked = std.sync.Atomic.new(false); let renewal = Renewal {}
+    let program = std.sync.Mutex.new(found.clone()); let reel = std.sync.Mutex.new(Reel {}); let closing = std.sync.Atomic.new(false); let linked = std.sync.Atomic.new(false); let renewal = Renewal {}
     let painters = std.num.clamp(std.num.min<u64>(std.tasks.Tasks.width()/4,automedia.devtools.Pipe.memory_gib()/4),1,6)
     scope {
         let one = fork { line(place,host,closing,linked,calls,came) }; let two = fork { listen(port,host,closing,linked,came) }; let three = fork { tuner(program,aside,here,library,host,tunes,came) }
         let four = fork { std.tasks.parallel_for(painters) { _ => painter(program,host,reel,paint,seen,unpack) } }; let five = fork { std.tasks.parallel_for(READERS) { _ => reader(host,reel,unpack,seen) } }; let six = fork { shelf(aside,log,host,chores,came) }
-        let live = Live { off: script.len() > 0, file: if a.file != "" { what } else { "" }, mute: a.mute || script.len() > 0, painters, measure: a.measure, times: a.times.clone(), memory: memory.clone(), strips_in: std.path.join(std.path.join(here,"runtime"),"strips"), path: Vec.filled<u8>(65536,0) }
+        let live = Live { off: script.len() > 0, drawn: found != "", file: if a.file != "" { what } else { "" }, mute: a.mute || script.len() > 0, painters, measure: a.measure, times: a.times.clone(), memory: memory.clone(), strips_in: std.path.join(std.path.join(here,"runtime"),"strips"), path: Vec.filled<u8>(65536,0) }
         if !live.off { renewal.u = auto.update.open() }; if a.failed { w.app.look.keep("The update didn’t come through. Everything is as it was.","",0) }
         while true {
             if live.off { live.settle(mut w,calls,came,tunes,seen,chores,paint,unpack,reel) }
             if !w.next() { break }
-            live.round(mut w,calls,came,tunes,seen,chores,paint,unpack,reel)
+            live.round(mut w,calls,came,tunes,seen,chores,paint,unpack,reel); if live.fetches(mut w) is .Some(path) { program.with { mut p => p = path.clone() } }
             if renewal.step(mut w) { break }
             w.show()
             if live.put is .Some(i) { live.put = .None; if live.times != "" { live.log.push("$i ${std.sys.Clock.now()}") } }
@@ -71,7 +71,7 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
         std.tasks.Task.join_ok(move four); std.tasks.Task.join_ok(move five); std.tasks.Task.join_ok(move six)
     }
     std.sync.Channel.release(move calls); std.sync.Channel.release(move came); std.sync.Channel.release(move tunes); std.sync.Channel.release(move seen); std.sync.Channel.release(move chores); std.sync.Channel.release(move paint); std.sync.Channel.release(move unpack)
-    let _ = std.sync.Mutex.into_inner(move reel)
+    let _ = std.sync.Mutex.into_inner(move reel); let _ = std.sync.Mutex.into_inner(move program)
     renewal.swaps(place,a.library != "" || a.port != "")
     0
 }
@@ -113,6 +113,8 @@ struct Live {
     strips: Vec<Strip> = []              // what moves on the page "New"
     put: Option<u64> = .None             // the picture that goes up now
     holds: u64 = 0                       // since when it waits for pictures before it begins
+    drawn: bool = false                  // the painters know their browser
+    fetched: u64 = 0                     // when it was asked last how far that is
     waits: u64 = 0                       // questions the engine has not answered yet
     thumbs: u64 = 0                      // pictures for the wall that are on their way
     turn: u64 = 0                        // the composition the browsers have,
@@ -164,7 +166,7 @@ fn Live.hear(mut l: Live, mut w: auto.look.Opened<Auto>, chores: std.sync.Channe
         .Changed { id, what, value } => w.app.tool.changed(mut w.app.look,id,what,value)
         .Lost { why } => w.app.tool.trouble = .Some(Trouble { what: .Engine, why })
         .Waits { why } => { w.app.tool.trouble = .Some(Trouble { what: .Older, why }); w.changed() }
-        .Back => { if w.app.tool.trouble is .Some(q) { if q.what == .Engine || q.what == .Older { w.app.tool.trouble = .None } }; w.app.tool.stale = true; w.app.tool.old_rows = true }
+        .Back => { if w.app.tool.trouble is .Some(q) { if q.what == .Engine || q.what == .Older { w.app.tool.trouble = .None } }; w.app.tool.stale = true; w.app.tool.old_rows = true; w.app.tool.call(.Jobs,"listExportJobs","{}"); if w.app.tool.program == "" && w.app.tool.trouble is .None { w.app.tool.fetch = "{}" } }
         .Sound { turn, pcm, peaks } => if turn == l.tune { l.pcm = move pcm; let wave = auto.time.Wave { rate: 100.0 }; wave.more(peaks.view_of()); w.app.tool.tape.waves = [wave]; l.set = -1.0 }
         .Thumb { n, dots } => { if l.thumbs > 0 { l.thumbs -= 1 }; drop(mut w.app.tool.blank,n); if dots.w == 1 { w.app.tool.blank.push(n); if w.app.tool.thumbs.remove(n) is .Some(old) { w.sh.release_image(old) } } else if dots.w > 0 { let old = w.app.tool.thumbs.get_cloned(n) ?? ui.ImageId.none(); w.app.tool.thumbs.insert(n,w.sh.replace_image(old,dots.px,dots.w,dots.h)) }; if l.thumbs == 0 || l.thumbs%16 == 0 { w.app.tool.hangs() } }
         .New { all } => { l.strips.clear(); if l.thumbs > 0 { l.thumbs -= 1 }; l.thumbs += all.len(); w.app.tool.examples = all; w.app.tool.hangs() }
@@ -174,9 +176,17 @@ fn Live.hear(mut l: Live, mut w: auto.look.Opened<Auto>, chores: std.sync.Channe
     w.changed()
 }
 
+/// Asks how far the browser is, until it is here. Then it says where.
+fn Live.fetches(mut l: Live, mut w: auto.look.Opened<Auto>) -> Option<str> needs { ui.WindowHost } {
+    if w.app.tool.program != "" { if l.drawn { return .None }; l.drawn = true; w.changed(); return .Some(w.app.tool.program.clone()) }
+    if w.app.tool.fetch == "" { return .None }; let now = w.app.look.now
+    if now-l.fetched < 300000000 { w.app.look.again(300); return .None }; l.fetched = now
+    let input = std.mem.replace(mut w.app.tool.fetch,""); w.app.tool.call(.Browser,"windowBrowser",input); w.changed(); .None
+}
+
 /// The composition is another one, or bigger on the screen: the browsers begin anew. What is up stays until the new picture is there.
 fn Live.loads(mut l: Live, mut w: auto.look.Opened<Auto>, tunes: std.sync.Channel<Tune>, paint: std.sync.Channel<u8>, reel: std.sync.Mutex<Reel>) needs { ui.WindowHost, auto.audio.Device, std.sys.Clock } {
-    if w.app.tool.open is .None || w.app.tool.turn == 0 { return }
+    if w.app.tool.open is .None || w.app.tool.turn == 0 || !l.drawn { return }
     let scale = w.app.tool.sharp(w.app.look); let same = w.app.tool.turn == l.turn
     if w.app.tool.tune != l.tune {
         l.tune = w.app.tool.tune; l.pcm.clear(); w.app.tool.tape.waves.clear(); if l.sounds { auto.audio.Device.stop(); l.sounds = false }
@@ -365,7 +375,7 @@ fn Live.settle(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Chann
 fn Live.rests(mut l: Live, mut w: auto.look.Opened<Auto>) -> bool {
     if w.app.tool.trouble is .Some(q) { if q.what == .Older { return true } }
     if l.waits > 0 || l.thumbs > 0 || w.app.tool.calls.len() > 0 || w.app.tool.wants.len() > 0 || !w.app.tool.ready || w.app.tool.stale || w.app.tool.old_rows { return false }
-    if w.app.tool.trouble is .Some(_) || w.app.tool.wall || w.app.tool.tape.playing { return true }
+    if w.app.tool.program == "" || w.app.tool.trouble is .Some(_) || w.app.tool.wall || w.app.tool.tape.playing { return true }
     let .Some(o) = w.app.tool.open else { return true }; if o.empty() { return true }
     w.app.tool.shown_at == .Some(w.app.tool.at()) && (o.still() || w.app.tool.tape.wants(8).len() == 0)
 }

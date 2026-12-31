@@ -46,11 +46,19 @@ fn Auto.sharp(t: Auto, k: auto.look.Look) -> f64 {
     let .Some(o) = t.open else { return 1.0 }; let (_,_,w,_) = fit(o,k.w,k.h-auto.look.size.BAR-t.tape_tall(k)); std.num.min<f64>(1.0,(w*t.zoom*k.scale).to_f64()/o.w.to_f64())
 }
 
+/// The first time on a computer: what is on its way, and how much of it.
+fn Auto.fetching(t: Auto) -> str { let .Some((got,whole)) = t.browser else { return "" }; if t.trouble is .Some(_) { return "" }; let mb = 1000000u64; if got == 0 || whole == 0 { "Fetching what it draws with, only this once…" } else if got >= whole { "Unpacking what it draws with…" } else { "Fetching what it draws with, only this once: ${got/mb} of ${whole/mb} MB" } }
+fn Auto.fetches(mut t: Auto, mut k: auto.look.Look, v: std.json.Value) {
+    let program = words_of(v,"program"); if program != "" { t.program = program; t.browser = .None; t.fetch = ""; t.undrawn.clear(); t.seen.clear(); if t.trouble is .Some(q) { if q.what == .Browser { t.trouble = .None } }; k.settled(); return }
+    let why = words_of(v,"error"); if why == "" { t.browser = .Some((whole(v,"got"),whole(v,"whole"))); t.fetch = "{}"; return }
+    t.browser = .Some((0,0)); t.fetch = ""; t.trouble = .Some(Trouble { what: .Browser, why: why.clone() }); if t.wall { k.keep("The pictures can’t be drawn yet: $why","Try again",AGAIN) }
+}
+
 /// What a person reads when it can't be drawn: what is wrong, why, and what to do.
 fn Trouble.words(q: Trouble) -> (str,str,str) {
     match q.what {
         .Page => ("This can’t be drawn",q.why.clone(),"Something in it is broken. Tell your agent: it gets these words too.")
-        .Browser => ("The pictures can’t be made",q.why.clone(),"Automedia draws with a hidden browser. It is fetched once, over the network. Try again when there is one.")
+        .Browser => ("The pictures can’t be made",q.why.clone(),"Automedia draws with a hidden browser. It is fetched once, over the network, and what has come so far stays. Try again.")
         .Older => ("An older Automedia is still at work",q.why.clone(),"This window goes on by itself when that is done.")
         .Engine => ("Automedia’s engine doesn’t answer",q.why.clone(),"Nothing is lost: all of it is saved on this computer. Try again.")
     }
@@ -68,8 +76,8 @@ fn Auto.stage(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32, 
         if shows { anywhere(mut v,"picture",(x,y,a,b),w,h) { mut v => let there = v.style(ui.Style { opacity: landed(k) }); v.image_styled("i",ui.Size { w: a, h: b },t.shown,there) } }
         else if t.trouble is .Some(q) { let (title,why,then) = q.words(); wrong(mut v,title,why,then,w) }
         else if !some || o.empty() || small.is_none() {
-            v.col("wait",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => auto.look.words(mut v,"t",if some && o.empty() { "Nothing is in it yet" } else if some { "Drawing the first picture…" } else { "Opening…" },auto.look.type.HINT,auto.look.color.soft()) }
-        }
+            v.col("wait",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => auto.look.words(mut v,"t",if some && o.empty() { "Nothing is in it yet" } else if some && t.browser is .Some(_) { t.fetching() } else if some { "Drawing the first picture…" } else { "Opening…" },auto.look.type.HINT,auto.look.color.soft()) }
+        } else if !shows && t.browser is .Some(_) { v.col("wait",ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 90.0 } }) { mut v => auto.look.words(mut v,"t",t.fetching(),auto.look.type.HINT,auto.look.color.soft()) } }
         if some { auto.look.touched(mut v,k,STAGE) }
         if !some { return }
         t.tools_of(k,mut v,o,w)

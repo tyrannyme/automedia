@@ -343,7 +343,7 @@ fn tick(mut store: automedia.library.Store,mut active: Vec<Worker>) needs { std.
     // Nothing can be drawn without the browser: what waits needs it first.
     if !store.queue.known {
         let waits=std.mem.replace(mut store.queue.wanted,false)
-        for j in store.queue.items { if j.state=="waiting" || j.state=="queued" { waits=true; break } }
+        for j in store.queue.items { if (j.state=="waiting" || j.state=="queued") && (store.queue.amiss=="" || j.work.format!="thumbnail") { waits=true; break } }
         if waits { fetches(mut store.queue,mut active) }
     }
     if store.queue.known { for check in [true,false] {

@@ -27,7 +27,7 @@ struct Trouble { what: Wrong, why: str }
 /// What is being said, about the picture that was up: at a spot when one was clicked, from 0 to 1. `about` is the remark it goes on with.
 struct Saying { text: auto.look.Text, at: Option<(f32,f32)> = .None, time: f64 = 0.0, to: f64 = 0.0, about: str = "" }
 /// An export that runs, or how it ended.
-struct Job { id: str, about: str, format: str, phase: str, frame: u64 = 0, frames: u64 = 0, path: str = "", error: str = "" }
+struct Job { id: str, about: str, format: str, phase: str, frame: u64 = 0, frames: u64 = 0, path: str = "", error: str = "", resumed: u64 = 0, goes_on: bool = false, over: bool = false }
 /// A file that was made before.
 struct Made { name: str, format: str, bytes: u64, at: u64 }
 enum Named { Composition { id: str, was: str }, Layer { id: str }, Mark { id: str }, Moment { at: f64 } }
@@ -51,6 +51,9 @@ struct Auto {
     tool: str = ""                       // the program an agent starts
     ms: u64 = 0                          // what time it is, by the calendar
     trouble: Option<Trouble> = .None
+    browser: Option<(u64,u64)> = .None   // it is fetched: so many bytes of so many are here
+    fetch: str = ""                      // what is asked about it next
+    program: str = ""
     newer: Newer = Newer {}
     flags: str = ""                      // what an agent has to add to reach this library, when it is not the usual one
     calls: Vec<Call> = []
@@ -230,7 +233,8 @@ fn Auto.refused(mut t: Auto, mut k: auto.look.Look, tag: For, code: str, why: st
         .Export { .. } => k.keep("It can’t be exported: ${plain_line(why)}")
         .Made { .. } => k.keep("It could not be made: $why")
         .File { name, .. } | .Probed { name, .. } => k.keep("“$name” can’t be used: $why")
-        .Nothing => ()
+        .Nothing | .Jobs => ()
+        .Browser => t.fetch = "{}"
         _ => k.keep("That didn’t work: $why")
     }
 }
@@ -247,6 +251,8 @@ fn Auto.answered(mut t: Auto, mut k: auto.look.Look, tag: For, value: std.json.V
         .Trash => { let l: Vec<(str,str)> = []; for x in list_in(value,"compositions") { let id = words_of(x,"id"); l.push((id.clone(),words_of(x,"name"))); let n = t.number_of("trash $id"); if !t.thumbs.contains(n) { t.wants.push(.Thumb { n, path: "${words_of(x,"folder")}/.automedia/thumbnail.png" }) } }; t.trash = .Some(l); t.fresh = false; t.wall = true; t.hangs() }
         .Exports { id } => if t.is_open(id) { t.made.clear(); for x in items_of(value) { t.made.push(Made { name: words_of(x,"fileName"), format: words_of(x,"format"), bytes: whole(x,"bytes"), at: whole(x,"mtimeMs") }) }; t.made.sort_by { a, b => if a.at > b.at { .Less } else if a.at < b.at { .Greater } else { .Equal } } }
         .Export { id } => t.exports(mut k,id,value)
+        .Jobs => for x in items_of(value) { let j = job_in(x); let known = false; for q in t.jobs { if q.id == j.id && !q.over() { known = true } }; if known || !j.over() { t.exports(mut k,words_of(x,"compositionId"),x) } }
+        .Browser => t.fetches(mut k,value)
         .File { id, name, at } => { let a = words_of(value,"asset"); if is_still(a) { if t.is_open(id) { t.adds(mut k,a,name,at,.Null) }; return }; t.call(.Probed { id: id.clone(), asset: a.clone(), name, at },"probeMedia","{\"compositionId\":${quoted(id)},\"asset\":${quoted(a)}}") }
         .Probed { id, asset, name, at } => if t.is_open(id) { t.adds(mut k,asset,name,at,value) }
         .Saved { path } => { k.tell("Saved as ${file_of(path)}.","Show it",SHOW_NEWS); t.news = .Some(("",path)) }
@@ -307,8 +313,8 @@ impl auto.look.Tool for Auto {
     fn bar(t: Auto, k: auto.look.Look) -> auto.look.Bar {
         let _ = k; let b = auto.look.Bar { mark: auto.look.icon.MARK_AUTOMEDIA, color: auto.look.color.tool("automedia"), undo: UNDO, redo: REDO, things: "Compositions" }
         if t.naming is .Some(_) { b.asks = NOT_NAMED }; if !t.wall { b.home = LIBRARY; if t.open is .Some(_) { b.types = ask_id(); b.types_in = WORDS } }
-        if t.running() is .Some(j) { b.done = j.share() }
-        if t.wall { b.name = if t.trash is .Some(_) { "Deleted" } else if t.fresh { "New" } else { "" }; if t.hall.chosen.len() == 0 { b.types = auto.wall.strip_words(auto.look.id("strip")); b.types_in = LOOKED } }
+        if t.running() is .Some(j) { b.done = j.share() } else if t.browser is .Some((got,whole)) { if t.trouble is .None { b.done = std.num.max<f32>(0.01,got.to_f32()/std.num.max<u64>(1,whole).to_f32()) } }
+        if t.wall { b.detail = t.fetching(); b.name = if t.trash is .Some(_) { "Deleted" } else if t.fresh { "New" } else { "" }; if t.hall.chosen.len() == 0 { b.types = auto.wall.strip_words(auto.look.id("strip")); b.types_in = LOOKED } }
         else if t.open is .Some(o) { b.before = BEFORE; b.after = AFTER; b.name = o.name.clone(); b.detail = if o.still() { "${o.w} × ${o.h}" } else { length_of(o.seconds) } }
         if t.news is .Some((id,_)) { if id != "" && !t.is_open(id) { b.news = "Your agent answered"; b.show = SHOW_NEWS } }
         if b.news == "" { b.news = t.newer.calls(); if b.news != "" { b.show = UPDATES } }; if t.newer.open { b.asks = LATER }
@@ -428,7 +434,7 @@ fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
         NAMED => { t.names(mut k); return }
         NOT_NAMED => { t.naming = .None; return }
         STOP => { if t.running() is .Some(j) { t.call(.Nothing,"cancelExport","{\"jobId\":${quoted(j.id)}}") }; return }
-        AGAIN => { t.trouble = .None; if t.open is .None { t.old_rows = true } else { t.stale = true }; t.filmed = ""; t.mixed = ""; return }
+        AGAIN => { if t.browser is .Some(_) || t.program == "" { t.browser = .Some((0,0)); t.fetch = "{\"again\":true}" }; t.trouble = .None; if t.open is .None { t.old_rows = true } else { t.stale = true }; t.filmed = ""; t.mixed = ""; return }
         SHOW_NEWS => { if t.news is .Some((id,what)) { let (a,b) = (id.clone(),what.clone()); t.news = .None; if a == "" { t.wants.push(.Reveal { path: b }) } else { if !t.is_open(a) { t.to(a); t.panel = REMARKS } else { t.goes_back(); t.reads(b) } } }; return }
         PLAY_LAST => { for j in t.jobs { if j.phase == "completed" { t.wants.push(.Run { path: j.path.clone() }) } }; return }
         SOUND => { t.loud = !t.loud; return }
@@ -496,7 +502,7 @@ fn Auto.brings(mut t: Auto, mut k: auto.look.Look, path: str) {
 
 // ---- tests
 fn tried() -> Auto {
-    let t = Auto { ready: true }; let k = auto.look.Look { w: 1000.0, h: 700.0 }; for i in 0..3u64 { let id = ["a","b","c"][i]; let n = t.number_of(id); t.rows.push(Row { n, id: id.clone(), name: ["One","Two","Three"][i].clone(), w: 1600, h: 900, seconds: 4.0, still: false, at: "$i", approved: false, waiting: 0, answered: 0, busy: false, tune: false }) }
+    let t = Auto { ready: true, program: "a browser" }; let k = auto.look.Look { w: 1000.0, h: 700.0 }; for i in 0..3u64 { let id = ["a","b","c"][i]; let n = t.number_of(id); t.rows.push(Row { n, id: id.clone(), name: ["One","Two","Three"][i].clone(), w: 1600, h: 900, seconds: 4.0, still: false, at: "$i", approved: false, waiting: 0, answered: 0, busy: false, tune: false }) }
     t.take(mut k,layered()); t.hangs(); t
 }
 fn ok() -> std.json.Value { std.json.Value.parse("{}") ?? .Null }

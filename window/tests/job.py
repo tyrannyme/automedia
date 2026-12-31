@@ -38,11 +38,11 @@ def until(what, seconds=20):
     raise AssertionError("waited in vain for " + what.__name__)
 
 
-def window(folder, library, name, steps, env={}):
+def window(folder, library, name, steps, env={}, opened="loop"):
     script = folder / (name + ".txt")
     script.write_text("\n".join(["size 1280 800", "wait 200", *steps]) + "\n")
     env = dict(os.environ, AUTOMEDIA_TEST_LIBRARY=str(library), AUTOMEDIA_TEST_PORT=str(PORT), KWIN_LOG=str(folder / "screen.log"), **env)
-    return subprocess.Popen([ROOT / "window/tools/hidden", ROOT / "window/start", "--open", "loop", "--script", str(script)], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=(folder / (name + ".log")).open("w"), start_new_session=True)
+    return subprocess.Popen([ROOT / "window/tools/hidden", ROOT / "window/start", "--open", opened, "--script", str(script)], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=(folder / (name + ".log")).open("w"), start_new_session=True)
 
 
 def started(folder):

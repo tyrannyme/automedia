@@ -121,6 +121,7 @@ fn Auto.answers(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, room: 
     let _ = k; let .Some(o) = t.open else { return [] }; let icon = auto.look.icon.WRITE
     let sets: Vec<Vec<Answer>> = if t.trouble is .Some(q) { if q.what == .Older { [] } else if q.what == .Page { [[answer("say",icon,"Tell your agent",.Mark,SAY)]] } else { [[answer("again",auto.look.icon.TURN,"Try again",.Plain,AGAIN)]] } }
         else if o.empty() { [[answer("say",icon,"Say what to make",.Mark,SAY)]] }
+        else if t.program == "" { [[answer("say",icon,"Say what to change",.Mark,SAY)]] }
         else if o.approved {
             let ok: Answer = answer("approve",auto.look.icon.APPROVE,"Approved",.Given,APPROVE); let out: Answer = answer("export",auto.look.icon.FOLDER,"Export",.Plain,EXPORT)
             [[answer("say",icon,"Say what to change",.Mark,SAY),ok.clone(),out.clone()],[answer("say",icon,"Say it",.Mark,SAY),ok.clone(),out.clone()],[ok,out.clone()],[out]]

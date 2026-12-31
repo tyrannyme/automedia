@@ -30,6 +30,10 @@ enum For {
     Trash
     Exports { id: str }
     Export { id: str }
+    /// The exports the engine has, also those from before this window.
+    Jobs
+    /// How far the hidden browser is on its way.
+    Browser
     /// A file came into the composition: a layer follows, at this time.
     File { id: str, name: str, at: f64 }
     Probed { id: str, asset: str, name: str, at: f64 }

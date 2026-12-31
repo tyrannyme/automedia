@@ -206,12 +206,20 @@ fn Auto.makes(mut t: Auto) {
 }
 fn Job.over(j: Job) -> bool { j.phase == "completed" || j.phase == "failed" || j.phase == "canceled" }
 fn Job.share(j: Job) -> f32 { if j.frames > 0 { std.num.clamp(j.frame.to_f32()/j.frames.to_f32(),0.01,1.0) } else { 0.01 } }
-fn Job.says(j: Job) -> str { let f = called(j.format); if j.phase == "queued" { "The $f waits for its turn" } else if j.frames > 0 && j.frame > 0 { "Making the $f: ${j.frame*100/j.frames}%" } else { "Making the $f…" } }
+fn Job.says(j: Job) -> str {
+    let f = called(j.format); if j.phase == "queued" { return if j.goes_on { "The $f goes on in a moment" } else { "The $f waits for its turn" } }
+    let far = if j.frames > 0 { "${j.frame*100/j.frames}%" } else { "" }
+    if j.resumed > 0 { "The $f goes on: picture ${j.frame} of ${j.frames}" } else if j.over { "It was changed, so the $f begins anew: $far" } else if j.frames > 0 && j.frame > 0 { "Making the $f: $far" } else { "Making the $f…" }
+}
 /// The export that runs now: the one of the open composition first.
 fn Auto.running(t: Auto) -> Option<Job> { let one: Option<Job> = .None; for j in t.jobs { if !j.over() && (one is .None || t.is_open(j.about)) { one = .Some(j.clone()) } }; one }
+fn job_in(v: std.json.Value) -> Job {
+    let e = part(v,"error")
+    Job { id: if part(v,"jobId") is .Str { .. } { words_of(v,"jobId") } else { words_of(v,"id") }, about: words_of(v,"compositionId"), resumed: whole(v,"resumedFrom"), goes_on: automedia.library.flag(v,"goesOn"), over: automedia.library.flag(v,"startedOver"), format: words_of(v,"format"), phase: words_of(v,"phase"), frame: std.num.max<u64>(whole(v,"frame"),whole(v,"resumedFrom")), frames: whole(v,"frames"), path: words_of(v,"outputPath"), error: if e is .Object { .. } { words_of(e,"message") } else { words_of(v,"error") } }
+}
 /// Word from an export.
 fn Auto.exports(mut t: Auto, mut k: auto.look.Look, id: str, v: std.json.Value) {
-    let j = Job { id: if part(v,"jobId") is .Str { .. } { words_of(v,"jobId") } else { words_of(v,"id") }, about: id.clone(), format: words_of(v,"format"), phase: words_of(v,"phase"), frame: whole(v,"frame"), frames: whole(v,"frames"), path: words_of(v,"outputPath"), error: words_of(v,"error") }
+    let j = job_in(v); j.about = id.clone()
     if j.id == "" || j.format == "validate" || j.format == "seam" || j.format == "thumbnail" { return }; let new = true; let was = false
     for i in 0..t.jobs.len() { if t.jobs[i].id == j.id { new = false; was = t.jobs[i].over(); if j.format == "" { j.format = t.jobs[i].format.clone() }; if !was { t.jobs[i] = j.clone() } } }
     if new { t.jobs.push(j.clone()); if t.jobs.len() > 60 { t.jobs = t.jobs.slice(30,t.jobs.len()) }; if !j.over() { k.settled() } }

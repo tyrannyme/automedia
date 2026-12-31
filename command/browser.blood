@@ -64,7 +64,7 @@ fn load(url: str, part: str, whole: u64) needs { std.sys.Process, std.sys.Fs, st
         let full = false; while !full && (child.read_stdout_some(mut bytes) ?? 0) > 0 { at += std.sys.Fs.write_at(fd,at,bytes.view_of()) ?? { full = true; 0u64 }; bytes.clear() }
         if full { std.sys.IoChild.abort(move child); fail amiss("There is no room on the disk for the hidden browser.") }
         let out = std.sys.IoChild.close(move child)?; if at > from { tries = 1 }
-        if !(out.status is .Code(0)) { let l = out.stderr.trim().split("\n"); why = "The hidden browser could not be fetched. ${l[l.len()-1].trim()}" }
+        if !(out.status is .Code(0)) { let l = out.stderr.trim().split("\n"); let last = l[l.len()-1].trim().clone(); if last.starts_with("curl: (") { let q = last.split(") "); if q.len() > 1 { last = std.text.join(q.slice(1,q.len()),") ") } }; why = "The hidden browser could not be fetched. $last" }
     }
 }
 fn unpack(file: str, folder: str) needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed } {

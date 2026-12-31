@@ -55,7 +55,7 @@ fn answer(mut c:Client,status:str,data:str,failed:bool) {
 }
 
 fn mcp(mut store:automedia.library.Store,mut c:Client,req:Request)
-    needs {auto.formats.Reader,std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
+    needs {std.sys.Env, auto.formats.Reader,std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
     let message=std.json.Cursor.new(req.body)
     let method=message.field("method")?.as_str()?
     if message.get_field("id")?.is_none() { response(mut c,"202 Accepted","",""); return }
