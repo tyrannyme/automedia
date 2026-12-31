@@ -27,7 +27,11 @@ class Handler(BaseHTTPRequestHandler):
         gate.release.wait(100)
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.end_headers()
+        try:
+            self.end_headers()
+        except (BrokenPipeError, ConnectionResetError):
+            # Killing or canceling the renderer closes its pending request.
+            pass
 
     def log_message(self, *args):
         pass

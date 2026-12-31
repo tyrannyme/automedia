@@ -50,6 +50,9 @@ python3 command/tests/commands.py
 python3 command/tests/parity.py
 python3 command/tests/legacy.py
 python3 command/tests/viewers.py
+python3 command/tests/slow.py
+python3 command/tests/replacement.py
+python3 command/tests/fonts.py
 python3 command/tests/examples.py out/examples
 python3 command/tests/formats.py
 python3 command/tests/agents.py
@@ -81,6 +84,38 @@ python3 command/tests/agents.py
   answering successfully. This happened to one of twelve in a measured run.
   All twelve native processes exited normally.
 
+## Slow frames and live replacement
+
+Navigation, evaluation and frame capture each allow 1,800 seconds by
+default. Set `AUTOMEDIA_FRAME_TIMEOUT_SECONDS` to an integer from 1 to
+86,400 before starting the daemon. This is a per-command limit. A client
+waiting for validation, including the initial `startExport` call, must
+allow for a full frame. The 60-second socket deadline excludes pending
+jobs. A closed pipe, a detached renderer and an expired deadline have
+separate diagnostics. A silent 60-second server disconnect was not
+reproduced. Missing jobs and unreadable thumbnails now get explicit errors.
+
+With two render and two export slots, a test page held capture and a
+second page held validation for 63 seconds. Both returned successfully.
+The other requests finished while the pages were blocked.
+
+| Platform | 20 small PNG jobs | Killed browser detected | Cancellation | 2 s deadline |
+|---|---:|---:|---:|---:|
+| Linux | 10.88 s | 42 ms | 23 ms | 2.024 s |
+| Windows | 9.37 s | 43 ms | 27 ms | 2.074 s |
+
+Three demanding WebGL stills at 0.7 s on private copies finished in
+151.82, 156.29 and 348.92 seconds on Linux. The last took 158.66 seconds
+to answer the initial request including validation. The first two ran
+concurrently. Two further canvas stills matched exactly after setting the
+same fixed-width face as the reference still path. That path selects
+Monospace on Linux and Consolas on Windows. MP4 and WebM preserve the raw
+browser default, as verified against the reference video farm on Linux.
+
+Builds publish each executable by rename. On Linux a running daemon starts
+the same build via `/proc/self/exe` even after a replacement. A live daemon
+exported PNG and MP4 after both executable files changed inodes.
+
 ## Resource measurements
 
 Twelve connected relays after one successful list call each. Times include
@@ -98,16 +133,46 @@ Linux launch to first successful health check was 290 → 2 ms and daemon
 RSS 169 → 3 MiB. On Windows it was 532 → 527 ms and 133 → 5 MiB. A refused
 local connection can consume most of the Windows polling interval.
 
-Linux native files total 43,681,063 bytes, including a 2,906,624-byte
+Linux native files total 43,690,215 bytes, including a 2,915,776-byte
 executable, 31,251,648 bytes of runtime files and examples, the manifest,
-codec and notices. Windows has a 2,353,152-byte executable and a larger
+codec and notices. Windows has a 2,362,368-byte executable and a larger
 codec, about 46.7 MB total. These numbers exclude the matching source
 archives and browser cache. As a partial baseline the Linux Node shared
 library, node-av platform package and Playwright packages alone occupied
 65.7, 175.2 and 19.1 MB respectively. These dependencies can be shared
 with other applications. This is not a full installed studio comparison.
 
-## Whole exports
+## MP4 size and picture quality
+
+The software encoder uses x264 veryfast with adaptive quantization mode 3,
+strength 0.25 and chroma QP offset −3. The quality setting now interpolates
+both CRF and the rate ceiling. At the default 80 it selects CRF 13 and
+0.265 bits per pixel per frame with a one-second buffer, subject to the
+level limit and a 64 kbit/s floor. This keeps grain from consuming an
+unbounded share of the output.
+
+Two detailed Linux MP4s went from 36.372 to 14.101 MB and from 3.336 to
+1.693 MB with the new settings. The shipping build produced about 14.0
+and 1.7 MB. These sizes include container and any audio. For the comparison
+below, all encoders received identical captured JPEGs. Sizes compare native
+silent MP4 to the reference NVENC video stream without container overhead.
+PSNR uses all YUV420 samples after conversion to limited-range BT.709.
+
+| Clip | Native / reference bytes at 80 | PSNR dB at 80, reference → native |
+|---|---:|---:|
+| Detailed, long | 1.014 | 45.46 → 44.91 |
+| Detailed, short | 0.991 | 46.01 → 44.98 |
+| Opener | 1.107 | 58.73 → 58.72 |
+| Kinetic | 0.991 | 60.11 → 58.83 |
+
+All four native files grew at each tested setting (1, 20, 40, 60, 70, 80,
+90, 100). The 32 size ratios ranged from 0.835 to 1.141. Opener chroma
+PSNR rose from 63.86/63.51 to 65.61/65.29 dB. Three adjacent frames
+viewed at 300% showed cleaner edges on fading letters. The rate limit
+cost detail on the other clips. These ratios apply to the tested Linux
+NVENC path. Windows software fallback sizes can differ.
+
+## Whole exports before MP4 rate tuning
 
 ```sh
 for mode in node native; do
@@ -157,7 +222,7 @@ used NVENC. The third encode is the reference forced to software.
 | Kinetic 60 | 2.491 → 2.863 | 680 → 587 | .419/.368/.399 | .507/.350/.391 | 1.081/.866/.978 |
 | Beat 60 | 2.877 → 3.505 | 2,280 → 1,920 | .703/.370/.350 | .857/.332/.317 | 1.542/.537/.528 |
 
-The final x264 settings use veryfast, adaptive quantization mode 3 at
+The original x264 settings used veryfast, adaptive quantization mode 3 at
 strength 0.25 and chroma QP offset −3. Trials included disabling AQ,
 standard AQ at low strength, animation tuning and superfast. Both chroma
 planes improved on every clip. Luma error increased against NVENC on three.
@@ -220,6 +285,7 @@ The last marker read (6,128,239,128) for frame 5 and the outer corner was clear.
 
 ```sh
 (cd command && blood build automedia.codec_probe.main -o ../out/encode)
+python3 command/tests/rate.py out/encode out/codecs/linux/ffmpeg
 python3 command/tests/codec-bundle.py linux out
 bash command/build-codecs linux out/codecs
 DECODE_FFMPEG="$PWD/out/ffmpeg" python3 command/tests/codecs.py out/frames out/encode out/codecs/linux/ffmpeg out
