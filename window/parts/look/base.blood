@@ -75,11 +75,13 @@ pub enum Do {
     pub alt: bool = false
     pub clicks: u32 = 0
     pub keyed: Keyed = .No
+    of: ui.Id = ui.NO_KEY       // the thing it came to, which goes down under it
 }
 @derive(Copy, Eq) pub enum Side { Below, Above, Right, Left }
 pub enum Act {
     Over { id: ui.Id, tip: str, side: Side, at: ui.Rect }
     Out { id: ui.Id }
+    Off { id: ui.Id, tip: str, side: Side }
     Open { menu: u32, from: ui.Id, side: Side }
     Window { what: u32 }
     Find { text: str }
@@ -130,6 +132,7 @@ pub struct Bar {
     pub mark: auto.look.icon.Mark
     pub color: ui.Color              // auto.look.color.tool("automodel")
     pub home: u32 = 0                // the way back out of what is open, before the places: "All packs". Not shown while its command is on
+    pub back: u32 = 0                // the nearer way back already shown in the work, in place of home for navigation
     pub reopen: u32 = 0              // Forward runs this command, by default the active place
     pub item: Option<u64> = .None    // reopen this particular item with Do.Nth
     pub fold: u32 = 0                // closes an open custom panel; beside supplies its own

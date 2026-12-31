@@ -10,11 +10,12 @@ const CUT: u32 = 60; const TWICE: u32 = 61; const DELETE: u32 = 62; const CLOSE_
 const IS_IMAGE: u32 = 70; const IS_FILM: u32 = 71; const IS_SOUND: u32 = 72
 const NEW: u32 = 80; const COPY: u32 = 82; const RENAME: u32 = 83; const THROW: u32 = 84; const FIRST: u32 = 85; const SAVE: u32 = 86; const BRING: u32 = 87; const TRASH: u32 = 88; const CONNECT: u32 = 89
 const NEWEST: u32 = 90; const BY_NAME: u32 = 91; const MY_ORDER: u32 = 92; const ENTER: u32 = 93; const EVERY: u32 = 94; const LEFT: u32 = 95; const RIGHT: u32 = 96; const UP: u32 = 97; const DOWN: u32 = 98; const LOOK_FOR: u32 = 99
+const SIZES: u32 = 130                   // and the two after it: larger, smaller, as usual
 // Buttons in boxes and lines. They are no commands.
 const SEND: u32 = 100; const CANCEL: u32 = 101; const AGAIN: u32 = 102; const STOP: u32 = 103; const NAMED: u32 = 104; const NOT_NAMED: u32 = 105; const MARK_NAME: u32 = 106; const MARK_BIN: u32 = 107; const SHOW_NEWS: u32 = 108
 const WRITE_BACK: u32 = 110; const DONE: u32 = 111; const REOPEN: u32 = 112; const UNSAY: u32 = 113; const CLOSE_REMARK: u32 = 114; const MAKE: u32 = 115; const SHOW_LAST: u32 = 125; const WAYS: u32 = 126; const PLAY_FILE: u32 = 116; const SHOW_FILE: u32 = 117; const COPY_PATH: u32 = 118; const PLAY_LAST: u32 = 119; const HEAR: u32 = 109; const KEEP_NOW: u32 = 127
 // What only this window's own parts send.
-const TAPE: u32 = 200; const STAGE: u32 = 201; const OPEN: u32 = 202; const HALL: u32 = 203; const LOOKED: u32 = 204; const WORDS: u32 = 206; const NAMING: u32 = 207; const READ: u32 = 208; const FORMAT: u32 = 209; const QUALITY: u32 = 210; const MADE: u32 = 211; const SIZE: u32 = 212
+const TAPE: u32 = 200; const STAGE: u32 = 201; const OPEN: u32 = 202; const HALL: u32 = 203; const LOOKED: u32 = 204; const WORDS: u32 = 206; const NAMING: u32 = 207; const READ: u32 = 208; const FORMAT: u32 = 209; const QUALITY: u32 = 210; const MADE: u32 = 211
 const V_NAME: u32 = 220; const V_WIDE: u32 = 221; const V_HIGH: u32 = 222; const V_FPS: u32 = 223; const V_LONG: u32 = 224; const V_GROUND: u32 = 225; const V_CLEAR: u32 = 226
 const L_NAME: u32 = 230; const L_START: u32 = 231; const L_LONG: u32 = 232; const L_RATE: u32 = 233; const L_LOUD: u32 = 234
 const KNOB: u32 = 400                    // and one for each value the composition offers
@@ -76,6 +77,7 @@ struct Auto {
     wall: bool = false                   // it is on the screen
     hall: auto.wall.Wall = auto.wall.Wall {}
     size: f32 = auto.look.size.TILE      // how big the pictures on the wall are, as the person likes them
+    apart: Option<f32> = .None           // the page "New" hangs, laid out for a window this wide
     looked: str = ""
     sort: u32 = NEWEST
     examples: Vec<(str,str,str)> = []       // what a new one can begin with: its id, its name, and what it is
@@ -114,8 +116,12 @@ struct Auto {
     panel: u32 = 0
     last_panel: u32 = VALUES             // what the panel shows while it slides away
     tools: bool = false
-    went: Option<(f32,f32,f32)> = .None // the stage was left for the wall: its picture still stands there, and travels as soon as the wall hangs
+    went: Option<(f32,f32,f32,f32)> = .None // the stage was left for the wall: its picture still stands there, and travels as soon as the wall hangs
     went_for: u64 = 0                   // so many times round
+    trip: Trip = .None                  // a picture travels between the wall and the stage,
+    into: Option<ui.ImageId> = .None    // turns into this one on the way
+    end: ui.Id = ui.NO_KEY              // and lands there
+    up: auto.look.Goes = auto.look.Goes {}       // how much of the drawn picture shows over the wall's one
     leaves: bool = false                 // the wall was left for what is open: its picture travels
     typed: str = ""                      // the letters of the word that may be on its way
     typed_from: Option<Before> = .None
@@ -173,7 +179,10 @@ fn Auto.goes_back(mut t: Auto) { if t.wall { t.wall = false; t.leaves = !t.fresh
 fn Auto.to_wall(mut t: Auto, mut k: auto.look.Look) {
     let leaves = !t.wall; t.wall = true; t.tape.playing = false; t.keeps_words(mut k); t.reading = ""; t.hall.choose_none(); if t.nth() is .Some(i) { t.hall.last = .Some(t.rows[i].n) }
     t.hangs(); if t.hall.last is .Some(n) { t.seek = .Some(n); t.hall.choose(n,false,false); t.hall.choose_none() }     // the arrow keys begin there
-    if leaves && !k.cuts && !k.still && !k.by_keys() { if t.open is .Some(o) { t.went = t.square(k,o); t.went_for = 0 } }
+    if leaves && !k.cuts && !k.by_keys() && t.zoom <= 1.0 { if t.open is .Some(o) {
+        // still on its way there, it turns round where it is
+        if t.trip == .In && !k.landed(t.end) { let from = t.end; t.flies_home(mut k,o,from) } else { t.went = .Some(fit(o,k.work_wide(t.panel != 0,true),k.h-auto.look.size.BAR-t.tape_tall(k))); t.went_for = 0 }
+    } }
 }
 /// Something is in the hand: what comes in waits.
 fn Auto.held(t: Auto) -> bool { t.tape.held() || t.pull is .Some(_) }
@@ -193,8 +202,8 @@ fn Auto.take(mut t: Auto, mut k: auto.look.Look, move o: Open) {
         // the time comes or goes in sight only from one picture to the next, and not for a key
         if t.wall || t.open is .None || k.by_keys() { t.bar = auto.look.goes(if o.still() { 0.0 } else { 1.0 }) }
         t.keeps_words(mut k); let old = t.tape.clone(); if !(o.still() && t.bar.is > 0.0) { t.gone = .None } else if t.gone is .None { t.gone = .Some(old.clone()) }; t.tape = auto.time.Time { loops: old.loops, all: old.all }
-        if t.from_new is .Some(q) { if t.thumbs.get_cloned(q) is .Some(p) { let n = t.number_of(o.id); let _ = t.thumbs.remove(q); t.thumbs.insert(n,p); if t.wall { let from = t.hall.spot(hall_id(),q); t.flies(mut k,o,from,small_id()) } } }
-        else if t.wall { if t.numbers.get_cloned(o.id) is .Some(n) { let from = t.hall.spot(hall_id(),n); t.flies(mut k,o,from,small_id()) } }
+        if t.from_new is .Some(q) { if t.thumbs.get_cloned(q) is .Some(p) { let n = t.number_of(o.id); let _ = t.thumbs.remove(q); t.thumbs.insert(n,p); if t.wall { let from = t.hall.spot(hall_id(),q); t.flies_in(mut k,o.id,from) } } }
+        else if t.wall { if t.numbers.get_cloned(o.id) is .Some(n) { let from = t.hall.spot(hall_id(),n); t.flies_in(mut k,o.id,from) } }
         t.picked = ""; t.reading = ""; t.draft = .None; t.pull = .None; t.zoom = 1.0; t.cx = 0.5; t.cy = 0.5; t.made.clear(); t.made_at = .None; t.format = ""; t.begun = .None; t.job = ""; t.all_ways = false; t.wall = false; t.fresh = false; t.from_new = .None; t.half = false; t.late = false; k.settled()
         if t.panel == EXPORT { t.asks_made(o.id) }
     }
@@ -357,10 +366,10 @@ fn Auto.settles(mut t: Auto, mut k: auto.look.Look) -> bool {
     let news = false
     if t.went is .Some(_) {
         t.went_for += 1; news = true; if !t.wall || t.went_for > 4 { t.went = .None }
-        else if t.went_for == 4 { if t.open is .Some(o) { if t.numbers.get_cloned(o.id) is .Some(n) { let to = t.hall.spot(hall_id(),n); t.flies(mut k,o,went_id(),to) } } }
+        else if t.went_for == 4 { if t.open is .Some(o) { t.flies_home(mut k,o,went_id()) } }
     }
     if t.begins_on(mut k) { news = true }
-    if t.leaves { t.leaves = false; if t.open is .Some(o) { if t.numbers.get_cloned(o.id) is .Some(n) { let from = t.hall.spot(hall_id(),n); t.flies(mut k,o,from,small_id()) } } }
+    if t.leaves { t.leaves = false; if t.open is .Some(o) { if t.numbers.get_cloned(o.id) is .Some(n) { let from = t.hall.spot(hall_id(),n); t.flies_in(mut k,o.id,from) } } }
     if t.draft is .Some(d) { if !k.has_focus(field_of(d.id)) { let (id,text) = (d.id,d.text.clone()); t.draft = .None; t.enters(mut k,id,text); news = true } }
     if t.out == 0 && t.due.len() > 0 { let w = t.due[0]; t.due = t.due.slice(1,t.due.len()); t.turns_back(mut k,w); news = true }
     if t.old_rows && !t.asking_rows { t.old_rows = false; t.asking_rows = true; t.call(.Rows,"windowLibrary","{}") }
@@ -413,7 +422,6 @@ impl auto.look.Tool for Auto {
                 TAPE => { let h = t.tape.touch(mut k,touch); t.heard(mut k,h) }
                 STAGE => t.staged(mut k,touch)
                 HALL => t.hung(mut k,touch)
-                SIZE => if touch.hand is .Down || touch.hand is .Drag { t.size = std.f32.round(auto.look.size.TILE_MIN+touch.share()*(auto.look.size.TILE_MAX-auto.look.size.TILE_MIN)) }
                 _ => t.pulls(mut k,id,touch)
             }
             .Nth { id, n } => match id {
@@ -512,6 +520,7 @@ fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
     if k.by_key { if !t.wall { if t.keeps_typing(mut k,id) { return }; t.lettered(k,id) } }
     if t.runs_newer(mut k,id) { return }
     if id >= TIME && id < TIME+auto.time.MANY { let _ = t.tape.run(TIME,id); if id == TIME+auto.time.LAYERS { t.fills() }; return }
+    if t.wall && t.hall.run(SIZES,id) { return }
     match id {
         UNDO => { t.turns_back(mut k,.Back); return }
         REDO => { t.turns_back(mut k,.Again); return }

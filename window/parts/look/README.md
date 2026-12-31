@@ -58,6 +58,12 @@ Give the open page a `Bar.home` command. The bar shows its name beside the back 
 Use the same command to return to the list or search that opened the page. Keep the query
 in the tool. The window remembers the scroll position. At the root, omit `home`.
 
+If the work already shows the way back, give `Bar.back` that same command.
+For example, with `home: PACKS, back: RESULTS`, the title bar still leads to all packs.
+The mouse and keyboard return to the search results, just like the button in the work.
+You can omit `home` to keep the title bar unchanged while searching. When `back` is zero,
+Back follows `home` as usual.
+
 Forward runs the place that was active when you left. If opening an item takes another
 command, set `reopen` on that item's bar. For example, `home: PACKS, reopen: OPEN, item: .Some(pack.id)`
 returns with `Do.Nth { id: OPEN, n: pack.id }`. Use a stable number so a new sort cannot select

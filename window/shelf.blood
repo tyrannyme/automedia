@@ -84,7 +84,7 @@ fn said_before(s: std.json.Value) -> Saying { let x = number(s,"x").to_f32(); Sa
 fn Auto.remembers(mut t: Auto, text: str) -> str {
     let v = std.json.Value.parse(text) ?? .Null; if v is .Null { return "" }
     t.tape.loops = automedia.library.flag(v,"loops"); t.tape.all = automedia.library.flag(v,"all"); t.loud = part(v,"loud") != yes_json(false); t.tools = automedia.library.flag(v,"tools")
-    let sort = whole(v,"sort").to_u32(); if sort == BY_NAME || sort == MY_ORDER { t.sort = sort }; let size = number(v,"size").to_f32(); if size >= auto.look.size.TILE_MIN && size <= auto.look.size.TILE_MAX { t.size = size }
+    let sort = whole(v,"sort").to_u32(); if sort == BY_NAME || sort == MY_ORDER { t.sort = sort }; let size = number(v,"size").to_f32(); if size >= auto.wall.LEAST && size <= auto.wall.MOST { t.size = size; t.hall.size = size }
     for x in list_in(v,"words") { t.drafts.push((words_of(x,"of"),said_before(x))) }
     if automedia.library.flag(v,"wall") { return "" }; t.was = v.clone(); words_of(v,"open")
 }

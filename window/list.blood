@@ -8,6 +8,7 @@ fn Auto.all_commands(t: Auto) -> Vec<auto.look.Command> {
     if t.trouble is .Some(_) { broken = true }
     let _ = w; let at = t.nth() ?? 0; let chosen = t.hall.chosen.len(); let gone = t.trash is .Some(_) || t.fresh; let layer = "Click a layer first."; let one = "Click the round box on a picture first."
     let l: Vec<auto.look.Command> = []
+    if t.wall { for c in t.hall.commands(SIZES) { l.push(c.clone()) } }
     for c in t.tape.commands(TIME) { let q = c.clone(); q.away = film.clone(); q.off = q.off || none || still; if q.id == TIME+auto.time.REPEAT { q.key = "R"; q.tip = "Start over at the end" }; if q.id == TIME+auto.time.LAYERS { q.key = "L"; q.tip = "Each layer on a row of its own" }; l.push(q) }
     let more: Vec<auto.look.Command> = [
         auto.look.Command { id: SOUND, name: if t.loud { "Sound off" } else { "Sound on" }, key: "Shift M", icon: if t.loud { auto.look.icon.SOUND } else { auto.look.icon.SILENT }, group: "Time", on: !t.loud, away: film.clone(), off: !sounds }
@@ -83,7 +84,7 @@ fn Auto.menus_of(t: Auto, k: auto.look.Look, which: u32) -> Vec<auto.look.Item> 
         M_FILE => { let l = [k.item(NEW), k.item(BRING)]; if !t.wall { l.append_move([bar.clone(), k.item(ADD), k.item(FILES), bar.clone(), k.item(SAVE), k.item(EXPORT)]) }; l.push(bar.clone()); l.push(k.item(CONNECT)); if !(t.newer.state is .None) { l.push(k.item(UPDATES)) }; l }
         M_CHANGE => { let l = [k.item(UNDO), k.item(REDO), bar.clone()]; if t.wall { l.push(k.item(EVERY)) } else { l.push(k.item(DESELECT)) }; l.push(k.item(TRASH)); l }
         M_TIME => [k.item(TIME+auto.time.PLAY), k.item(TIME+auto.time.REPEAT), k.item(SOUND), bar.clone(), k.item(TIME+auto.time.BACK), k.item(TIME+auto.time.ON), k.item(TIME+auto.time.BEFORE), k.item(TIME+auto.time.AFTER), k.item(TIME+auto.time.START), k.item(TIME+auto.time.END), bar.clone(), k.item(MARK), bar.clone(), k.item(TIME+auto.time.CLOSER), k.item(TIME+auto.time.FURTHER), k.item(TIME+auto.time.WHOLE)]
-        M_VIEW => if t.wall { [k.item(LIBRARY), k.item(LAST), bar.clone(), k.item(NEWEST), k.item(BY_NAME), k.item(MY_ORDER), bar.clone(), k.item(auto.look.FULL)] }
+        M_VIEW => if t.wall { [k.item(LIBRARY), k.item(LAST), bar.clone(), k.item(NEWEST), k.item(BY_NAME), k.item(MY_ORDER), bar.clone(), k.item(SIZES), k.item(SIZES+1), k.item(SIZES+2), bar.clone(), k.item(auto.look.FULL)] }
             else { let l = [k.item(LIBRARY), k.item(BEFORE), k.item(AFTER), k.item(LAST), bar.clone(), k.item(VALUES), k.item(REMARKS), k.item(TOOLS)]; if t.tape.layers.len() > 0 { l.push(k.item(TIME+auto.time.LAYERS)) }; l.append_move([bar.clone(), k.item(PICTURE), k.item(REAL), k.item(auto.look.FULL)]); l }
         M_EDIT | M_LAYER => { let l = [k.item(CUT), k.item(TWICE), k.item(NAME), k.item(MUTE), bar.clone(), k.item(DELETE), k.item(CLOSE_GAP)]; if which == M_EDIT { l.push(bar.clone()); l.push(k.item(DESELECT)) } else { l.push(bar.clone()); l.push(k.item(SAY)); l.push(k.item(VALUES)) }; l }
         M_PART => [auto.look.Item { id: MARK_NAME, name: "Rename this part…", icon: auto.look.icon.WRITE }, auto.look.Item { id: MARK_BIN, name: "Take its name away", icon: auto.look.icon.CLOSE }, bar.clone(), k.item(MARK), k.item(SAY)]
@@ -92,7 +93,7 @@ fn Auto.menus_of(t: Auto, k: auto.look.Look, which: u32) -> Vec<auto.look.Item> 
         M_TILE => if t.trash is .Some(_) || t.fresh { [k.item(ENTER)] } else { [k.item(ENTER), bar.clone(), k.item(COPY), k.item(RENAME), k.item(FIRST), t.what_it_is(), bar.clone(), k.item(THROW)] }
         M_HALL => { let l: Vec<auto.look.Item> = if t.wall { [k.item(ENTER), bar.clone()] } else { [k.item(SAY), k.item(APPROVE), bar.clone()] }; for id in [COPY,RENAME,FIRST] { l.push(k.item(id)) }; l.push(t.what_it_is()); if t.wall { l.push(k.item(LOOK_FOR)) }; l.push(bar.clone()); l.push(k.item(THROW)); if t.wall { l.push(bar.clone()); for id in [LEFT,RIGHT,UP,DOWN] { l.push(k.item(id)) } }; l }
         M_KIND => [k.item(IS_IMAGE), k.item(IS_FILM), k.item(IS_SOUND)]
-        M_WALL => [k.item(NEWEST), k.item(BY_NAME), k.item(MY_ORDER)]
+        M_WALL => [k.item(NEWEST), k.item(BY_NAME), k.item(MY_ORDER), bar.clone(), k.item(SIZES), k.item(SIZES+1), k.item(SIZES+2)]
         _ => []
     }
 }

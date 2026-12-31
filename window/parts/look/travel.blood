@@ -12,6 +12,8 @@ fn travel_key(ev: ui.engine.HostEvent, mac: bool) -> i32 {
     0
 }
 
+fn Bar.back_command(b: Bar) -> u32 { if b.back != 0 { b.back } else { b.home } }
+
 @derive(Copy, Eq) struct Page { home: u32 = 0, reopen: u32 = 0, item: Option<u64> = .None }
 struct Visit { page: Page, lists: Vec<Scrolled> }
 struct Trail { here: Page = Page {}, started: bool = false, ahead: Vec<Page> = [], visits: Vec<Visit> = [] }
@@ -69,7 +71,7 @@ fn Opened.travel<T: Tool>(mut o: Opened<T>, direction: i32) needs { ui.WindowHos
         for c in o.app.look.commands { if o.scene.rect_of(panel.child("fold${c.id}")) is .Some(_) { fold = c.id; break } }
         if fold == 0 { return }
     }
-    let act = b.home; let item: Option<u64> = .None
+    let act = b.back_command(); let item: Option<u64> = .None
     if fold != 0 { if direction > 0 { return }; act = fold }
     else if direction > 0 {
         let n = o.trail.ahead.len(); if n == 0 { return }

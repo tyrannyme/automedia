@@ -5,16 +5,38 @@ fn stage_id() -> ui.Id { auto.look.work().child("stage") }
 /// Words that are there already: the cursor stands after them.
 fn words_put(mut k: auto.look.Look, s: str) -> auto.look.Text { let t = auto.look.Text.of(s); let _ = t.edit(mut k,WORDS,.Go { at: s.len(), keep: false }); t }
 /// The square the wall's picture fills on the stage: as big as the picture's longer side.
-fn small_id() -> ui.Id { stage_id().child("small").child("i") }
-/// The wall's picture travels to the stage, or back. The kit can't yet take it to a place that is partly outside the window,
-/// where the square round a wide picture is: such a one stands there at once.
-fn Auto.flies(t: Auto, mut k: auto.look.Look, o: Open, from: ui.Id, to: ui.Id) { if t.square(k,o) is .Some(_) { let _ = k.fly(t.thumb_of(o.id),from,to) } }
-fn Auto.square(t: Auto, k: auto.look.Look, o: Open) -> Option<(f32,f32,f32)> {
-    let h = k.h-auto.look.size.BAR-t.tape_tall(k); let (_,_,a,b) = fit(o,k.w,h); let side = std.num.max<f32>(a,b); if side > h || side > k.w { return .None }
-    .Some((std.f32.round((k.w-side)*0.5),std.f32.round((h-side)*0.5),side))
-}
+fn small_id() -> ui.Id { stage_id().child("small").child("in").child("i") }
+/// The square round a picture that stands at `at`.
+fn round_of(at: (f32,f32,f32,f32)) -> (f32,f32,f32,f32) { let (x,y,a,b) = at; let side = std.num.max<f32>(a,b); (x+(a-side)*0.5,y+(b-side)*0.5,side,side) }
 /// The picture appears once the wall's one has landed, or it would be there twice.
-fn landed(k: auto.look.Look) -> f32 { if k.landed(small_id()) { 1.0 } else { 0.0 } }
+fn landed(k: auto.look.Look) -> f32 { if k.landed(small_id()) && k.landed(went_id()) { 1.0 } else { 0.0 } }
+
+/// Which way a picture travels between the wall and the stage.
+@derive(Copy, Eq) enum Trip { None, In, Home }
+/// The wall's picture travels to the stage, and turns into the moment the composition stands at. Looked at from near, that is just there.
+fn Auto.flies_in(mut t: Auto, mut k: auto.look.Look, id: str, from: ui.Id) {
+    let cover = t.thumb_of(id); if t.zoom > 1.0 || cover.is_none() { return }
+    // turned round halfway it goes back to where it came from
+    let to = if t.trip == .Home && !k.landed(from) { went_id() } else { small_id() }
+    let _ = k.fly(cover,from,to,1.0,1.0); t.trip = .In; t.into = .None; t.end = to
+}
+/// The moment it stood at travels to its place on the wall, and turns into the picture that hangs there.
+fn Auto.flies_home(mut t: Auto, mut k: auto.look.Look, o: Open, from: ui.Id) {
+    let .Some(n) = t.numbers.get_cloned(o.id) else { return }; let to = t.hall.spot(hall_id(),n)
+    if t.shown.is_none() || t.trouble is .Some(_) { let _ = k.fly(t.cover_of(n),from,to,1.0,1.0) } else { let _ = k.fly(t.shown,from,to,1.0,o.w.to_f32()/o.h.to_f32()) }
+    t.trip = .Home; t.into = .None; t.end = to
+}
+/// Once each time round: what travels turns into what is there, as soon as that is there. If it has landed by then, it does so on the stage.
+fn Auto.fades(mut t: Auto, mut k: auto.look.Look) -> bool {
+    if t.trip != .None && k.landed(t.end) { t.trip = .None; t.into = .None }; let .Some(o) = t.open else { return false }
+    let there = !t.shown.is_none() && t.trouble is .None && !o.empty()
+    if t.trip != .None {
+        let (is,w,h) = if t.trip == .Home { (t.thumb_of(o.id),1.0f32,1.0f32) } else if there { (t.shown,o.w.to_f32(),o.h.to_f32()) } else { (ui.ImageId.none(),0.0f32,0.0f32) }
+        if !is.is_none() && t.into != .Some(is) { t.into = .Some(is); k.fly_into(is,w,h) }
+    }
+    let was = t.up.is; if !there { t.up = auto.look.goes(0.0) } else if t.trip != .None || t.wall { t.up = auto.look.goes(1.0) } else if was < 1.0 { let _ = t.up.to(mut k,1.0,auto.look.time.COME,true) }
+    t.up.is != was
+}
 fn Auto.thumb_of(t: Auto, id: str) -> ui.ImageId { if t.numbers.get_cloned(id) is .Some(n) { t.cover_of(n) } else { ui.ImageId.none() } }
 fn ask_id() -> ui.Id { auto.look.ask_words(stage_id().child("ask at"),"ask") }
 
@@ -70,15 +92,17 @@ fn Auto.stage(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32, 
         let some = t.open is .Some(_); let o = t.open ?? Open { id: "" }; let (x,y,a,b) = t.stands(o,w,free)
         let shows = some && !t.shown.is_none() && t.trouble is .None; let small = t.thumb_of(o.id)
         // where the wall's picture lands when it is opened. Until the browsers have drawn the first one, it stands there
-        if some { let side = std.num.max<f32>(a,b); v.col("small",ui.Box { w: .Fixed(w), h: .Fixed(free), align: .Center, justify: .Center }) { mut v =>
-            if !shows && t.trouble is .None && !o.empty() && !small.is_none() { let there = v.style(ui.Style { opacity: landed(k) }); v.image_styled("i",ui.Size { w: side, h: side },small,there) } else { v.spacer("i",.Fixed(side),.Fixed(side)) }
+        if some { let round = round_of((x,y,a,b)); let side = round.2; anywhere(mut v,"small",round,w,h) { mut v =>
+            // it goes only once the other one is whole: two halves over each other would let the ground through
+            let under = if shows { std.num.clamp((0.95-t.up.is)/0.35,0.0,1.0) } else { 1.0 }
+            if under > 0.0 && t.trouble is .None && !o.empty() && !small.is_none() { let there = v.style(ui.Style { opacity: landed(k)*under }); v.image_styled("i",ui.Size { w: side, h: side },small,there) } else { v.spacer("i",.Fixed(side),.Fixed(side)) }
         } }
-        if shows { anywhere(mut v,"picture",(x,y,a,b),w,h) { mut v => let there = v.style(ui.Style { opacity: landed(k) }); v.image_styled("i",ui.Size { w: a, h: b },t.shown,there) } }
+        if shows { anywhere(mut v,"picture",(x,y,a,b),w,h) { mut v => let there = v.style(ui.Style { opacity: landed(k)*std.num.min<f32>(1.0,t.up.is/0.6) }); v.image_styled("i",ui.Size { w: a, h: b },t.shown,there) } }
         else if t.trouble is .Some(q) { let (title,why,then) = q.words(); wrong(mut v,title,why,then,w) }
         else if !some || o.empty() || small.is_none() {
             v.col("wait",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => auto.look.words(mut v,"t",if some && o.empty() { "Nothing is in it yet" } else if some && t.browser is .Some(_) { t.fetching() } else if some { "Drawing the first picture…" } else { "Opening…" },auto.look.type.HINT,auto.look.color.soft()) }
         } else if !shows && t.browser is .Some(_) { v.col("wait",ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 90.0 } }) { mut v => auto.look.words(mut v,"t",t.fetching(),auto.look.type.HINT,auto.look.color.soft()) } }
-        if some { auto.look.touched(mut v,k,STAGE) }
+        if some { auto.look.touched(mut v,k,STAGE,true) }
         // files are held over it
         if some && t.over is .Some(_) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(4.0,4.0,w-8.0,h-8.0), fill: ui.Color.clear(), radius: 6.0, border_w: 2.0, border_color: auto.look.color.text() }) }
         if !some { return }

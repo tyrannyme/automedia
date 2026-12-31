@@ -260,7 +260,7 @@ fn Live.starts(mut l: Live, t: f64, loud: bool) needs { auto.audio.Device } {
 
 /// Puts up the picture that is due, and says what comes next.
 fn Live.pictures(mut l: Live, mut w: auto.look.Opened<Auto>, paint: std.sync.Channel<u8>, unpack: std.sync.Channel<u8>, reel: std.sync.Mutex<Reel>) needs { ui.WindowHost } {
-    if w.app.tool.open is .None || w.app.tool.turn != l.turn { return }
+    if w.app.tool.open is .None || w.app.tool.turn != l.turn || w.app.tool.trip == .Home { return }       // what flies home stays as it is
     let at = w.app.tool.at(); let on = w.app.tool.tape.playing; let again = w.app.tool.tape.loops; let still = if w.app.tool.open is .Some(o) { o.still() } else { true }
     let need: Vec<u64> = if still || w.app.tool.wall { [] } else { w.app.tool.tape.wants(8) }; let given = std.mem.replace(mut l.given,[])
     let was = w.app.tool.shown_at; let half = false; let film = l.film; let painters = l.painters
@@ -296,7 +296,7 @@ fn Live.round(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channe
     while came.try_recv() is .Ok(c) { l.hear(mut w,chores,move c) }
     l.files(mut w)
     if w.app.tool.wall { if w.place(hall_id()) is .Some(r) {
-        if w.app.tool.hall.stands(.Some(r)) { w.changed() }; if w.app.tool.sizes(r.w) { w.changed() }
+        w.app.tool.sizes(r.w); if w.app.tool.hall.tick(mut w.app.look,hall_id(),.Some(r)) { w.changed() }
         if w.app.tool.seek is .Some(n) { w.app.tool.seek = .None; w.app.tool.hall.show(mut w.app.look,hall_id(),n); w.changed() }
         if w.app.look.now-l.looked >= 300000000 { l.looked = w.app.look.now; w.app.tool.sees(w.app.look,r.w) }
     } }
@@ -305,7 +305,7 @@ fn Live.round(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channe
     l.loads(mut w,tunes,paint,reel); l.clock(mut w,reel)
     if w.app.tool.bars(mut w.app.look) { w.changed() }
     if !w.app.tool.wall { let wide = w.app.look.w; if w.app.tool.tape.tick(mut w.app.look,wide) { w.changed() } }
-    l.pictures(mut w,paint,unpack,reel)
+    l.pictures(mut w,paint,unpack,reel); if w.app.tool.fades(mut w.app.look) { w.changed() }
     for _ in 0..12u64 {
         let .Ok(s) = seen.try_recv() else { break }
         match move s {

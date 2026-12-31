@@ -55,7 +55,7 @@ def disk(folder, library):
     kept.mkdir()
     (kept / "in the way").touch()
     w = job.window(folder, library, "disk", ["key S", "type Make it warmer", "wait 6500", "see Your words are still here", "tap Try saving again", "wait 600", "see Your words are still here",
-        "shot " + str(folder / "said.png"), "wait 9000", "wait 9000", "wait 9000", "gone Your words are still here", "see Make it warmer"])
+        "shot " + str(folder / "said.png"), "wait 9000", "wait 4000", "gone Your words are still here", "see Make it warmer"])
     job.until((folder / "said.png").exists)
     (kept / "in the way").unlink()
     kept.rmdir()
