@@ -107,3 +107,21 @@ test "only fingers give past the end and Ctrl stops a coast without zoom" {
     s.roll = 1.0; let span = s.span(); t.ctrl = true; t.rolls = true; t.wheel = 30.0
     let _ = s.touch(mut k,t); assert s.roll == 0.0 && s.span() == span
 }
+test "a clip follows its id across a new pick and a reorder and Escape leaves other edits alone" {
+    let t = film(48.0); t.packs = false; t.changed(); t.go(15.0); let k = look()
+    let y = t.rows_top()+5.0; let x = t.x(16.0); t.chosen = .Some(2)
+    let _ = t.touch(mut k,hand(.Down,x,y))
+    t.chosen = .Some(1); t.things = [t.things[1].clone(),t.things[0].clone()]
+    let h = t.touch(mut k,hand(.Drag,x+60.0,y)); assert t.apply(h)
+    assert t.things[0].from > 14.5 && t.things[1].from < 5.0
+    t.things[1].name = "New"; let back = t.back(); assert t.apply(back)
+    assert t.things[1].name == "New" && std.f64.abs(t.things[0].from-14.4) < 0.001
+}
+test "a renamed part with a stable id follows its new slot and a deleted part cancels" {
+    let t = film(48.0); let k = look(); t.cuts_move = true; t.parts[1].id = 9; t.go(12.0)
+    let x = t.x(12.0); let _ = t.touch(mut k,hand(.Down,x,4.0))
+    t.parts = [Part { name: "New", id: 9, from: 12.0, to: 48.0 }]
+    let h = t.touch(mut k,hand(.Drag,x+40.0,4.0))
+    assert h is .Drag { what: .Part { n: 0 }, at: _, layer: _, stage: .Begins }
+    t.parts.clear(); assert t.touch(mut k,hand(.Up,x+40.0,4.0)) is .Nothing && !t.held()
+}

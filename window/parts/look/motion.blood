@@ -70,7 +70,11 @@ pub fn Look.by_keys(k: Look) -> bool { k.keys }
 /// How much of the window's foot the answers and the tools take. Keep the work above it: they stand higher in a narrow window.
 pub fn Look.foot(k: Look) -> f32 { k.moves.foot }
 /// How much of the panel stands in the window now, in points.
-pub fn Look.panel_shows(k: Look, open: bool) -> f32 { if k.cuts || k.moves.shows is .None { if open { k.panel } else { 0.0 } } else { std.f32.round(k.panel*k.moves.panel.is) } }
+pub fn Look.panel_shows(k: Look, open: bool) -> f32 { let w = k.panel_wide(); if k.cuts || k.moves.shows is .None { if open { w } else { 0.0 } } else { std.f32.round(w*k.moves.panel.is) } }
+/// How wide the panel is when it is open: as wide as they pulled it, and the whole window where that would leave no room for the work.
+pub fn Look.panel_wide(k: Look) -> f32 { if k.w-k.panel < auto.look.size.WORK_MIN { k.w } else { k.panel } }
+/// How wide the work is once the panel stands still.
+fn Look.settled_wide(k: Look) -> f32 { if k.moves.shows == .Some(true) { k.w-k.panel_wide() } else { k.w } }
 /// The panel is on its way in or out.
 pub fn Look.panel_moves(k: Look) -> bool { !k.cuts && k.moves.shows is .Some(_) && k.moves.panel.is > 0.0 && k.moves.panel.is < 1.0 }
 /// How wide something in the work, `w` wide when the window was last drawn, is with the panel where it stands now, and how wide
@@ -142,6 +146,7 @@ pub fn Both.glides<T: Tool>(mut a: Both<T>, mut scene: ui.Scene<Do>, mut fresh: 
     a.look.moves.menus = move all; a.look.moves.left = move go
     // another place: what is new there comes out of the ground
     let place: u32 = 0; let b = a.tool.bar(a.look); for id in b.places { if a.look.command(id).on { place = id } }
+    a.look.here = Page { home: if b.home == place { 0 } else { b.home }, reopen: if b.reopen != 0 { b.reopen } else { place }, item: b.item }
     if place != a.look.moves.place { a.look.moves.page = goes(if a.look.moves.place == 0 || place == 0 { 1.0 } else { 0.0 }); a.look.moves.place = place }
     on = a.look.moves.page.go(k,cuts,1.0,quick) || on
     if a.look.moves.behind is .Some(b) { if a.look.moves.page.is >= 1.0 { a.look.moves.behind = .None } else if b.at is .None { a.look.moves.behind = .Some(Behind { at: scene.rect_of(b.of), ..b.clone() }) } }

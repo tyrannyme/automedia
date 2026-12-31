@@ -4,8 +4,8 @@
 
 Steps: `at X Y` says what Windows takes that spot for, `move X Y`, `press X Y`, `release X Y`,
 `click X Y`, `drag X Y` (a slow move with the button down; all from the window's top left, in real
-pixels), `hold KEY`, `let KEY`, `key KEY` (a letter, or space ctrl shift esc enter delete), `size W H`, `rects`, `shot FILE.bmp`,
-`wait MS`, `wheel X Y NOTCHES` (positive down), `names` (with the test script button-names.ps1 beside this file). Needs a session with a screen: from ssh, start it as an interactive scheduled task."""
+pixels), `hold KEY`, `let KEY`, `key KEY` (a letter, or space ctrl shift alt left right esc enter delete), `size W H`, `rects`, `shot FILE.bmp`,
+`wait MS`, `wheel X Y NOTCHES` (positive down), `fine X Y STEPS` (quarter notches), `back`, `forward`, `names` (with the test script button-names.ps1 beside this file). Needs a session with a screen: from ssh, start it as an interactive scheduled task."""
 import ctypes as C, struct, sys, time
 from ctypes import wintypes as W
 
@@ -21,14 +21,21 @@ u.PrintWindow.argtypes = [P, P, W.UINT]; g.SelectObject.argtypes = [P, P]; g.Cre
 g.GetDIBits.argtypes = [P, P, W.UINT, W.UINT, P, P, W.UINT]
 u.SetWindowPos.argtypes = [P, P] + [C.c_int] * 4 + [W.UINT]
 u.GetWindowThreadProcessId.argtypes = [P, P]
-KEYS = {"space": 0x20, "ctrl": 0x11, "shift": 0x10, "esc": 0x1b, "enter": 0x0d, "delete": 0x2e}
+KEYS = {"left": 0x25, "right": 0x27, "alt": 0x12, "space": 0x20, "ctrl": 0x11, "shift": 0x10, "esc": 0x1b, "enter": 0x0d, "delete": 0x2e}
 def key(w, name, down):
     # Windows gives a hidden desktop no hardware input. The window gets the same messages, and the
     # state of the keys, which it asks for beside them, is set for the two threads together.
     n = KEYS.get(name) or ord(name.upper()); st = (C.c_ubyte * 256)(); u.GetKeyboardState(st); st[n] = 0x80 if down else 0
     if n in (0x10, 0x11): st[n + (0x90 if n == 0x10 else 0x91)] = st[n]
+    if n == 0x12: st[0xa4] = st[n]
     u.SetKeyboardState(st); lp = 1 | u.MapVirtualKeyW(n, 0) << 16 | (0 if down else 0xc0000000)
-    u.PostMessageW(w, 0x100 if down else 0x101, n, C.c_int32(lp).value); time.sleep(0.05)
+    # Without the extended bit Alt+Left/Right types the numeric keypad sequence 46.
+    if name in ("left", "right"): lp |= 1 << 24
+    msg = 0x100 if down else 0x101
+    if st[0x12] or n == 0x12:
+        msg += 4
+        lp |= 1 << 29
+    u.PostMessageW(w, msg, n, C.c_int32(lp).value); time.sleep(0.05)
 
 class Start(C.Structure):
     _fields_ = [("cb", W.DWORD), ("r", W.LPWSTR), ("desk", W.LPWSTR), ("title", W.LPWSTR)] + [(n, W.DWORD) for n in "x y w h cw ch fill flags".split()] + [("show", W.WORD), ("n", W.WORD), ("p", P), ("i", P), ("o", P), ("e", P)]
@@ -76,6 +83,11 @@ def main():
             v = step.split(); n = [int(x) for x in v[1:]] if v[0] not in ("shot", "hold", "let", "key") else []; to = lambda: (n[1] & 0xffff) << 16 | n[0] & 0xffff
             if not u.IsWindow(w): say("window closed before", step); break
             if v[0] == "wait": time.sleep(n[0] / 1000)
+            elif v[0] in ("back", "forward"):
+                button = 1 if v[0] == "back" else 2
+                for msg in (0x020b, 0x020c):
+                    assert u.PostMessageW(w, msg, button << 16, 0)
+                time.sleep(0.15)
             elif v[0] == "names":
                 probe = Made()
                 cmd = f"cmd /c powershell -NoProfile -ExecutionPolicy Bypass -File button-names.ps1 {w} > names.log 2>&1"
@@ -91,11 +103,12 @@ def main():
             elif v[0] == "shot": shot(w, v[1])
             elif v[0] == "rects": say("rects", *rects(w), "maximised", u.IsZoomed(w), "minimised", u.IsIconic(w))
             elif v[0] == "size": u.SetWindowPos(w, None, 0, 0, n[0], n[1], 0x16)
-            elif v[0] == "wheel":
+            elif v[0] in ("wheel", "fine"):
                 (x, y, _, _) = rects(w)[1]
                 point = ((y+n[1]) & 0xffff) << 16 | ((x+n[0]) & 0xffff)
+                delta = 120 if v[0] == "wheel" else 30
                 for _ in range(abs(n[2])):
-                    u.PostMessageW(w, 0x20a, ((-120 if n[2]>0 else 120) & 0xffff) << 16, point)
+                    u.PostMessageW(w, 0x20a, ((-delta if n[2]>0 else delta) & 0xffff) << 16, point)
             elif v[0] == "at":
                 (x, y, _, _) = rects(w)[1]; say(step, "->", u.SendMessageW(w, 0x84, 0, (y + n[1] & 0xffff) << 16 | x + n[0] & 0xffff))
             elif v[0] in ("hold", "let", "key"):

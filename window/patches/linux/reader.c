@@ -114,7 +114,7 @@ static GVariant *ref(UiLinuxA11y *a, Node *n) {
 
 // Stable AT-SPI wire numbers. The development headers are not a build dependency.
 typedef struct { unsigned number; const char *name; } Role;
-static Role role(UiLinuxA11y *a, Node *n) {
+static Role content_role(unsigned kind) {
     static const Role roles[] = {
         [UI_A11Y_ROLE_GROUP] = {39,"panel"}, [UI_A11Y_ROLE_GRID] = {55,"table"},
         [UI_A11Y_ROLE_SCROLL_VIEW] = {49,"scroll pane"}, [UI_A11Y_ROLE_LIST] = {31,"list"},
@@ -124,9 +124,13 @@ static Role role(UiLinuxA11y *a, Node *n) {
         [UI_A11Y_ROLE_DIALOG] = {16,"dialog"}, [UI_A11Y_ROLE_EMBED] = {78,"embedded"},
         [UI_A11Y_ROLE_RADIO_BUTTON] = {44,"radio button"}, [UI_A11Y_ROLE_IMAGE] = {27,"image"}
     };
+    return roles[kind < G_N_ELEMENTS(roles) ? kind : 0];
+}
+
+static Role role(UiLinuxA11y *a, Node *n) {
     if (n == a->app) return (Role){75,"application"};
     if (n == a->frame) return (Role){23,"frame"};
-    return roles[n->data.role < G_N_ELEMENTS(roles) ? n->data.role : 0];
+    return content_role(n->data.role);
 }
 
 // auto.look.area paints its own text. Its semantic value starts with the
@@ -454,6 +458,10 @@ static void changed(UiLinuxA11y *a, Node *n, UiA11yNode d, const uint8_t *bytes,
         }
     }
     if (n->name) {
+        // The row around a disabled button becomes the live button itself.
+        // Readers may cache the old panel role even after its child disappears.
+        if (d.role != n->data.role)
+            event(a,n,"PropertyChange","accessible-role",0,0,V("u",content_role(d.role).number));
         if (!IS(name,n->name)) event(a,n,"PropertyChange","accessible-name",0,0,V("s",name));
         if (field(n) && !IS(value,n->value)) edited(a,n,n->value,value);
         if (multiline(n) && n->data.id == a->focus) {
