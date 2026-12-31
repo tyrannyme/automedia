@@ -231,7 +231,8 @@ fn Live.clock(mut l: Live, mut w: auto.look.Opened<Auto>, reel: std.sync.Mutex<R
 fn Live.starts(mut l: Live, t: f64, loud: bool) needs { auto.audio.Device } {
     l.quiet(); if l.mute || !loud || l.pcm.len() == 0 { return }
     let n = std.num.min<u64>((t*48000.0).to_u64(),l.pcm.len()/2); l.pcm_at = n
-    l.sounds = auto.audio.play_once(l.pcm[0..l.pcm.len()],2,n,48000,true); if l.sounds { l.pcm_at = 0 }
+    // the parts of 0.4.4 play a sound that fades at half its speed on Windows
+    l.sounds = auto.audio.play_once(l.pcm[0..l.pcm.len()],2,n,48000,!std.os.windows()); if l.sounds { l.pcm_at = 0 }
 }
 
 /// Puts up the picture that is due, and says what comes next.

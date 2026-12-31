@@ -454,13 +454,17 @@ fn Opened.key<T: Tool>(mut o: Opened<T>, key: ui.KeyIn, mods: ui.Mods) -> bool n
         o.app.look.commands = commands(o.app.tool); o.fresh = true
         return true
     }
-    // Let the field handle the original character once, with its usual editing rules.
     if key is .Char { ch } && !chord && !mods.opt && !bar.types.is_none() && o.scene.rect_of(bar.types) is .Some(_) {
-        // A box such as `ask` hears only from its next picture on, so it gets the letter here
-        let field = o.scene.field_route(bar.types) is .Some(_)
-        if field { on(mut o.app,.Write { id: bar.types_in, text: "" }) } else { let one = ""; std.text.push_scalar(mut one,ch); on(mut o.app,.Edit { id: bar.types_in, edit: .Put { text: one } }) }
+        // Only the focused field has a route. Giving it focus selects the old
+        // search, so the original event can replace it in one edit.
         o.app.look.focus_on(bar.types)
-        o.settle(); if !field { o.fresh = true; return true }
+        o.settle()
+        if o.scene.field_route(bar.types) is .None {
+            // An ask starts listening next frame. Insert at its cursor now.
+            let one = ""; std.text.push_scalar(mut one,ch)
+            on(mut o.app,.Edit { id: bar.types_in, edit: .Put { text: one } })
+            o.fresh = true; return true
+        }
     }
     false
 }
