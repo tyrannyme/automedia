@@ -12,7 +12,7 @@ write_file with compositionId, path, encoding "utf8", expectedEtag from read_fil
 validate {"compositionId":"C"} then remark_wait {"compositionId":"C","holder":"editor","waitSeconds":0}.
 Edit and validate. Both remark_show and remark_answer need remark and the same holder. Add text to answer.
 start_export {"compositionId":"C","format":"mp4","path":"dawn.mp4"} gives jobId.
-get_export {"jobId":"JOB"} reports phase, frame and frames. Stop on completed, failed, rejected or canceled.
+get_export {"jobId":"JOB"} reports phase, frame and frames. Stop polling when phase is completed, failed, rejected or canceled.
 guide list shows topics. guide operations lists every name."##
 
 fn book() -> auto.command.Book {
