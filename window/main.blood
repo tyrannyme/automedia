@@ -47,18 +47,18 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     let host = if script.len() > 0 { 0 } else { w.sh.host_handle() }
     let log = std.sys.Env.var("AUTOMEDIA_TEST_OPEN") ?? ""
     let calls = std.sync.Channel.new<Call>(4096); let came = std.sync.Channel.new<Came>(4096); let tunes = std.sync.Channel.new<Tune>(8); let seen = std.sync.Channel.new<Seen>(64); let chores = std.sync.Channel.new<Chore>(4096); let paint = std.sync.Channel.new<u8>(16); let unpack = std.sync.Channel.new<u8>(16)
-    let program = std.sync.Mutex.new(found.clone()); let reel = std.sync.Mutex.new(Reel {}); let closing = std.sync.Atomic.new(false); let linked = std.sync.Atomic.new(false); let renewal = Renewal {}
+    let program = std.sync.Mutex.new(found.clone()); let reel = std.sync.Mutex.new(Reel {}); let closing = std.sync.Atomic.new(false); let linked = std.sync.Atomic.new(false)
     let painters = std.num.clamp(std.num.min<u64>(std.tasks.Tasks.width()/4,automedia.devtools.Pipe.memory_gib()/4),1,6)
     scope {
         let one = fork { line(place,host,closing,linked,calls,came) }; let two = fork { listen(port,host,closing,linked,came) }; let three = fork { tuner(program,aside,here,library,host,tunes,came) }
         let four = fork { std.tasks.parallel_for(painters) { seat => painter(seat,program,host,reel,paint,seen,unpack) } }; let five = fork { std.tasks.parallel_for(READERS) { _ => reader(host,reel,unpack,seen) } }; let six = fork { shelf(aside,log,host,chores,came) }
         let live = Live { off: script.len() > 0, drawn: found != "", file: if a.file != "" { what } else { "" }, mute: a.mute || script.len() > 0, painters, measure: a.measure, times: a.times.clone(), memory: memory.clone(), strips_in: std.path.join(std.path.join(here,"runtime"),"strips"), path: Vec.filled<u8>(65536,0) }
-        if !live.off { renewal.u = auto.update.open() }; if a.failed { w.app.look.keep("The update didn’t come through. Everything is as it was.","",0) }
+        if !live.off { w.app.tool.newer = auto.newer.open() }; if a.failed { w.app.look.keep("The update didn’t come through. Everything is as it was.","",0) }
         while true {
             if live.off { live.settle(mut w,calls,came,tunes,seen,chores,paint,unpack,reel) }
             if !w.next() { break }
             live.round(mut w,calls,came,tunes,seen,chores,paint,unpack,reel); if live.fetches(mut w) is .Some(path) { program.with { mut p => p = path.clone() } }
-            if renewal.step(mut w,live.waits == 0) { break }
+            if renews(mut w,live.waits == 0) { break }
             w.show()
             if live.put is .Some(i) { live.put = .None; if live.times != "" { live.log.push("$i ${std.sys.Clock.now()}") } }
             if live.done { break }
@@ -72,7 +72,7 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     }
     std.sync.Channel.release(move calls); std.sync.Channel.release(move came); std.sync.Channel.release(move tunes); std.sync.Channel.release(move seen); std.sync.Channel.release(move chores); std.sync.Channel.release(move paint); std.sync.Channel.release(move unpack)
     let _ = std.sync.Mutex.into_inner(move reel); let _ = std.sync.Mutex.into_inner(move program)
-    renewal.swaps(place,a.library != "" || a.port != "")
+    swaps(mut w,place,a.library != "" || a.port != "")
     if w.failed { 1 } else { 0 }
 }
 /// The engine beside this window, and the library it is asked for.

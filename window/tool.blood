@@ -59,7 +59,7 @@ struct Auto {
     browser: Option<(u64,u64)> = .None   // it is fetched: so many bytes of so many are here
     fetch: str = ""                      // what is asked about it next
     program: str = ""
-    newer: Newer = Newer {}
+    newer: auto.newer.Controller = auto.newer.Controller {}
     flags: str = ""                      // what an agent has to add to reach this library, when it is not the usual one
     keeps_now: bool = false              // write what the window remembers without waiting
     calls: Vec<Call> = []
@@ -68,6 +68,7 @@ struct Auto {
     rows: Vec<Row> = []
     ready: bool = false                  // the library is known
     numbers: Map<str,u64> = Map.new<str,u64>()
+    numbered: Set<u64> = Set.new<u64>()
     thumbs: Map<u64,ui.ImageId> = Map.new<u64,ui.ImageId>()
     large: Map<u64,Large> = Map.new<u64,Large>()       // the same ones bigger, only of what is in sight
     undrawn: Vec<u64> = []               // these can't be drawn
@@ -81,7 +82,6 @@ struct Auto {
     loose: bool = false                  // nothing was ever sorted into projects
     today: u64 = 0                       // when this day began, and the one before
     yesterday: u64 = 0
-    far: f32 = 0.0                       // how far the whole library was scrolled when one left it
     size: f32 = auto.look.size.TILE      // how big the pictures on the wall are, as the person likes them
     apart: Option<f32> = .None           // the page "New" hangs, laid out for a window this wide
     looked: str = ""
@@ -416,8 +416,8 @@ impl auto.look.Tool for Auto {
         if t.running() is .Some(j) { b.done = j.share() } else if t.browser is .Some((got,whole)) { if t.trouble is .None { b.done = std.num.max<f32>(0.01,got.to_f32()/std.num.max<u64>(1,whole).to_f32()) } }
         if t.wall { b.detail = t.fetching(); b.name = if t.trash is .Some(_) { "Deleted" } else if t.fresh { "New" } else { "" }; if t.hall.chosen.len() == 0 { b.types = auto.wall.strip_words(auto.look.id("strip")); b.types_in = LOOKED } }
         else if t.open is .Some(o) { b.reopen = OPEN; b.item = t.numbers.get_cloned(o.id); b.before = BEFORE; b.after = AFTER; b.name = o.name.clone(); b.detail = if o.still() { "${o.w} × ${o.h}" } else { length_of(o.seconds) } }
+        t.newer.bar(NEWER,mut b)
         if t.news is .Some((id,_)) { if id != "" && !t.is_open(id) { b.news = "Your agent answered"; b.show = SHOW_NEWS } }
-        if b.news == "" { b.news = t.newer.calls(); if b.news != "" { b.show = UPDATES } }; if t.newer.open { b.asks = LATER }
         if t.wall && !t.elsewhere() { t.projects.titles(PROJECTS,mut b) } else { let q = auto.look.Bar { ..b.clone() }; t.projects.titles(PROJECTS,mut q); b.asks = q.asks }
         b
     }
@@ -430,14 +430,14 @@ impl auto.look.Tool for Auto {
         t.time(k,mut v,k.w)
     }
     fn ask(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
-        t.ask_newer(k,mut v); t.projects.ask(k,PROJECTS,mut v); let .Some(n) = t.naming else { return }
+        t.newer.ask(k,NEWER,mut v); t.projects.ask(k,PROJECTS,mut v); let .Some(n) = t.naming else { return }
         auto.look.dialog(mut v,k,n.title,NOT_NAMED) { mut v =>
             auto.look.field(mut v,k,"name",NAMING,"A name",n.text,auto.look.size.DIALOG-32.0)
             auto.look.dialog_foot(mut v,k,[("Cancel",auto.look.Does { what: .Run { id: NOT_NAMED } }),("OK",auto.look.Does { what: .Run { id: NAMED }, off: n.text.trim() == "" })])
         }
     }
     fn on(mut t: Auto, mut k: auto.look.Look, move d: auto.look.Do) {
-        t.leaves_place(k); let picks = t.picks(); if t.projects.hears(mut k,PROJECTS,picks,d) is .Some(w) { t.wishes(mut k,w); return }
+        if t.newer.hears(NEWER,d) { k.hush(); return }; let picks = t.picks(); if t.projects.hears(mut k,PROJECTS,picks,d) is .Some(w) { t.wishes(mut k,w); return }
         match move d {
             .Run { id } => t.run(mut k,id)
             .Touch { id, touch } => match id {
@@ -455,7 +455,7 @@ impl auto.look.Tool for Auto {
                 _ => if id >= KNOB { t.knob(mut k,id-KNOB,n) }
             }
             .Write { id, text } => {
-                if id == LOOKED { t.looks_for(mut k,text) }
+                if id == LOOKED { t.looks_for(text) }
                 else if id == NAMING { if t.naming is .Some(n) { let q = n.clone(); q.text = text; t.naming = .Some(q) } }
                 else if id == V_GROUND || id >= KNOB { t.colors(mut k,id,text) }
                 else { t.draft = .Some(Draft { id, text }) }
@@ -493,7 +493,7 @@ fn Auto.back(mut t: Auto, mut k: auto.look.Look) {
     if t.pull is .Some(_) { t.pull = .None; return }
     if t.saying is .Some(_) { t.keeps_words(mut k) } else if t.reading != "" { t.reading = "" }
     else if t.wall {
-        if t.trash is .Some(_) { t.trash = .None; t.hangs() } else if t.hall.chosen.len() > 0 { t.hall.choose_none() } else if t.looked != "" { t.looks_for(mut k,"") } else if t.fresh { t.run(mut k,LIBRARY) } else if t.projects.at != .All { t.goes_to(mut k,.All) } else if t.open is .Some(_) { t.goes_back() }
+        if t.trash is .Some(_) { t.trash = .None; t.hangs() } else if t.hall.chosen.len() > 0 { t.hall.choose_none() } else if t.looked != "" { t.looks_for("") } else if t.fresh { t.run(mut k,LIBRARY) } else if t.projects.at != .All { t.goes_to(.All) } else if t.open is .Some(_) { t.goes_back() }
     }
     else if t.tape.stretch is .Some(_) { t.tape.stretch = .None } else if t.picked != "" { t.picked = ""; t.tape.chosen = .None } else if t.zoom > 1.0 { t.run(mut k,PICTURE) }
     else if t.panel != 0 { t.panel = 0 } else if t.tools { t.tools = false }
@@ -522,7 +522,6 @@ fn Auto.unseen(t: Auto) -> str {
 }
 
 fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
-    if t.runs_newer(mut k,id) { return }
     if id >= TIME && id < TIME+auto.time.MANY { let _ = t.tape.run(TIME,id); if id == TIME+auto.time.LAYERS { t.fills() }; return }
     if t.wall && t.hall.run(SIZES,id) { return }
     match id {
@@ -670,9 +669,8 @@ test "undo while files still come leaves the rest out" {
     t.run(mut k,UNDO); assert t.coming is .None; t.answered(mut k,c.tag,std.json.Value.parse("{\"asset\":\"assets/a.png\"}") ?? .Null); assert t.calls.len() == 0
 }
 test "a restart waits for what is being made, and for words" {
-    let t = tried(); t.calls.clear(); t.wants.clear(); assert t.unfinished() == ""; t.newer.state = .Ready; t.newer.version = "2.0.0"; let k = auto.look.Look { w: 1000.0, h: 700.0 }
-    t.jobs.push(Job { id: "j", about: "a", format: "mp4", phase: "running" }); t.newer.why = t.unfinished(); assert t.newer.why == "the MP4 is done"
-    t.run(mut k,UPDATE); assert t.newer.waits && t.newer.says() == "Restarts when the MP4 is done"; t.run(mut k,STAY); assert !t.newer.waits
+    let t = tried(); t.calls.clear(); t.wants.clear(); assert t.unfinished() == ""; 
+    t.jobs.push(Job { id: "j", about: "a", format: "mp4", phase: "running" }); assert t.unfinished() == "the MP4 is done"
     t.trouble = .Some(Trouble { what: .Engine, why: "" }); assert t.unfinished() == ""; t.trouble = .None; t.jobs.clear(); t.saying = .Some(Saying { text: auto.look.Text.of("Warmer"), time: 0.0 }); assert t.unfinished() == "your words are sent"
 }
 test "a change by hand is seen at once and taken back at once" {

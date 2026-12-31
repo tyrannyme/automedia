@@ -88,20 +88,19 @@ fn Auto.tile_of(t: Auto, r: Row, outside: bool) -> auto.wall.Tile {
     }
 }
 
-/// Somewhere else on the wall. Back in the whole library one is where one was.
-fn Auto.goes_to(mut t: Auto, mut k: auto.look.Look, to: auto.wall.At) { t.leaves_place(k); t.projects.at = to; t.arrives(mut k) }
-fn Auto.arrives(mut t: Auto, mut k: auto.look.Look) { t.looked = ""; t.hall.choose_none(); t.hangs(); t.scrolls(mut k,t.projects.at == .All) }
-/// How far the whole library is scrolled, before one goes on from it or searches.
-fn Auto.leaves_place(mut t: Auto, k: auto.look.Look) { if t.projects.at == .All && t.looked == "" && t.wall && !t.elsewhere() { t.far = k.scroll_of(t.hall_id().child("list")) } }
-fn Auto.scrolls(t: Auto, mut k: auto.look.Look, back: bool) { k.scroll_to(t.hall_id().child("list"),if back { t.far } else { 0.0 }) }
+/// Somewhere else on the wall. The wall itself remembers how each place was left.
+fn Auto.goes_to(mut t: Auto, to: auto.wall.At) { t.projects.at = to; t.arrives() }
+fn Auto.arrives(mut t: Auto) { t.looked = ""; t.hall.choose_none(); t.hangs() }
+/// What hangs there now.
+fn Auto.place_now(t: Auto) -> str { if t.trash is .Some(_) { "deleted" } else if t.fresh { "new" } else { t.projects.place() } }
 /// Other words in the search. Without any, one is where one was before the first.
-fn Auto.looks_for(mut t: Auto, mut k: auto.look.Look, text: str) { t.leaves_place(k); let back = text == "" && t.projects.at == .All; t.looked = text.clone(); t.hangs(); t.scrolls(mut k,back) }
+fn Auto.looks_for(mut t: Auto, text: str) { t.looked = text.clone(); t.hangs() }
 
 /// What the list was asked for. It told the person already; here it happens.
 fn Auto.wishes(mut t: Auto, mut k: auto.look.Look, w: auto.wall.Wish) {
     match w {
         .Nothing => ()
-        .Go { to: _ } => { t.arrives(mut k); if !t.wall { t.to_wall(mut k) } }
+        .Go { to: _ } => { t.arrives(); if !t.wall { t.to_wall(mut k) } }
         .Move { all, to } => {
             let id = if to is .Some(n) { t.folder_id(n) } else { "" }; let ids = t.ids_of(all); if ids.len() == 0 { return }; for i in 0..t.rows.len() { if ids.contains(t.rows[i].id) { t.rows[i].home = id.clone() } }
             let say = if id == "" { "Moved to no project" } else { "Moved to “${t.folder_name(id)}”" }; t.hall.choose_none(); t.hangs(); t.does(.Homes { input: "{\"act\":\"move\",\"ids\":${ids_json(ids)},\"project\":${quoted(id)}}", say })

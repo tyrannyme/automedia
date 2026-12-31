@@ -2,8 +2,12 @@
 namespace automedia.window
 
 fn went_id() -> ui.Id { auto.look.id("work").child("went").child("in").child("i") }
-/// The window's own number for something with a picture. It never changes while the window is open.
-fn Auto.number_of(mut t: Auto, id: str) -> u64 { if t.numbers.get_cloned(id) is .Some(n) { return n }; let n = t.numbers.len(); t.numbers.insert(id.clone(),n); n }
+/// The window's own number for something with a picture. It is the same tomorrow, so that the wall finds its place again.
+fn Auto.number_of(mut t: Auto, id: str) -> u64 {
+    if t.numbers.get_cloned(id) is .Some(n) { return n }
+    let n: u64 = 2166136261; for i in 0..id.len() { n = ((n^id.byte(i).to_u64())*16777619)&0x7fffffffff }; while t.numbered.contains(n) { n += 1 }
+    let _ = t.numbered.insert(n); t.numbers.insert(id.clone(),n); n
+}
 /// The library came in.
 fn Auto.lists(mut t: Auto, value: std.json.Value) {
     let first = !t.ready; t.ready = true; let folder = words_of(value,"folder"); let had: Map<str,u64> = Map.new<str,u64>(); for r in t.rows { had.insert(r.id.clone(),r.answered) }; t.rows.clear()
@@ -23,6 +27,7 @@ fn lasts(r: Row) -> str { if r.kind == "image" { return "" }; let n = std.num.ma
 fn kind_words(k: str) -> str { match k { "image" => "images pictures stills", "sound" => "sounds only sound music", _ => "films videos" } }
 /// What hangs on the wall.
 fn Auto.hangs(mut t: Auto) {
+    t.hall.place = t.place_now(); t.hall.words = t.looked.trim().clone()
     if t.trash is .Some(l) {
         let tiles: Vec<auto.wall.Tile> = []
         for (id,name) in l { let n = t.number_of("trash $id"); if auto.look.says(name,t.looked.trim()) { tiles.push(auto.wall.Tile { n, name: name.clone(), picture: t.thumbs.get_cloned(n) ?? ui.ImageId.none(), sign: auto.look.icon.PICTURE, about: "Click to put it back" }) } }
@@ -57,7 +62,7 @@ fn Auto.hung_up(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
         let gone = t.trash is .Some(_); let clear = if t.looked != "" { auto.look.Few { name: "Show all", does: auto.look.Does { what: .Write { id: LOOKED, text: "" } } } } else { few("All compositions",if t.elsewhere() { LIBRARY } else { PROJECTS+1 }) }
         auto.wall.wall(mut v,k,"hall",HALL,t.hall,if t.looked != "" { "Nothing is called that" } else if t.fresh { "The examples are not beside Automedia. Install it again" } else if gone { "Nothing was deleted" } else { "Nothing is in it yet. Drag compositions onto its name" },clear)
         let n = t.hall.chosen.len()
-        auto.look.dock(mut v,k,"") { mut v => if n > 0 {
+        auto.wall.dock(mut v,k,"") { mut v => if n > 0 {
             auto.look.answer(mut v,k,"open",if gone { auto.look.icon.UNDO } else if t.fresh { auto.look.icon.ADD } else { auto.look.icon.PLAY },if gone { if n > 1 { "Put these $n back" } else { "Put it back" } } else if t.fresh { "Begin with it" } else { "Open" },.Plain,auto.look.does(k,ENTER))
             if !gone && !t.fresh { let l: Vec<auto.look.Few> = [few("Move to project",PROJECTS+auto.wall.MOVE), few("Copy",COPY)]; if n == 1 { l.push(few("Rename",RENAME)) }; l.push(few(if n > 1 { "Delete $n" } else { "Delete" },THROW)); auto.look.few(mut v,k,"few",l) }
         } }
@@ -90,7 +95,7 @@ fn Auto.opens(mut t: Auto, n: u64) {
 fn Auto.hung(mut t: Auto, mut k: auto.look.Look, touch: auto.look.Touch) {
     match t.hall.touch(mut k,t.hall_id(),touch) {
         .Open { n } => t.opens(n)
-        .Above { n } => if t.row_of(n) is .Some(r) { let to = t.folder_n(r.home); t.goes_to(mut k,.In { n: to }) }
+        .Above { n } => if t.row_of(n) is .Some(r) { let to = t.folder_n(r.home); t.goes_to(.In { n: to }) }
         .Carry { all } => if !t.elsewhere() && t.projects.any() { k.carry(t.cover_of(all[0]),all.len(),[]) }
         .Drop { all } => { let w = t.projects.dropped(mut k,all); t.wishes(mut k,w) }
         .Menu { on, left, top } => k.open_at(if on { M_TILE } else { M_WALL },left,top)

@@ -61,6 +61,13 @@ def main(pictures):
             r = job.tool("remark_wait", holder="ada", waitSeconds=5)["remark"]
             job.tool("remark_answer", remark=r["id"], holder="ada", text="It is brighter now.")
             play(folder, library, "waits", ["key Backspace", "wait 700", f"shot {pictures}/waits.png", "tap Waiting for you", "wait 400", f"shot {pictures}/waiting.png", "gone A quiet thing", "see card", "key Escape", "wait 300", "see A quiet thing"])
+            # one comes back to where one was: from a project, a search, a composition, and the next day
+            for i in range(60):
+                job.api("createComposition", name=f"{i:02} of many")
+            here, top = ["wait 400", "gone 59 of many", "see 10 of many"], ["wait 400", "see 59 of many"]
+            play(folder, library, "far", ["key Backspace", "wait 900", "move 700 500", "wheel -9000", *top, "wheel 1300", *here, f"shot {pictures}/far.png", "tap Lamp Oil", "wait 400", "see card", "key Escape", *here,
+                "click 190 66", "type of many", *top, "key Escape", "key Escape", *here, "click 700 500", "wait 1500", "key Backspace", *here, f"shot {pictures}/far-again.png"])
+            play(folder, library, "next day", ["key Backspace", *here, f"shot {pictures}/next-day.png"])
         finally:
             engine.kill()
     print("projects: ok")
