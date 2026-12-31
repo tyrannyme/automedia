@@ -14,6 +14,19 @@ fn window_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { a
         }
         return "{\"folder\":${std.json.encode(root)},\"compositions\":[${std.text.join(rows,",")}]}"
     }
+    if name == "windowTrash" {
+        // the newest first; of one that was deleted twice only the last
+        let trash = "$root/.trash"; let names: Vec<(str,str)> = []; let rows: Vec<str> = []; let seen: Vec<str> = []
+        if std.sys.Fs.exists(trash)? { for f in std.sys.Fs.list(trash)? { let p = f.name.split("-"); let n = p.len(); if f.kind is .Dir && n >= 3 { names.push((p[n-2].clone(),f.name.clone())) } } }
+        names.sort_by { a, b => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { .Equal } }
+        for (at,file) in names {
+            if rows.len() >= 500 { break }
+            let doc = try { std.json.decode<Composition>(std.sys.Fs.read_text("$trash/$file/composition.json")?)? } catch { _ => continue }
+            if !file.starts_with("${doc.id}-") || seen.contains(doc.id) || std.sys.Fs.exists(safe(root,doc.id)?)? { continue }
+            seen.push(doc.id.clone()); rows.push("{\"id\":${std.json.encode(doc.id)},\"name\":${std.json.encode(doc.name)},\"at\":${std.json.encode(at)},\"folder\":${std.json.encode("$trash/$file")}}")
+        }
+        return "{\"compositions\":[${std.text.join(rows,",")}]}"
+    }
     let id = req.field("compositionId")?.as_str()?
     if name == "windowPutBack" {
         if !valid(id) || std.sys.Fs.exists(safe(root,id)?)? { fail conflict("$id is there") }

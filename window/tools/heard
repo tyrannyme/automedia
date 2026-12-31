@@ -1,0 +1,8 @@
+#!/bin/bash
+# window/tools/heard OUT WINDOW-ARGS...: run it inside window/tools/hidden. Plays with a sound card nobody hears (ear.c):
+# OUT.raw is what would be heard, OUT.when since when, OUT.times when each picture went up. window/tools/sync reads them.
+set -eu
+if [[ ${XDG_RUNTIME_DIR:-} != /tmp/ab.* ]]; then echo "window/tools/heard: run it inside window/tools/hidden" >&2; exit 2; fi
+export EAR_OUT=$1; shift
+cc -O2 -shared -fPIC -Wall -o "$XDG_RUNTIME_DIR/ear.so" window/tools/ear.c -lpthread
+AUTOMEDIA_TEST_EAR=$XDG_RUNTIME_DIR/ear.so exec window/start "$@" --times "$EAR_OUT.times"

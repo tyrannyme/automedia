@@ -1,0 +1,226 @@
+// The panel at the right: the values, the remarks, or an export.
+namespace automedia.window
+
+// ---- values
+fn field_of(id: u32) -> ui.Id {
+    match id {
+        V_NAME => at_row("all","name"), V_WIDE => at_row("all","size"), V_HIGH => auto.look.words_in("values","all","size","h"), V_FPS => at_row("all","fps"), V_LONG => at_row("all","long")
+        L_NAME => at_row("layer","name"), L_START => at_row("layer","start"), L_LONG => at_row("layer","long"), L_RATE => at_row("layer","rate"), _ => ui.NO_KEY
+    }
+}
+fn at_row(section: str, row: str) -> ui.Id { auto.look.words_in("values",section,row,"v") }
+/// A number as people write it: no more digits than it needs.
+fn brief(n: f64) -> str { let s = std.f64.abs(n); let r = (s*1000.0).round().to_u64(); let f = r%1000; let sign = if n < 0.0 && r > 0 { "-" } else { "" }; if f == 0 { return "$sign${r/1000}" }; let d = "${1000+f}"; let e = 4u64; while d.byte(e-1) == 48 { e -= 1 }; "$sign${r/1000}.${d[1..e]}" }
+/// What somebody typed: "2,5", "1:20".
+fn number_in(text: str) -> Option<f64> {
+    let l = text.trim().replace(",",".").replace(" s","").split(":"); let sum = 0.0f64
+    for p in l { let n = try { std.num.parse_f64(p.trim())? } catch { _ => return .None }; if !(n >= -1.0e9 && n <= 1.0e9) { return .None }; sum = sum*60.0+n }; .Some(sum)
+}
+fn Auto.shows(t: Auto, k: auto.look.Look, id: u32, now: str) -> str {
+    if t.draft is .Some(d) { if d.id == id && k.has_focus(field_of(id)) { return d.text.clone() } }
+    if t.pull is .Some(p) { if p.id == id { return brief(p.to.as_f64() ?? 0.0) } }; now.clone()
+}
+fn Auto.values(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32) {
+    let .Some(o) = t.open else { return }; auto.look.head(mut v,k,"Values","",w,VALUES)
+    let w = k.list_wide(auto.look.list_in("values"),w); let r = w-102.0; let ink = auto.look.color.soft()
+    auto.look.list(mut v,k,"values") { mut v =>
+        if o.layer(t.picked) is .Some(l) { let raw = o.track(l.id) ?? .Null; auto.look.section(mut v,"layer","The layer you picked",false) { mut v =>
+            auto.look.fact(mut v,"name","Name") { mut v => auto.look.field(mut v,k,"v",L_NAME,"",t.shows(k,L_NAME,l.name),r) }
+            auto.look.fact(mut v,"start","Begins at") { mut v => auto.look.value(mut v,k,"v",L_START,"s",ink,t.shows(k,L_START,brief(l.start)),r) }
+            auto.look.fact(mut v,"long","Lasts") { mut v => auto.look.value(mut v,k,"v",L_LONG,"s",ink,t.shows(k,L_LONG,brief(l.long)),r) }
+            if l.kind != "image" { auto.look.fact(mut v,"rate","Speed") { mut v => auto.look.value(mut v,k,"v",L_RATE,"×",ink,t.shows(k,L_RATE,brief(number(raw,"rate"))),r) } }
+            if l.kind == "audio" || l.kind == "video" || l.kind == "music" {
+                let loud = if t.pull is .Some(p) { if p.id == L_LOUD { p.to.as_f64() ?? 1.0 } else { number(raw,"volume") } } else { number(raw,"volume") }
+                auto.look.slider(mut v,k,"loud",L_LOUD,"How loud",loud.to_f32(),if l.mute { "off" } else { "${(loud*100.0).round().to_u64()}%" },w,72.0)
+            }
+            if l.lost { auto.look.fact(mut v,"lost","Its file") { mut v => auto.look.words(mut v,"v",auto.look.cut(mut v,"${words_of(raw,"asset")} is gone",auto.look.type.BODY,r),auto.look.type.BODY,auto.look.color.text()) } }
+        } }
+        if o.knobs.len() > 0 { auto.look.section(mut v,"knobs","What it lets you change",false) { mut v => for i in 0..o.knobs.len() { t.knob_row(k,mut v,o.knobs[i],i.to_u32(),w) } } }
+        auto.look.section(mut v,"all","The composition",true) { mut v =>
+            auto.look.fact(mut v,"name","Name") { mut v => auto.look.field(mut v,k,"v",V_NAME,"",t.shows(k,V_NAME,o.name),r) }
+            auto.look.fact(mut v,"size","Size") { mut v => let half = (r-10.0)*0.5; auto.look.value(mut v,k,"v",V_WIDE,"w",ink,t.shows(k,V_WIDE,"${o.w}"),half); auto.look.value(mut v,k,"h",V_HIGH,"h",ink,t.shows(k,V_HIGH,"${o.h}"),half) }
+            auto.look.fact(mut v,"long","Lasts") { mut v => auto.look.value(mut v,k,"v",V_LONG,"s",ink,t.shows(k,V_LONG,brief(o.seconds)),r) }
+            auto.look.fact(mut v,"fps","Frame rate") { mut v => auto.look.value(mut v,k,"v",V_FPS,"fps",ink,t.shows(k,V_FPS,"${o.fps}"),r) }
+            if !o.clear() { let c = if t.pull is .Some(p) { if p.id == V_GROUND { p.to.as_str() ?? o.ground } else { o.ground.clone() } } else { o.ground.clone() }; auto.look.color(mut v,k,"ground",V_GROUND,"Behind it",auto.look.rgb(c) ?? 0,w) }
+        }
+        auto.look.switched(mut v,k,"clear","See-through where nothing is",o.clear(),auto.look.Does { what: .Run { id: V_CLEAR } },true,w) { mut v => let _ = v }
+    }
+}
+/// One value the composition offers.
+fn Auto.knob_row(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, q: std.json.Value, i: u32, w: f32) {
+    let id = KNOB+i; let name = words_of(q,"label"); let now = part(q,"value"); if t.pull is .Some(p) { if p.id == id { now = p.to.clone() } }
+    match words_of(q,"type") {
+        "range" => { let lo = number(q,"min"); let hi = number(q,"max"); let n = now.as_f64() ?? lo; auto.look.slider(mut v,k,"k$i",id,auto.look.cut(mut v,name,auto.look.type.BODY,84.0),if hi > lo { ((n-lo)/(hi-lo)).to_f32() } else { 0.0 },brief((n*100.0).round()/100.0),w,84.0) }
+        "toggle" => { let on = now == yes_json(true); auto.look.row(mut v,k,"k$i",if on { auto.look.icon.CHECK } else { auto.look.icon.RING },name,if on { "On" } else { "Off" },false,w,auto.look.Does { what: .Nth { id, n: 0 } }) }
+        "color" => auto.look.color(mut v,k,"k$i",id,name,auto.look.rgb(now.as_str() ?? "") ?? 0,w)
+        _ => { let shown = ""; for x in list_in(q,"options") { if part(x,"value") == now { shown = words_of(x,"label") } }; auto.look.fact(mut v,"k$i",auto.look.cut(mut v,name,auto.look.type.BODY,72.0)) { mut v => auto.look.choice(mut v,k,"v",shown,M_KNOB+i,w-102.0) } }
+    }
+}
+/// A click on one of them, or a choice from its menu.
+fn Auto.knob(mut t: Auto, mut k: auto.look.Look, i: u32, n: u64) {
+    let .Some(o) = t.open else { return }; if i.to_u64() >= o.knobs.len() { return }; let q = o.knobs[i.to_u64()].clone(); let to: std.json.Value = .Null
+    if words_of(q,"type") == "toggle" { to = yes_json(part(q,"value") != yes_json(true)) } else { let all = list_in(q,"options"); if n < all.len() { to = part(all[n],"value") } }
+    t.turns_knob(mut k,i.to_u64(),to)
+}
+fn Auto.turns_knob(mut t: Auto, mut k: auto.look.Look, i: u64, to: std.json.Value) {
+    let .Some(o) = t.open else { return }; if i >= o.knobs.len() || to is .Null { return }; let q = o.knobs[i].clone(); if part(q,"value") == to { return }
+    t.change(mut k,"“${words_of(q,"label")}” is changed",[Turn { kind: "control", id: words_of(q,"id"), from: q, to: with(q,"value",to) }])
+}
+fn stepped_to(q: std.json.Value, share: f64) -> f64 { let lo = number(q,"min"); let hi = number(q,"max"); let by = number(q,"step"); let n = lo+share*(hi-lo); if by > 0.0 { n = lo+((n-lo)/by).round()*by }; std.num.clamp((n*1000000.0).round()/1000000.0,lo,hi) }
+/// Colours come whole. In the picker each pull is one change; typed ones count at once.
+fn Auto.colors(mut t: Auto, mut k: auto.look.Look, id: u32, text: str) {
+    if t.pull is .Some(p) { if p.id == id { let q = p.clone(); q.to = said_json(text); t.pull = .Some(q); return } }
+    if id == V_GROUND { if t.open is .Some(o) { if o.ground != text { t.change(mut k,"What is behind it has another colour",[o.sets("background",said_json(text))]) } } } else { t.turns_knob(mut k,(id-KNOB).to_u64(),said_json(text)) }
+}
+/// A slider, a letter before a number, or the colour picker is pulled. It counts when it is let go.
+fn Auto.pulls(mut t: Auto, mut k: auto.look.Look, id: u32, q: auto.look.Touch) {
+    let .Some(o) = t.open else { return }
+    if id == QUALITY { if q.hand is .Down || q.hand is .Drag { t.quality = std.num.clamp((q.share()*100.0).round().to_f64(),1.0,100.0) }; return }
+    let knob = id >= KNOB && (id-KNOB).to_u64() < o.knobs.len(); let color = id == V_GROUND || (knob && words_of(o.knobs[(id-KNOB).to_u64()],"type") == "color"); let slides = !color && (knob || id == L_LOUD)
+    match q.hand {
+        .Down => {
+            if q.right || q.middle { return }
+            let from = if knob { part(o.knobs[(id-KNOB).to_u64()],"value") } else { t.value_now(id) }
+            t.pull = .Some(Pull { id, x: q.x, from: from.clone(), to: from }); if slides { t.slid(id,q.share()) }
+        }
+        .Drag => if t.pull is .Some(p) { if p.id != id { return }
+            if slides { t.slid(id,q.share()) } else if !color {
+                let (by,lo): (f64,f64) = match id { L_START => (0.05f64,0.0f64), L_LONG | V_LONG => (0.05,0.05), L_RATE => (0.01,0.1), V_FPS => (0.25,1.0), _ => (2.0,16.0) }
+                let n = std.num.max<f64>(lo,(p.from.as_f64() ?? 0.0)+(q.x-p.x).to_f64()*by); let whole = id == V_WIDE || id == V_HIGH || id == V_FPS
+                let r = p.clone(); r.to = num_json(if whole { n.round() } else { (n*100.0).round()/100.0 }); t.pull = .Some(r)
+            }
+        }
+        .Up => if t.pull is .Some(p) { if p.id != id { return }; let r = p.clone(); t.pull = .None; if r.to == r.from { return }
+            if knob { t.turns_knob(mut k,(id-KNOB).to_u64(),r.to) } else if color { t.colors(mut k,id,r.to.as_str() ?? "") } else if id == L_LOUD { if o.layer(t.picked) is .Some(l) { t.change(mut k,"“${l.name}” is ${((r.to.as_f64() ?? 1.0)*100.0).round().to_u64()}% loud",o.track_to(l.id,"volume",r.to)) } } else { t.enters(mut k,id,brief(r.to.as_f64() ?? 0.0)) }
+        }
+        _ => ()
+    }
+}
+fn Auto.slid(mut t: Auto, id: u32, share: f32) {
+    let .Some(p) = t.pull else { return }; let .Some(o) = t.open else { return }; let r = p.clone()
+    r.to = if id == L_LOUD { num_json((share*100.0).round().to_f64()/100.0) } else { num_json(stepped_to(o.knobs[(id-KNOB).to_u64()],share.to_f64())) }; t.pull = .Some(r)
+}
+fn Auto.value_now(t: Auto, id: u32) -> std.json.Value {
+    let .Some(o) = t.open else { return .Null }; let raw = o.track(t.picked) ?? .Null
+    match id { V_WIDE => num_json(o.w.to_f64()), V_HIGH => num_json(o.h.to_f64()), V_FPS => num_json(o.fps.to_f64()), V_LONG => num_json(o.seconds), V_GROUND => said_json(o.ground), L_START => part(raw,"start"), L_LONG => part(raw,"duration"), L_RATE => part(raw,"rate"), L_LOUD => part(raw,"volume"), _ => .Null }
+}
+/// What was typed in a field counts now. What can't be is not taken.
+fn Auto.enters(mut t: Auto, mut k: auto.look.Look, id: u32, text: str) {
+    let .Some(o) = t.open else { return }; let s = text.trim().clone()
+    if id == V_NAME { if s != "" && s != o.name { t.change(mut k,"It is called “$s”",[o.sets("name",said_json(s))]) }; return }
+    if id == L_NAME { if o.layer(t.picked) is .Some(l) { if s != "" && s != l.name { t.change(mut k,"The layer is called “$s”",o.track_to(l.id,"name",said_json(s))) } }; return }
+    let .Some(n) = number_in(s) else { if s != "" { k.tell("“$s” is not a number. Nothing was changed.","",0) }; return }
+    if num_json(n) == t.value_now(id) { return }
+    match id {
+        V_WIDE => { let q = std.num.clamp(n.round(),16.0,8192.0); t.change(mut k,"It is ${q.to_u64()} × ${o.h}",[o.sets("width",num_json(q))]) }
+        V_HIGH => { let q = std.num.clamp(n.round(),16.0,8192.0); t.change(mut k,"It is ${o.w} × ${q.to_u64()}",[o.sets("height",num_json(q))]) }
+        V_FPS => { let q = std.num.clamp(n.round(),1.0,120.0); t.change(mut k,"${q.to_u64()} pictures a second",[o.sets("fps",num_json(q))]) }
+        V_LONG => { let q = std.num.clamp(n,1.0/o.fps.to_f64(),3600.0); t.change(mut k,"It lasts ${length_of(q)}",o.lasts(q)) }
+        L_START | L_LONG | L_RATE => if o.layer(t.picked) is .Some(l) {
+            let q = if id == L_START { std.num.max<f64>(0.0,n) } else if id == L_LONG { std.num.max<f64>(1.0/o.fps.to_f64(),n) } else { std.num.clamp(n,0.1,8.0) }
+            for x in o.layers { if x.id != l.id && x.lane == l.lane { let a = if id == L_START { q } else { l.start }; let e = a+(if id == L_LONG { q } else { l.long }); if x.start < e-0.0005 && x.start+x.long > a+0.0005 { k.tell("“${x.name}” is there already, in the same row. Nothing was changed.","",0); return } } }
+            t.change(mut k,match id { L_START => "“${l.name}” begins at ${clock_of(q)}", L_LONG => "“${l.name}” lasts ${length_of(q)}", _ => "“${l.name}” runs at ${brief(q)} times its speed" },o.settled(o.track_to(l.id,match id { L_START => "start", L_LONG => "duration", _ => "rate" },num_json(q))))
+        }
+        _ => ()
+    }
+}
+
+// ---- remarks, and what happened
+fn Auto.remarks(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32) {
+    let .Some(o) = t.open else { return }; let n = o.waits(); auto.look.head(mut v,k,"Remarks",if n > 0 { "$n open" } else { "" },w,REMARKS)
+    let w = k.list_wide(auto.look.list_in("remarks"),w)
+    auto.look.list(mut v,k,"remarks") { mut v =>
+        if o.said.len() == 0 { v.col("none",ui.Box { h: .Hug, pad: ui.Insets.all(10.0) }) { mut v => let _ = auto.look.lines(mut v,"t","Nobody said anything yet. Click the picture where something should change: your agent gets your words, the picture and the time.",auto.look.type.BODY,auto.look.color.soft(),w-20.0,6) } }
+        // the open ones first, the newest on top
+        for closed in [false,true] { for j in 0..o.said.len() {
+            let i = o.said.len()-1-j; let s = o.said[i]; if (s.state == "done") != closed { continue }
+            let under: Vec<str> = [t.stands_how(s,o.still())]; if s.last() is .Some(a) { under.push("Your agent: ${a.text}") }
+            auto.look.remark(mut v,k,"r$i",i+1,if s.text == "" { "Look at this spot" } else { s.text.clone() },under,t.reading == s.id,w,auto.look.Does { what: .Nth { id: READ, n: i } })
+        } }
+        let l = happened(o.late); if l.len() > 0 { auto.look.section(mut v,"late","What happened",true) { mut v =>
+            for i in 0..l.len() { let (what,at) = l[l.len()-1-i].clone(); v.row("a$i",ui.Box { h: .Fixed(auto.look.size.ROW), align: .Center, pad: ui.Insets.xy(10.0,0.0) }) { mut v =>
+                let when = ago(t.ms,at); let room = w-28.0-v.measure_text(when,auto.look.font(auto.look.type.SMALL)); auto.look.words(mut v,"t",auto.look.cut(mut v,what,auto.look.type.BODY,room),auto.look.type.BODY,auto.look.color.text()); v.space(); auto.look.words(mut v,"w",when,auto.look.type.SMALL,auto.look.color.soft()) } }
+        } }
+    }
+}
+/// The log in plain words. The same thing many times over is one line.
+fn happened(late: Vec<std.json.Value>) -> Vec<(str,str)> {
+    let l: Vec<(str,str)> = []; let key = ""; let n: u64 = 0
+    for x in late {
+        let op = words_of(x,"operation"); let d = part(x,"detail"); let name = words_of(d,"name"); if name == "" { name = words_of(part(d,"track"),"name") }; let its = if name == "" { "" } else { " “$name”" }
+        let (one,many) = match op {
+            "change_by_hand" => ("You: ${words_of(d,"say")}",""), "approve" => ("You approved it",""), "take_back_approval" => ("You took back your approval",""), "answer_remark" => ("Your agent answered you","")
+            "create_composition" => ("It was made",""), "update_settings" => ("Its size, length or name changed",""), "write_file" => ("Your agent wrote ${file_of(words_of(d,"path"))}","files written"), "delete_file" => ("A file was deleted","files deleted")
+            "put_track" => ("A layer changed$its","changes to layers"), "delete_track" => ("A layer was deleted$its","layers deleted"), "put_marker" => ("A part was named","parts named"), "delete_marker" => ("A part lost its name","parts lost their names")
+            "put_control" => ("Something you can change was added","values added"), "delete_control" => ("Something you could change is gone","values gone"), "create_block" | "create_music_block" => ("Your agent began a new layer","new layers"), "import_asset" => ("A file was added","files added")
+            "validate" => ("Your agent checked it","checks by your agent"), "start_export" => ("Exported as ${upper(words_of(d,"format"))}",""), "cancel_export" => ("An export was stopped",""), "replace_composition" | "import_composition" => ("Brought in from a file","")
+            _ => (op.replace("_"," "),"")
+        }
+        n = if many != "" && op == key { n+1 } else { 1 }; key = op
+        if n > 1 { l[l.len()-1] = ("$n $many",words_of(x,"at")) } else { l.push((one,words_of(x,"at"))) }
+    }
+    l
+}
+fn upper(s: str) -> str { std.text.ascii_upper_str(s) }
+
+// ---- export
+const FORMATS: [(str,str,str); 8] = [("mp4","MP4","Video that plays everywhere"),("webm","WebM","Video, also see-through"),("gif","GIF","Moves in chats, no sound"),("webp","WebP","Smaller than a GIF"),("png","PNG","The picture at the needle"),("mp3","MP3","Only the sound"),("wav","WAV","The sound, untouched"),("ogg","OGG","The sound, small")]
+/// Why it can't be made that way. "" when it can.
+fn no_way(o: Open, key: str) -> str {
+    let odd = o.w%2 == 1 || o.h%2 == 1; let sound = key == "mp3" || key == "wav" || key == "ogg"
+    if sound { return if o.sounds() { "" } else { "It has no sound" } }
+    if key == "png" { return "" }; if o.still() { return "It is one picture" }
+    if (key == "mp4" || key == "webm") && odd { return "Its size must be even: ${o.w+o.w%2} × ${o.h+o.h%2}" }
+    if key == "mp4" && o.clear() { return "Can’t be see-through" }; ""
+}
+/// What fits it best.
+fn best(o: Open) -> str { for f in FORMATS { let key = f.0; if o.still() && key != "png" { continue }; if no_way(o,key) == "" { return key.clone() } }; "png" }
+fn Auto.exporting(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32) {
+    let .Some(o) = t.open else { return }; auto.look.head(mut v,k,"Export","",w,EXPORT); let w = k.list_wide(auto.look.list_in("export"),w)
+    auto.look.list(mut v,k,"export") { mut v =>
+        auto.look.section(mut v,"as","As what?",false) { mut v => for i in 0..FORMATS.len() {
+            let (key,name,about) = FORMATS[i]; let why = no_way(o,key); let on = t.format == key
+            auto.look.row(mut v,k,"f$i",auto.look.icon.NONE,name,if why == "" { about } else { why },on,w,auto.look.Does { what: .Nth { id: FORMAT, n: i }, off: why != "" })
+        } }
+        auto.look.section(mut v,"go","",false) { mut v =>
+            if t.format == "webp" || t.format == "mp3" || t.format == "ogg" { auto.look.slider(mut v,k,"q",QUALITY,"Quality",(t.quality/100.0).to_f32(),"${t.quality.to_u64()}",w,84.0) }
+            v.row("b",ui.Box { h: .Fixed(34.0), align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v => auto.look.button(mut v,k,"make","Make the ${upper(t.format)}",true,auto.look.Does { what: .Run { id: MAKE }, off: t.format == "" || no_way(o,t.format) != "" }) }
+        }
+        if t.made.len() > 0 { auto.look.section(mut v,"made","Made before",true) { mut v => for i in 0..t.made.len() {
+            let m = t.made[i]; let on = t.made_at == .Some(i); auto.look.row(mut v,k,"m$i",if m.format == "mp3" || m.format == "wav" || m.format == "ogg" { auto.look.icon.SOUND } else if m.format == "png" { auto.look.icon.PICTURE } else { auto.look.icon.PLAY },m.name,"${size_of(m.bytes)}, ${ago_ms(t.ms,m.at)}",on,w,auto.look.Does { what: .Nth { id: MADE, n: i } })
+            if on { v.row("acts",ui.Box { h: .Fixed(34.0), align: .Center, gap: 6.0, pad: ui.Insets { left: 10.0 } }) { mut v => for (id,name) in [(PLAY_FILE,"Play it"),(SHOW_FILE,"Show it"),(COPY_PATH,"Copy its path")] { auto.look.button(mut v,k,"b$id",name,false,auto.look.Does { what: .Run { id } }) } } }
+        } } }
+    }
+}
+fn size_of(b: u64) -> str { if b < 1000000 { "${std.num.max<u64>(1,b/1000)} KB" } else if b < 10000000 { "${b/1000000}.${b/100000%10} MB" } else if b < 1000000000 { "${b/1000000} MB" } else { "${b/1000000000}.${b/100000000%10} GB" } }
+fn Auto.asks_made(mut t: Auto, id: str) { t.call(.Exports { id: id.clone() },"listExports",me_json(id)) }
+fn Auto.makes(mut t: Auto) {
+    let .Some(o) = t.open else { return }; if t.format == "" || no_way(o,t.format) != "" { return }; let more = ""
+    if t.format == "webp" || t.format == "mp3" || t.format == "ogg" { more = ",\"quality\":${t.quality.to_u64()}" }; if t.format == "png" { more = ",\"timeSeconds\":${num_json(t.at_time()).encode()}" }
+    t.call(.Export { id: o.id.clone() },"startExport","{\"compositionId\":${quoted(o.id)},\"format\":${quoted(t.format)}$more}")
+}
+fn Job.over(j: Job) -> bool { j.phase == "completed" || j.phase == "failed" || j.phase == "canceled" }
+fn Job.share(j: Job) -> f32 { if j.frames > 0 { std.num.clamp(j.frame.to_f32()/j.frames.to_f32(),0.01,1.0) } else { 0.01 } }
+fn Job.says(j: Job) -> str { let f = upper(j.format); if j.phase == "queued" { "The $f waits for its turn" } else if j.frames > 0 && j.frame > 0 { "Making the $f: ${j.frame*100/j.frames}%" } else { "Making the $f…" } }
+/// The export that runs now: the one of the open composition first.
+fn Auto.running(t: Auto) -> Option<Job> { let one: Option<Job> = .None; for j in t.jobs { if !j.over() && (one is .None || t.is_open(j.about)) { one = .Some(j.clone()) } }; one }
+/// Word from an export.
+fn Auto.exports(mut t: Auto, mut k: auto.look.Look, id: str, v: std.json.Value) {
+    let j = Job { id: if part(v,"jobId") is .Str { .. } { words_of(v,"jobId") } else { words_of(v,"id") }, about: id.clone(), format: words_of(v,"format"), phase: words_of(v,"phase"), frame: whole(v,"frame"), frames: whole(v,"frames"), path: words_of(v,"outputPath"), error: words_of(v,"error") }
+    if j.id == "" || j.format == "validate" || j.format == "seam" || j.format == "thumbnail" { return }; let new = true; let was = false
+    for i in 0..t.jobs.len() { if t.jobs[i].id == j.id { new = false; was = t.jobs[i].over(); if j.format == "" { j.format = t.jobs[i].format.clone() }; if !was { t.jobs[i] = j.clone() } } }
+    if new { t.jobs.push(j.clone()); if t.jobs.len() > 60 { t.jobs = t.jobs.slice(30,t.jobs.len()) }; if !j.over() { k.settled() } }
+    if !j.over() || was { return }; let of = if t.is_open(id) { "" } else { " of “${t.name_of(id)}”" }
+    match j.phase { "completed" => k.keep("The ${upper(j.format)}$of is ready.","Play it",PLAY_LAST), "failed" => k.keep("The ${upper(j.format)}$of could not be made: ${first_line(j.error)}"), _ => k.tell("Stopped. No file was made.","",0) }
+    if t.is_open(id) { t.asks_made(id) }
+}
+
+test "numbers as people write them" { assert brief(2.5) == "2.5"; assert brief(3.0) == "3"; assert brief(-0.125) == "-0.125"; assert brief(1.05) == "1.05"; assert number_in("2,5") == .Some(2.5); assert number_in("1:20") == .Some(80.0); assert number_in("two") is .None }
+test "what a composition can't become, it says why" {
+    let o = Open { id: "a", w: 641, h: 480, count: 30, seconds: 1.0, ground: "transparent" }; assert no_way(o,"mp4") == "Its size must be even: 642 × 480"; assert no_way(o,"wav") == "It has no sound"; assert best(o) == "gif"
+    o.w = 640; assert no_way(o,"mp4") == "Can’t be see-through"; assert best(o) == "webm"; o.count = 1; assert best(o) == "png"
+}
+test "the same thing many times is one line" {
+    let l: Vec<std.json.Value> = []; for p in ["a.js","b.js","c.js"] { l.push(std.json.Value.parse("{\"operation\":\"write_file\",\"at\":\"t\",\"detail\":{\"path\":\"blocks/$p\"}}") ?? .Null) }
+    let h = happened(l); assert h.len() == 1 && h[0].0 == "3 files written"; assert happened(l.slice(0,1))[0].0 == "Your agent wrote a.js"
+}

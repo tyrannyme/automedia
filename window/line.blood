@@ -2,17 +2,21 @@
 namespace automedia.window
 
 /// Something asked of the engine. `tag` says what the answer is for.
-struct Call { tag: str, name: str, input: str }
+struct Call { tag: For, name: str, input: str }
 enum Came {
-    Answer { tag: str, value: std.json.Value }
+    Answer { tag: For, value: std.json.Value }
     /// The engine said no, or could not.
-    Wrong { tag: str, code: str, why: str }
-    Changed { id: str, what: str, who: str }
+    Wrong { tag: For, code: str, why: str }
+    Changed { id: str, what: str, value: std.json.Value }
     /// It answers again after it was gone.
     Back
     Lost { why: str }
-    /// The whole sound of a composition, for the turn it was asked in.
-    Sound { turn: u64, pcm: Vec<i16>, peaks: Vec<f32> }
+    /// The whole sound of a composition, for the turn it was asked in. Loudness goes from 0 to 255.
+    Sound { turn: u64, pcm: Vec<i16>, peaks: Vec<u8> }
+    /// The picture for the wall. One without points isn't there.
+    Thumb { n: u64, dots: Dots }
+    /// What was said has its picture now, at `path`. "" when there is none.
+    Pictured { said: Saying, id: str, path: str }
 }
 
 /// Where the engine is, and which library it has.
@@ -35,7 +39,7 @@ fn line(place: Place, host: u64, calls: std.sync.Channel<Call>, came: std.sync.C
     loop {
         let c = try { calls.recv()? } catch { _ => return }
         for again in 0..2u64 {
-            let r = try { if c.name == "#open" { opened(port,c.input)? } else { ask(port,c.name,c.input)? } } catch { _ => .Err(("engine_unavailable","The engine stopped.")) }
+            let r = try { ask(port,c.name,c.input)? } catch { _ => .Err(("engine_unavailable","The engine stopped.")) }
             match r {
                 .Ok(value) => { if lost { lost = false; let _ = came.send(.Back) }; let _ = came.send(.Answer { tag: c.tag.clone(), value }); break }
                 .Err((code,why)) => {
@@ -50,15 +54,6 @@ fn line(place: Place, host: u64, calls: std.sync.Channel<Call>, came: std.sync.C
 fn link(place: Place, came: std.sync.Channel<Came>) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     try { automedia.engine.connect(place.target,place.install)?; true } catch { automedia.engine.Failed { message, .. } => { let _ = came.send(.Lost { why: message }); false } }
 }
-/// All of one composition at once.
-fn opened(port: u16, id: str) -> Result<std.json.Value,(str,str)> needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
-    let me = "{\"compositionId\":${std.json.encode(id)}}"; let all: Vec<str> = []
-    for (key,name) in [("about","getComposition"),("media","getMedia"),("controls","listControls")] {
-        match ask(port,name,me)? { .Ok(x) => all.push("\"$key\":${x.encode()}"), .Err(e) => { return .Err(e) } }
-    }
-    .Ok(std.json.Value.parse("{${std.text.join(all,",")}}") ?? .Null)
-}
-
 /// Hears what changes in the library, whoever changes it.
 fn listen(port: u16, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) needs { std.sys.Net, std.sys.Clock, std.tasks.Tasks, Wake } {
     while !closing.load(.SeqCst) {
@@ -67,18 +62,18 @@ fn listen(port: u16, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.C
     }
 }
 fn hear(port: u16, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) needs { std.sys.Net, Wake } fails { std.sys.IoError } {
-    let fd = std.sys.Net.connect(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f000001 }, port },.Some(std.os.Timespec { sec: 0, nsec: 500000000 }))?
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f000001 }, port },.None)?
     defer std.sys.Net.close_quiet(move fd)
     std.sys.Net.send(fd,"GET /events HTTP/1.1\r\nHost: 127.0.0.1:$port\r\n\r\n")?
     let got = std.bytes.Bytes.new()
     while !closing.load(.SeqCst) {
         if std.sys.Net.recv(fd,mut got)? == 0 { return }
         loop {
-            let n = got.len(); let at = std.bytes.find_byte(got.view_of(),10,n,0); if at >= n { break }
+            let n = got.len(); let at = std.bytes.find_byte(got.view_of(),0,n,10); if at >= n { break }
             let one = std.text.from_utf8_lossy(got.view_range(0,at)); got.consume(at+1)
             if !one.starts_with("data: ") { continue }
             let v = std.json.Value.parse(one[6..one.len()].clone()) ?? .Null
-            let _ = came.send(.Changed { id: automedia.library.string(v,"compositionId"), what: automedia.library.string(v,"type"), who: "" }); Wake.wake(host)
+            let _ = came.send(.Changed { id: automedia.library.string(v,"compositionId"), what: automedia.library.string(v,"type"), value: v.get("payload") ?? .Null }); Wake.wake(host)
         }
     }
 }
@@ -106,8 +101,8 @@ fn sixteen(b: [u8]) -> Vec<i16> {
     l
 }
 const PEAK: u64 = 480            // samples to a peak: a hundred of them make a second
-fn peaks_of(pcm: Vec<i16>) -> Vec<f32> {
-    let n = pcm.len()/2/PEAK; let l = Vec.with_capacity<f32>(n)
-    for i in 0..n { let most: i32 = 0; for j in 0..PEAK*2 { let x = pcm[i*PEAK*2+j].to_i32(); let y = if x < 0 { -x } else { x }; if y > most { most = y } }; l.push(most.to_f32()/32768.0) }
+fn peaks_of(pcm: Vec<i16>) -> Vec<u8> {
+    let n = pcm.len()/2/PEAK; let l = Vec.with_capacity<u8>(n)
+    for i in 0..n { let most: i32 = 0; for j in 0..PEAK*2 { let x = pcm[i*PEAK*2+j].to_i32(); let y = if x < 0 { -x } else { x }; if y > most { most = y } }; l.push(std.num.min<i32>(255,most/128).to_u8()) }
     l
 }

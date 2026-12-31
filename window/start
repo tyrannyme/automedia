@@ -7,4 +7,6 @@ library=${AUTOMEDIA_TEST_LIBRARY:-$home/.cache/automedia-window-work/library}
 [[ -d $library ]] || python3 window/tests/library.py "$library"
 if [[ ${XDG_RUNTIME_DIR:-} != /tmp/ab.* ]]; then echo "window/start: run it inside window/tools/hidden, which has a screen of its own" >&2; exit 2; fi
 export AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH=${AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH:-$home/.cache/ms-playwright/chromium_headless_shell-1260/chrome-headless-shell-linux64/chrome-headless-shell}
-exec out/native/automedia-window --library "$library" --port "${AUTOMEDIA_TEST_PORT:-48991}" --mute "$@"
+mute=--mute   # sound only into the card of window/tools/heard, which nobody hears
+if [[ -f ${AUTOMEDIA_TEST_EAR:-} ]]; then mute=; export LD_PRELOAD=$AUTOMEDIA_TEST_EAR; fi
+exec out/native/automedia-window --library "$library" --port "${AUTOMEDIA_TEST_PORT:-48991}" $mute "$@"

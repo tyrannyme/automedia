@@ -1,8 +1,8 @@
 """Makes a library to work and test with, in a folder that must be new or was made by this.
 
 python3 window/tests/library.py FOLDER [--many N]: "The paper boat" (1080p, 48 s, sound, five parts), the same at 4K,
-a short loop, a still, one with a see-through ground, one that is broken, and N small ones."""
-import argparse, json, shutil
+a short loop, a still, one whose picture flashes as its sound clicks, one with a see-through ground, one that is broken, and N small ones."""
+import argparse, json, math, shutil, struct, wave
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -85,7 +85,7 @@ def main():
     shutil.rmtree(o.folder, ignore_errors=True)
     o.folder.mkdir(parents=True)
     made.write_text("")
-    ids = ["paper-boat", "paper-boat-4k", "loop", "poster", "badge", "broken"]
+    ids = ["paper-boat", "paper-boat-4k", "loop", "poster", "badge", "flash", "broken"]
     film(o.folder, "paper-boat", "The paper boat", 1920, 1080)
     film(o.folder, "paper-boat-4k", "The paper boat, 4K", 3840, 2160)
     for id, name, w, h, fps, long, scene in (("loop", "Sea loop", 1280, 720, 30, 3, "Night"), ("poster", "Harbour poster", 1200, 1600, 1, 1, "Home")):
@@ -95,6 +95,13 @@ def main():
     root = o.folder / "compositions/badge"
     block(root, "words", "Badge", TEXT, '<div id="words"></div>', "title.js", words=dict(kind="title", text="Ahoy", long=2))
     save(o.folder, "badge", "Ahoy badge", 512, 512, 30, 2, [track("words", "block", "words", "Badge", 0, 2, 0)], background="transparent")
+    # on every whole second: a white picture for a tenth of it, and a tone as long
+    root = o.folder / "compositions/flash"
+    block(root, "clip", "Flash", FULL, "<canvas></canvas>", "flash.js")
+    save(o.folder, "flash", "Flash and click", 1280, 720, 30, 10, [track("clip", "block", "clip", "Flash", 0, 10, 0), track("clicks", "audio", "clicks.wav", "Clicks", 0, 10, 1)])
+    with wave.open(str(root / "assets/clicks.wav"), "wb") as f:
+        f.setnchannels(1), f.setsampwidth(2), f.setframerate(48000)
+        f.writeframes(b"".join(struct.pack("<h", int(20000 * math.sin(i * math.tau / 48)) if i % 48000 < 4800 else 0) for i in range(480000)))
     root = o.folder / "compositions/broken"
     (root / "blocks/clip").mkdir(parents=True)
     (root / "blocks/clip/index.html").write_text(PAGE.format(name="Broken", css=FULL, body="<canvas></canvas>"))

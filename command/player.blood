@@ -41,6 +41,12 @@ pub fn Browser.picture(mut b: Browser,film: Film,index: u64,png: bool) -> Vec<u8
     automedia.devtools.capture(mut b.page,"$index/${film.fps}",index,png || film.alpha)?
 }
 
+/// Other values for what the composition lets people change, as JSON. The page stays as it is.
+pub fn Browser.values(mut b: Browser,values: str) needs { automedia.devtools.Pipe,std.sys.Clock }
+    fails { automedia.devtools.Error,std.json.Bad } {
+    let _ = automedia.devtools.evaluate(mut b.page,"window.automedia.setControls($values)",false)?
+}
+
 pub fn Browser.close(b: Browser) needs { automedia.devtools.Pipe } { automedia.devtools.Pipe.close(b.page.pipe) }
 
 /// The whole sound as a WAV file in `scratch`, as an export would have it. "" when there is none.

@@ -1,8 +1,10 @@
 """What a person says in the window and what agents answer, over HTTP and MCP: python3 command/tests/remarks.py PROGRAM"""
-import base64, http.client, json, subprocess, sys, tempfile, threading, time
+import base64, http.client, json, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 program = Path(sys.argv[1]).resolve()
+with socket.create_server(("127.0.0.1", 0)) as free:
+    PORT = free.getsockname()[1]
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
 
 
@@ -49,7 +51,7 @@ class Engine:
 
 with tempfile.TemporaryDirectory() as folder:
     folder = Path(folder)
-    e = Engine(folder / "library", 48993)
+    e = Engine(folder / "library", PORT)
     try:
         one = e.api("createComposition", name="One")["id"]
         two = e.api("createComposition", name="Two")["id"]
@@ -151,9 +153,17 @@ with tempfile.TemporaryDirectory() as folder:
         (folder / "library/compositions" / three / "blocks" / track["asset"] / "index.html").unlink()
         assert e.api("windowOpen", compositionId=three)["lost"] == [track["id"]]
 
+        # what was deleted is listed, the newest first, until it is put back
+        for id in (three, one):
+            e.api("deleteComposition", compositionId=id)
+        gone = e.api("windowTrash")["compositions"]
+        assert [x["id"] for x in gone] == [one, three] and gone[1]["name"] == "Three" and (Path(gone[1]["folder"]) / "composition.json").exists(), gone
+        e.api("windowPutBack", compositionId=one, index=0)
+        assert [x["id"] for x in e.api("windowTrash")["compositions"]] == [three]
+
         # killed: all of it is there after
         e.stop()
-        e = Engine(folder / "library", 48993)
+        e = Engine(folder / "library", PORT)
         assert [x["text"] for x in kept()["remarks"]] == ["Make it red", "Slower"]
         names = [t["name"] for t in json.loads(next(l for l in ask(e.port, "/mcp", dict(jsonrpc="2.0", id=1, method="tools/list")).splitlines() if l.startswith("data: "))[6:])["result"]["tools"]]
         assert "remark_wait" in names and not any(n.startswith("window") for n in names)

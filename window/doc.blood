@@ -1,0 +1,185 @@
+// A composition as the window knows it, and changes to it by hand. The engine's own documents are kept as they came, so
+// that a change says exactly what stood there before.
+namespace automedia.window
+
+/// Something on the tape.
+struct Layer { id: str, kind: str, name: str, start: f64, long: f64, lane: u64 = 0, mute: bool = false, lost: bool = false, color: Option<u32> = .None }
+/// A mark: it names the part that begins there.
+struct Point { id: str, at: f64, name: str }
+struct Reply { by: str, at: str, text: str }
+/// What the person said, and what came of it. `time` and `to` in seconds; marks from 0 to 1.
+struct Said { id: str, state: str, text: str, at: str, time: f64, to: f64, marks: Vec<(f32,f32)>, taken: str, replies: Vec<Reply>, raw: std.json.Value }
+struct Open {
+    id: str
+    name: str = ""
+    w: u64 = 16
+    h: u64 = 9
+    fps: u64 = 30
+    seconds: f64 = 1.0
+    ground: str = "transparent"
+    seen: str = ""                       // when it was last changed: what the person approves
+    folder: str = ""
+    approved: bool = false
+    busy: str = ""                       // the agent that works on it now,
+    until: str = ""                      // and until when it said so
+    tracks: Vec<std.json.Value> = []
+    marks: Vec<std.json.Value> = []
+    knobs: Vec<std.json.Value> = []                // what the composition lets the person change
+    said: Vec<Said> = []
+    late: Vec<std.json.Value> = []                 // what happened lately, the newest last
+    lost: Vec<str> = []                  // layers whose file is gone
+    // worked out from the above
+    count: u64 = 1
+    layers: Vec<Layer> = []
+    points: Vec<Point> = []
+    look: str = ""                       // what its pictures depend on,
+    heard: str = ""                      // and its sound
+}
+/// One thing that is changed: `kind` is track, marker, control or setting. Null is for what isn't there. Turned round it is the way back.
+struct Turn { kind: str, id: str, from: std.json.Value, to: std.json.Value }
+
+fn words_of(v: std.json.Value, key: str) -> str { automedia.library.string(v,key) }
+fn number(v: std.json.Value, key: str) -> f64 { automedia.library.num(v,key) }
+fn whole(v: std.json.Value, key: str) -> u64 { std.num.max<f64>(0.0,number(v,key).round()).to_u64() }
+fn part(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? .Null }
+fn list_in(v: std.json.Value, key: str) -> Vec<std.json.Value> { let l: Vec<std.json.Value> = []; if part(v,key) is .List { items } { for x in items.view_of() { l.push(x.clone()) } }; l }
+fn said_json(s: str) -> std.json.Value { std.json.Value.parse(std.json.encode(s)) ?? .Null }
+fn num_json(n: f64) -> std.json.Value {
+    // whole numbers are written without a point, as the engine writes them
+    let r = (n*1000000.0).round()/1000000.0; std.json.Value.parse(if r == r.round() && std.f64.abs(r) < 1.0e15 { "${r.to_i64()}" } else { std.json.encode(r) }) ?? .Null
+}
+fn yes_json(b: bool) -> std.json.Value { std.json.Value.parse(if b { "true" } else { "false" }) ?? .Null }
+/// The same document with one field changed.
+fn with(v: std.json.Value, key: str, to: std.json.Value) -> std.json.Value {
+    let .Object { keys, values } = v else { return v.clone() }; let o = std.json.ObjectBuilder { keys: std.buf.new<str>(), values: std.buf.new<std.json.Value>() }; let done = false
+    for i in 0..keys.len() { let k = keys.get(i).clone(); if k == key { done = true; o.push(k,to) } else { o.push(k,values.get(i).clone()) } }
+    if !done { o.push(key,to) }; o.finish()
+}
+
+fn Said.of(v: std.json.Value) -> Said {
+    let view = part(v,"view"); let marks: Vec<(f32,f32)> = []
+    for m in list_in(v,"marks") { let at = part(m,"at"); marks.push(((((at.at(0) ?? .Null).as_f64() ?? 50.0)/100.0).to_f32(),(((at.at(1) ?? .Null).as_f64() ?? 50.0)/100.0).to_f32())) }
+    let replies: Vec<Reply> = []; for a in list_in(v,"answers") { replies.push(Reply { by: words_of(a,"by"), at: words_of(a,"at"), text: words_of(a,"text") }) }
+    Said { id: words_of(v,"id"), state: words_of(v,"state"), text: words_of(v,"text"), at: words_of(v,"createdAt"), time: number(view,"time"), to: number(view,"to"), marks, taken: words_of(v,"takenBy"), replies, raw: v.clone() }
+}
+/// What the agent said last, when the person hasn't answered it.
+fn Said.last(s: Said) -> Option<Reply> { let n = s.replies.len(); if n > 0 && s.replies[n-1].by != "person" { .Some(s.replies[n-1].clone()) } else { .None } }
+
+fn Open.of(v: std.json.Value) -> Open {
+    let a = part(v,"about"); let lease = part(v,"lease")
+    let o = Open { id: words_of(a,"id"), name: words_of(a,"name"), w: std.num.max<u64>(1,whole(a,"width")), h: std.num.max<u64>(1,whole(a,"height")), fps: std.num.max<u64>(1,whole(a,"fps")), seconds: number(a,"durationSeconds"), ground: words_of(a,"background"), seen: words_of(a,"updatedAt"), folder: words_of(v,"folder"), approved: automedia.library.flag(v,"approved"), busy: words_of(lease,"holder"), until: words_of(lease,"until") }
+    o.tracks = list_in(part(v,"media"),"tracks"); o.marks = list_in(part(v,"media"),"markers"); o.knobs = list_in(part(v,"controls"),"controls"); o.late = list_in(v,"activity")
+    for x in list_in(v,"lost") { o.lost.push(x.as_str() ?? "") }; for r in list_in(v,"remarks") { o.said.push(Said.of(r)) }
+    o.sorts_out(); o
+}
+/// Works out what follows from the documents.
+fn Open.sorts_out(mut o: Open) {
+    o.count = std.num.clamp((o.seconds*o.fps.to_f64()).round(),1.0,864000.0).to_u64(); o.layers.clear(); o.points.clear(); let keys: Vec<str> = []; let loud: Vec<str> = []
+    for t in o.tracks {
+        let id = words_of(t,"id"); let name = words_of(t,"name"); if name == "" { name = words_of(t,"asset") }
+        o.layers.push(Layer { id: id.clone(), kind: words_of(t,"kind"), name, start: number(t,"start"), long: number(t,"duration"), lane: whole(t,"lane"), mute: automedia.library.flag(t,"mute"), lost: o.lost.contains(id), color: auto.look.rgb(words_of(t,"color")) })
+        let bare = with(with(t,"name",.Null),"color",.Null).encode(); let kind = words_of(t,"kind")
+        if kind == "music" || kind == "audio" || kind == "video" { loud.push(bare.clone()) }; if kind != "music" && kind != "audio" { keys.push(bare) }
+    }
+    o.layers.sort_by { a, b => if a.lane != b.lane { if a.lane < b.lane { .Less } else { .Greater } } else if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
+    for p in o.marks { o.points.push(Point { id: words_of(p,"id"), at: number(p,"timeSeconds"), name: words_of(p,"label") }) }
+    o.points.sort_by { a, b => if a.at < b.at { .Less } else if a.at > b.at { .Greater } else { .Equal } }
+    for k in o.knobs { keys.push("${words_of(k,"id")}=${part(k,"value").encode()}") }
+    o.look = "${o.w} ${o.h} ${o.fps} ${o.seconds} ${o.ground} ${std.text.join(keys," ")}"; o.heard = "${o.seconds} ${std.text.join(loud," ")}"
+}
+fn Open.clear(o: Open) -> bool { o.ground == "transparent" || o.ground.len() == 9 }
+fn Open.still(o: Open) -> bool { o.count < 2 }
+fn Open.empty(o: Open) -> bool { o.tracks.len() == 0 }
+fn Open.track(o: Open, id: str) -> Option<std.json.Value> { for t in o.tracks { if words_of(t,"id") == id { return .Some(t.clone()) } }; .None }
+fn Open.layer(o: Open, id: str) -> Option<Layer> { for l in o.layers { if l.id == id { return .Some(l.clone()) } }; .None }
+/// It has a sound that can be heard.
+fn Open.sounds(o: Open) -> bool { for l in o.layers { if !l.mute && (l.kind == "music" || l.kind == "audio" || l.kind == "video") { return true } }; false }
+/// Open remarks: those that wait for the agent, or for the person.
+fn Open.waits(o: Open) -> u64 { let n: u64 = 0; for s in o.said { if s.state != "done" { n += 1 } }; n }
+
+// ---- changes
+fn setting(o: Open, key: str) -> std.json.Value {
+    match key { "name" => said_json(o.name), "width" => num_json(o.w.to_f64()), "height" => num_json(o.h.to_f64()), "fps" => num_json(o.fps.to_f64()), "durationSeconds" => num_json(o.seconds), _ => said_json(o.ground) }
+}
+fn Open.sets(o: Open, key: str, to: std.json.Value) -> Turn { Turn { kind: "setting", id: key.clone(), from: setting(o,key), to: to.clone() } }
+fn replace(mut l: Vec<std.json.Value>, id: str, to: std.json.Value) {
+    for i in 0..l.len() { if words_of(l[i],"id") == id { if to is .Null { let _ = l.remove(i) ?? .Null } else { l[i] = to.clone() }; return } }
+    if !(to is .Null) { l.push(to.clone()) }
+}
+/// The window shows a change at once. The engine's answer says the same a moment later.
+fn Open.put(mut o: Open, all: Vec<Turn>) {
+    for t in all { match t.kind {
+        "track" => replace(mut o.tracks,t.id,t.to)
+        "marker" => replace(mut o.marks,t.id,t.to)
+        "control" => replace(mut o.knobs,t.id,t.to)
+        _ => match t.id { "name" => o.name = t.to.as_str() ?? "", "width" => o.w = (t.to.as_f64() ?? 1.0).to_u64(), "height" => o.h = (t.to.as_f64() ?? 1.0).to_u64(), "fps" => o.fps = (t.to.as_f64() ?? 1.0).to_u64(), "durationSeconds" => o.seconds = t.to.as_f64() ?? 1.0, _ => o.ground = t.to.as_str() ?? "" }
+    } }
+    o.sorts_out()
+}
+fn turned(all: Vec<Turn>) -> Vec<Turn> { let l: Vec<Turn> = []; for i in 0..all.len() { let t = all[all.len()-1-i]; l.push(Turn { kind: t.kind.clone(), id: t.id.clone(), from: t.to.clone(), to: t.from.clone() }) }; l }
+fn turns_json(all: Vec<Turn>) -> str { let l: Vec<str> = []; for t in all { l.push("{\"kind\":${std.json.encode(t.kind)},\"id\":${std.json.encode(t.id)},\"from\":${t.from.encode()},\"to\":${t.to.encode()}}") }; "[${std.text.join(l,",")}]" }
+
+fn last_end(l: Vec<std.json.Value>) -> f64 { let e = 0.0f64; for t in l { e = std.num.max<f64>(e,number(t,"start")+number(t,"duration")) }; e }
+/// Layers were changed: rows without a layer go, and the length follows the last layer if it did before, or grows with it.
+fn Open.settled(o: Open, move all: Vec<Turn>) -> Vec<Turn> {
+    let after = o.clone(); after.put(all); let lanes: Vec<u64> = []; for l in after.layers { if !lanes.contains(l.lane) { lanes.push(l.lane) } }
+    for t in after.tracks {
+        let lane = whole(t,"lane"); let to = lanes.find_index { x => x == lane } ?? 0; if to == lane { continue }
+        let id = words_of(t,"id"); let next = with(t,"lane",num_json(to.to_f64())); let had = false
+        for i in 0..all.len() { if all[i].kind == "track" && all[i].id == id { all[i].to = next.clone(); had = true } }
+        if !had { all.push(Turn { kind: "track", id, from: t.clone(), to: next }) }
+    }
+    let was = last_end(o.tracks); let now = last_end(after.tracks); let long = if now <= 0.0 { o.seconds } else if std.f64.abs(was-o.seconds) < 0.0005 { now } else { std.num.max<f64>(o.seconds,now) }
+    if std.f64.abs(long-o.seconds) > 0.0005 { all.push(o.sets("durationSeconds",num_json(long))) }
+    all
+}
+fn Open.track_to(o: Open, id: str, key: str, to: std.json.Value) -> Vec<Turn> { let .Some(t) = o.track(id) else { return [] }; [Turn { kind: "track", id: id.clone(), from: t.clone(), to: with(t,key,to) }] }
+/// The composition gets another length: a layer that ended with it still does.
+fn Open.lasts(o: Open, long: f64) -> Vec<Turn> {
+    let l: Vec<Turn> = []
+    for t in o.tracks {
+        let a = number(t,"start"); let e = a+number(t,"duration"); let kind = words_of(t,"kind")
+        if (e > long && a < long-0.01) || (std.f64.abs(e-o.seconds) < 0.0005 && long > e && (kind == "block" || kind == "music" || kind == "image")) { l.push(Turn { kind: "track", id: words_of(t,"id"), from: t.clone(), to: with(t,"duration",num_json(long-a)) }) }
+    }
+    l.push(o.sets("durationSeconds",num_json(long))); l
+}
+/// A layer is cut in two at a time: the second one goes on where the first one ends.
+fn Open.cut(o: Open, id: str, at: f64, new: str) -> Vec<Turn> {
+    let .Some(t) = o.track(id) else { return [] }; let a = number(t,"start"); let long = number(t,"duration"); if at <= a+0.0005 || at >= a+long-0.0005 { return [] }
+    let one = with(t,"duration",num_json(at-a)); let two = with(with(with(with(t,"id",said_json(new)),"start",num_json(at)),"duration",num_json(a+long-at)),"trimStart",num_json(number(t,"trimStart")+(at-a)*number(t,"rate")))
+    [Turn { kind: "track", id: id.clone(), from: t, to: one },Turn { kind: "track", id: new.clone(), from: .Null, to: two }]
+}
+/// A layer goes, and what comes after it in its row moves up when `closes`.
+fn Open.without(o: Open, id: str, closes: bool) -> Vec<Turn> {
+    let .Some(t) = o.track(id) else { return [] }; let l: Vec<Turn> = [Turn { kind: "track", id: id.clone(), from: t.clone(), to: .Null }]
+    if closes { let end = number(t,"start")+number(t,"duration"); for x in o.tracks { if whole(x,"lane") == whole(t,"lane") && number(x,"start") >= end-0.0005 { l.push(Turn { kind: "track", id: words_of(x,"id"), from: x.clone(), to: with(x,"start",num_json(number(x,"start")-number(t,"duration"))) }) } } }
+    o.settled(move l)
+}
+/// The same layer once more, right after it if there is room, else in a row of its own on top.
+fn Open.twice(o: Open, id: str, new: str) -> Vec<Turn> {
+    let .Some(t) = o.track(id) else { return [] }; let at = number(t,"start")+number(t,"duration"); let lane = whole(t,"lane"); let free = at+number(t,"duration") <= o.seconds+0.0005; let top: u64 = 0
+    for l in o.layers { top = std.num.max<u64>(top,l.lane+1); if l.lane == lane && l.start < at+number(t,"duration")-0.0005 && l.start+l.long > at+0.0005 { free = false } }
+    let two = with(with(with(t,"id",said_json(new)),"start",num_json(if free { at } else { number(t,"start") })),"lane",num_json((if free { lane } else { top }).to_f64()))
+    o.settled([Turn { kind: "track", id: new.clone(), from: .Null, to: two }])
+}
+
+// ---- tests
+fn layered() -> Open {
+    let one = r#"{"about":{"id":"a","name":"One","width":1600,"height":900,"fps":10,"durationSeconds":4,"background":"transparent","updatedAt":"x"},"media":{"tracks":[{"id":"g","kind":"block","asset":"b","name":"Ground","start":0,"duration":4,"trimStart":0,"rate":1,"volume":1,"mute":true,"lane":0},{"id":"r","kind":"audio","asset":"r.wav","name":"Rain","start":1,"duration":1,"trimStart":0,"rate":1,"volume":1,"mute":false,"lane":1},{"id":"s","kind":"audio","asset":"s.wav","name":"Sea","start":2,"duration":1,"trimStart":0,"rate":1,"volume":1,"mute":false,"lane":1}],"markers":[]},"controls":{"controls":[]},"remarks":[],"activity":[],"lost":["r"]}"#
+    Open.of(std.json.Value.parse(one) ?? .Null)
+}
+test "a change by hand goes back as it came" {
+    let o = layered(); let was = o.look.clone(); let t = o.without("r",true); assert t.len() == 2
+    o.put(t); assert o.layers.len() == 2 && o.layers[1].start == 1.0; o.put(turned(t)); assert o.look == was
+}
+test "a layer cut in two goes on where it was" {
+    let o = layered(); o.put(o.cut("r",1.25,"n")); let .Some(t) = o.track("n") else { assert false; return }
+    assert number(t,"start") == 1.25 && number(t,"duration") == 0.75 && number(t,"trimStart") == 0.25; assert o.cut("r",3.0,"m").len() == 0
+}
+test "the length follows the last layer, and layers follow the length" {
+    let o = layered(); let g = o.track_to("g","duration",num_json(2.0)); let t = o.settled(move g); o.put(t); assert o.seconds == 3.0
+    o = layered(); o.put(o.lasts(6.0)); assert o.seconds == 6.0 && o.layers[0].long == 6.0 && o.layers[2].long == 1.0; o.put(o.lasts(2.5)); assert o.layers[0].long == 2.5 && o.layers[2].long == 0.5
+}
+test "a row without a layer goes" { let o = layered(); let t = o.without("g",false); o.put(t); assert o.layers[0].lane == 0 }
+test "names and colours change no picture" { let o = layered(); let was = o.look.clone(); o.put(o.track_to("g","name",said_json("Sky"))); assert o.look == was && o.layers[0].name == "Sky" }
+test "a layer whose file is gone says so" { let o = layered(); assert o.layers[1].lost && !o.layers[0].lost }

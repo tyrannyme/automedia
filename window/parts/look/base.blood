@@ -56,10 +56,15 @@ pub enum Do {
     pub left: f32 = 0.0          // where the thing is in the window
     pub top: f32 = 0.0
     pub wheel: f32 = 0.0
+    pub side: f32 = 0.0         // the wheel sideways
+    pub fine: bool = false      // it came from a trackpad, not from a wheel with notches
+    pub ends: bool = false      // the fingers left the trackpad
+    pub rolls: bool = false     // the system rolls on by itself after them
     pub right: bool = false      // the right button
     pub middle: bool = false
     pub shift: bool = false
     pub ctrl: bool = false
+    pub alt: bool = false
     pub clicks: u32 = 0
 }
 @derive(Copy, Eq) pub enum Side { Below, Above, Right, Left }
@@ -103,7 +108,7 @@ pub fn line() -> Item { Item { line: true } }
 pub struct Found { pub id: u32, pub n: u64, pub name: str, pub detail: str = "", pub picture: ui.ImageId = ui.ImageId.none() }
 
 pub struct Level { menu: u32, at: Option<u64>, x: f32, y: f32, right: bool = false, up: bool = false, least: f32 = 0.0 }
-pub struct Told { text: str, word: str, id: u32, until: u64 }
+pub struct Told { pub text: str, pub word: str, pub id: u32, until: u64 }
 @derive(Copy, Eq) pub struct Scrolled { id: ui.Id, off: f32, most: f32, tall: f32 }
 
 /// What stands in the bar.
@@ -160,6 +165,8 @@ pub struct Look {
     pub space: bool = false          // the space bar is down, and nobody is writing
     pub held: bool = false           // the left mouse button is down
     held_other: bool = false
+    given: ui.Id = ui.NO_KEY         // the program just gave this the keyboard
+    stirred: bool = false            // the last event reached the tool
     focus: ui.Id = ui.NO_KEY
     focus_rect: ui.Rect = ui.Rect.new(0.0,0.0,0.0,0.0)
     pub ring: bool = false           // the keyboard moved it there: show it
@@ -187,9 +194,13 @@ pub struct Look {
     typed_x: f32 = -1.0              // where the mouse lay when the search last changed
     typed_y: f32 = -1.0
     asked: Option<ui.Id> = .None     // where the keyboard should go
+    asking: u32 = 0                  // the dialog that is open, as `Bar.asks` says it
+    was_at: ui.Id = ui.NO_KEY        // where the keyboard was before it
     scrolls: Vec<Scrolled> = []
     wake: u64 = 0                    // draw again at this time
     blink: u64 = 0                   // when the caret last moved
+    fingers: ui.ScrollPhase = .None  // what the fingers on the trackpad do, as the last turn of the wheel said it
+    rolling: ui.ScrollPhase = .None  // and what the system does after them
     pub pose: Pose = .Live           // draw parts as if the mouse or the keyboard were on them
     pull: Pull = .None               // what the left button does to one of many
     load: Option<Load> = .None       // what the mouse carries
@@ -231,7 +242,7 @@ pub fn Look.hush(mut k: Look) { k.told = .None }
 pub fn Look.keep(mut k: Look, text: str, word: str = "OK", id: u32 = 0) { k.kept = .Some(Told { text: text.clone(), word: word.clone(), id, until: 0 }) }
 /// It is no longer so: take away what `keep` said.
 pub fn Look.settled(mut k: Look) { k.kept = .None }
-fn Look.news(k: Look) -> Option<Told> { if k.told is .Some(_) { k.told.clone() } else { k.kept.clone() } }
+pub fn Look.news(k: Look) -> Option<Told> { if k.told is .Some(_) { k.told.clone() } else { k.kept.clone() } }
 // The word in the line was pressed: the line goes. Says which command the word runs, 0 for none.
 fn Look.heard(mut k: Look) -> u32 {
     let id = if k.news() is .Some(l) { l.id } else { 0 }
@@ -248,6 +259,15 @@ pub fn Look.has_focus(k: Look, id: ui.Id) -> bool { k.focus == id }
 /// Someone is writing in a field or a box.
 pub fn Look.is_writing(k: Look) -> bool { !k.writing.is_none() && k.writing == k.focus }
 pub fn Look.menu_open(k: Look) -> bool { k.menus.len() > 0 }
+/// The mouse is on something a part draws by itself: its tip, and where it is in the window. Without words the last tip goes.
+pub fn Look.tip(mut k: Look, id: ui.Id, tip: str, side: Side, at: ui.Rect) {
+    if tip.len() == 0 { if k.shown { k.warm = k.now }; k.over = ui.NO_KEY; k.shown = false; return }
+    if k.menus.len() > 0 { return }
+    if k.over != id { k.over = id; k.shown = false; k.since = k.now }
+    k.tip = tip.clone(); k.side = side; k.over_rect = at
+}
+/// The mouse's own hand while it is on `id`.
+pub fn Look.hand(mut k: Look, id: ui.Id, to: ui.PointerCursor) { k.cursor_of = if to is .Default { ui.NO_KEY } else { id }; k.cursor = to }
 /// Draw again after so many milliseconds, for something that moves by itself.
 pub fn Look.again(mut k: Look, ms: u64) { let t = k.now+ms*1000000; if k.wake == 0 || t < k.wake { k.wake = t } }
 /// Something is dragged from here to one of `places`: a small copy follows the mouse, and the
@@ -277,6 +297,8 @@ pub fn work() -> ui.Id { id("beside").child("row").child("work") }
 pub fn in_panel(list: str, section: str, row: str) -> ui.Id { id("beside").child("row").child("panel").child(list).child("list").child(section).child(row) }
 /// The words of a `field` with the key `key` in that row, for `focus_on` and `has_focus`.
 pub fn words_in(list: str, section: str, row: str, key: str) -> ui.Id { in_panel(list,section,row).child(key).child("words") }
+/// The button that is meant in a `dialog_foot`, drawn straight in a `dialog`. The keyboard goes there by itself.
+pub fn dialog_meant() -> ui.Id { ui.key("window").child("dialog").child("box").child("in").child("all").child("foot").child("meant") }
 /// The words of a `field` with the key `key`, drawn straight in a `dialog`.
 pub fn dialog_words(key: str) -> ui.Id { ui.key("window").child("dialog").child("box").child("in").child("all").child(key).child("words") }
 /// The words of a `search` whose key is `key`, drawn in `at`.

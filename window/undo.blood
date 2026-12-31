@@ -1,0 +1,105 @@
+// Everything the person does to a composition is a step, and every step knows the one that takes it back.
+namespace automedia.window
+
+/// What the engine is asked to do for the person.
+enum Step {
+    Hand { id: str, say: str, turns: Vec<Turn> }
+    Delete { id: str, name: str, index: u64 }
+    PutBack { id: str, name: str, index: u64 }
+    Order { from: Vec<str>, to: Vec<str> }
+    /// `about` is the remark once there is one.
+    Say { id: str, input: str, picture: str }
+    Unsay { id: str, remark: str }
+    Resay { id: str, remark: str }
+    Judge { id: str, act: str, remark: str, text: str, was: std.json.Value }
+    /// The remark goes from how it is now to how it was.
+    Restore { id: str, to: std.json.Value, now: std.json.Value }
+    Approve { id: str, seen: str }
+    Unapprove { id: str, closed: Vec<std.json.Value> }
+}
+@derive(Copy, Eq) enum Way { New, Back, Again }
+/// What an answer is for.
+enum For {
+    Nothing
+    Rows
+    Open { id: str }
+    Stepped { way: Way, group: u64, step: Step }
+    /// A new composition, a copy, or one from a project file.
+    Made { say: str }
+    Saved { path: str }
+    Examples
+    Trash
+    Exports { id: str }
+    Export { id: str }
+    /// A file came into the composition: a layer follows, at this time.
+    File { id: str, name: str, at: f64 }
+    Probed { id: str, asset: str, name: str, at: f64 }
+}
+
+fn quoted(s: str) -> str { std.json.encode(s) }
+fn ids_json(l: Vec<str>) -> str { std.json.encode(l) }
+
+/// The call that carries it out.
+fn Step.call(s: Step) -> (str,str) {
+    match s.clone() {
+        .Hand { id, say, turns } => ("windowEdit","{\"compositionId\":${quoted(id)},\"say\":${quoted(say)},\"changes\":${turns_json(turns)}}")
+        .Delete { id, name: _, index: _ } => ("deleteComposition","{\"compositionId\":${quoted(id)}}")
+        .PutBack { id, name: _, index } => ("windowPutBack","{\"compositionId\":${quoted(id)},\"index\":$index}")
+        .Order { from: _, to } => ("reorderCompositions","{\"ids\":${ids_json(to)}}")
+        .Say { id: _, input, picture: _ } => ("windowRemark",input)
+        .Unsay { id, remark } => ("windowRemark","{\"compositionId\":${quoted(id)},\"act\":\"delete\",\"remark\":${quoted(remark)}}")
+        .Resay { id, remark } => ("windowRemark","{\"compositionId\":${quoted(id)},\"act\":\"put back\",\"remark\":${quoted(remark)}}")
+        .Judge { id, act, remark, text, was: _ } => ("windowRemark","{\"compositionId\":${quoted(id)},\"act\":${quoted(act)},\"remark\":${quoted(remark)},\"text\":${quoted(text)}}")
+        .Restore { id, to, now } => ("windowRemark","{\"compositionId\":${quoted(id)},\"act\":\"restore\",\"to\":${to.encode()},\"was\":${quoted(words_of(now,"updatedAt"))}}")
+        .Approve { id, seen } => ("windowApprove",if seen == "" { "{\"compositionId\":${quoted(id)}}" } else { "{\"compositionId\":${quoted(id)},\"seen\":${quoted(seen)}}" })
+        .Unapprove { id, closed: _ } => ("windowApprove","{\"compositionId\":${quoted(id)},\"verdict\":\"none\"}")
+    }
+}
+/// The step that takes it back, now that the engine has answered.
+fn Step.back(s: Step, answer: std.json.Value) -> Step {
+    match s.clone() {
+        .Hand { id, say, turns } => Step.Hand { id, say, turns: turned(turns) }
+        .Delete { id, name, index } => Step.PutBack { id, name, index }
+        .PutBack { id, name, index } => Step.Delete { id, name, index }
+        .Order { from, to } => Step.Order { from: to, to: from }
+        .Say { id, input: _, picture: _ } => Step.Unsay { id, remark: words_of(part(answer,"remark"),"id") }
+        .Unsay { id, remark } => Step.Resay { id, remark }
+        .Resay { id, remark } => Step.Unsay { id, remark }
+        .Judge { id, act: _, remark: _, text: _, was } => Step.Restore { id, to: was, now: part(answer,"remark") }
+        .Restore { id, to, now } => Step.Restore { id, to: now, now: to }
+        .Approve { id, seen: _ } => Step.Unapprove { id, closed: list_in(answer,"closed") }
+        .Unapprove { id, closed: _ } => Step.Approve { id, seen: "" }
+    }
+}
+/// What to say when it's done.
+fn Step.says(s: Step, way: Way) -> str {
+    let one = match s.clone() {
+        .Hand { id: _, say, turns: _ } => say
+        .Delete { id: _, name, index: _ } => if way == .New { "“$name” is deleted" } else { "“$name” is gone again" }
+        .PutBack { id: _, name, index: _ } => "“$name” is back"
+        .Order { .. } => "Its place on the wall"
+        .Say { .. } | .Resay { .. } => if way == .New { return "Sent. Your agent finds it when it asks what to do." } else { "What you said is back" }
+        .Unsay { .. } => if way == .New { "The remark is deleted" } else { "Taken back: your agent won’t see it" }
+        .Judge { id: _, act, .. } => match act { "done" => "Closed", "reopen" => "Your agent looks at it again", _ => { return "Sent. Your agent finds it when it asks what to do." } }
+        .Restore { .. } => "The remark is as it was"
+        .Approve { .. } => { return "Approved. Your agent is told." }
+        .Unapprove { .. } => "No longer approved"
+    }
+    match s { .Hand { .. } | .Order { .. } => match way { .New => "$one.", .Back => "Undone: $one.", .Again => "Done again: $one." }, _ => "$one." }
+}
+fn Step.about(s: Step) -> str {
+    match s.clone() { .Hand { id, .. } => id, .Say { id, .. } => id, .Unsay { id, .. } => id, .Resay { id, .. } => id, .Judge { id, .. } => id, .Restore { id, .. } => id, .Approve { id, .. } => id, .Unapprove { id, .. } => id, _ => "" }
+}
+
+test "each step knows its way back" {
+    let a = Step.Delete { id: "x", name: "X", index: 3 }; let b = a.back(.Null); assert b.call().1 == "{\"compositionId\":\"x\",\"index\":3}"; assert b.back(.Null).call().0 == "deleteComposition"
+    let was = std.json.Value.parse("{\"id\":\"r\",\"updatedAt\":\"1\"}") ?? .Null; let now = std.json.Value.parse("{\"remark\":{\"id\":\"r\",\"updatedAt\":\"2\"}}") ?? .Null
+    let c = Step.Judge { id: "x", act: "done", remark: "r", text: "", was }; let d = c.back(now); assert d.call().1.ends_with("\"was\":\"2\"}"); assert d.back(.Null).call().1.ends_with("\"was\":\"1\"}")
+}
+
+/// What the engine keeps of it.
+fn Saying.json(s: Saying, id: str, picture: str) -> str {
+    let view = "{\"time\":${num_json(s.time).encode()}${if s.to > s.time { ",\"to\":${num_json(s.to).encode()}" } else { "" }}}"
+    let marks = if s.at is .Some((x,y)) { "[{\"n\":1,\"at\":[${num_json((x*1000.0).round().to_f64()/10.0).encode()},${num_json((y*1000.0).round().to_f64()/10.0).encode()}]}]" } else { "[]" }
+    "{\"compositionId\":${quoted(id)},\"act\":\"make\",\"text\":${quoted(s.text.text.trim())},\"view\":$view,\"marks\":$marks${if picture != "" { ",\"picture\":${quoted(picture)}" } else { "" }}}"
+}

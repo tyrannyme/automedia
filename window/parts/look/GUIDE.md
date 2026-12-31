@@ -10,7 +10,7 @@ There are three layers. Look for a part in this order:
 | Layer | What is in it | Package |
 |---|---|---|
 | Base, in every tool | bar, menus, search, tips, answers, edge tools, panels, rows, fields, boxes | `auto.look` |
-| Shared sets, where they fit | 3D: stage, handles, view cube, marks. Library: the wall. Time: [not drawn yet](#time) | `auto.space`, `auto.wall` |
+| Shared sets, where they fit | 3D: stage, handles, view cube, marks. Library: the wall. [Time](#time): the tape | `auto.space`, `auto.wall`, `auto.time` |
 | One tool's own | what no other tool has | in the tool |
 
 ## The rules
@@ -67,7 +67,7 @@ one after a line of news. A tip has the name, the key, and one line only if the 
 You need Blood 0.0.28, `clang` with `lld`, and on Linux the libraries that `tools/build` names.
 
 1. Put `pkg/look`, `pkg/desktop`, `patches`, `tools/build` and `tools/window` in your repository,
-   from one version of the kit. Add `pkg/space` and `pkg/stage` for 3D, `pkg/wall` for a library.
+   from one version of the kit. Add `pkg/space` and `pkg/stage` for 3D, `pkg/wall` for a library, `pkg/time` for a film, a song or a clip.
    Don't edit them there.
 2. Write `workspace.blood`: `Workspace { members: ["pkg/*", "mytool"], toolchain: "0.0.28" }`
 3. Copy [`look/start.blood`](../../look/start.blood) to `mytool/main.blood` and change its
@@ -93,6 +93,10 @@ Before you draw anything, write down: what is the work, what are the one or two 
 in More tools. If a person has more than three places to be in, it's two tools.
 
 **Places** are for different work, like Models, Review and Scene. With one place, leave `places` empty.
+
+**What comes in together is taken one after the other.** After a busy moment a click, a key and the next click may arrive at
+once. Each lands on the window as the one before it left it, so nothing a tool draws needs to wait or to guess. A script does
+the same with `;` between its steps: `click 45 21; click 60 70`.
 
 **See it without a screen:** `build/mytool script.txt` plays a script and makes pictures. The steps
 are in `auto.look.open`. Look at your window at 960 x 600 and at 1600 x 1000: at rest, with everything open,
@@ -135,6 +139,7 @@ starter's mark with its grey fold.
 | to go back out of a thing or a folder | `back`, at the top left of the work: it says where it leads. In the wall's `strip`, give `back` and `to`. Escape and Backspace do the same |
 | many things with a picture | `auto.wall`. A long name takes two lines, and loses its middle, not its end. One that has none says why in its middle: `sign` and `words`. A group whose name says it all, like Favourites, has `dot: false` |
 | a model or a scene | `auto.space` |
+| anything that lasts: a film, a song, a clip | `auto.time`, see [Time](#time) |
 | lamps in a scene | `lamp_shapes` in `auto.space`: each lamp is a thing like any other, and a spot has a mark it is aimed at. `aim_lamps` after every move, `beams` over the stage |
 
 `tools/window gallery`, then `build/gallery`, shows every part in every state. Its code, `look/sheet.blood`, is
@@ -146,7 +151,9 @@ the example for each of them. What a part needs to know stands in the comment ab
   Enter in the focused field sends `Do.Enter { id }`. In an exhaustive match, handle that case
   alongside `Do.Write`. Show the words as typed while `k.has_focus(auto.look.words_in(…))`,
   and the current value after that. Use `k.focus_on` with the same id to put the keyboard there.
-  To focus a field when opening a dialog, use `auto.look.dialog_words(KEY)` in the command that opens it.
+- **Dialogs** take the keyboard when they open, on the last button of `dialog_foot`, and give it back when they
+  close. Enter takes that button, so of two answers put the one that loses nothing there. To start in a field
+  instead, use `k.focus_on(auto.look.dialog_words(KEY))` in the command that opens the dialog.
 - **Type to search** is optional. Set `Bar.types` to `auto.wall.strip_words(strip_id)`
   and `Bar.types_in` to the number passed to `strip`. Leave `types` at `ui.NO_KEY` when
   a selection or an open item needs the keyboard. With no active field or dialog,
@@ -213,16 +220,61 @@ First try to make it from what is there. If a second tool needs it, it moves to 
 
 ## Time
 
-Playhead, tracks and scrubbing have no picked look yet. Until then, keep to this and ask before you settle more:
+The needle stands still in the middle, and time slides under it like tape. Left is past and darker, right comes next.
+It is one part for a film, a song and a clip, from a second to hours, and lies along the bottom from edge to edge.
+The answers stand over it.
 
-- The film or the sound is the work. Time lies along the bottom, straight from edge to edge, and the answers stand over it.
-- Tracks are rows on `ground`, 24 high, with a dark `line` between them. Their names are at the left, in `BODY`.
-- What is picked is `picked`. The playhead is `answer`, the lightest grey, 1 wide. Yellow stays for remarks: one on a moment is a yellow mark there.
-- Space plays and stops, with the icons `PLAY` and `PAUSE`. ← and → go one frame, or a small step in a sound. Home and End go to the ends.
-  In a library of short sounds people go through many: there ← and → go to the next sound, and Shift ← → step in time.
-  Where there are many films or lines, ↑ and ↓ go to the one before and the next, like the arrows in the bar. A drag along the ruler scrubs, and sound and picture follow at once.
-- Times and frame numbers don't jump about: the digits are all equally wide.
-- Still open: how the ruler looks, and how the part already played differs from the rest.
+![A film, a song and a clip under the needle](guide/time.png)
+
+From top to bottom: the names of the parts, the ruler, the main thing, what lasts, and the button to play.
+`lead` says what the main thing is: `.Pictures`, `.Notes`, `.Wave` or `.Stands`, which are poses on a floor. Give only what your
+work has: a clip has no rows, a song has bars for its ruler, a film's parts are its shots.
+
+**Where you are in all of it** is the thin line at the very bottom: light up to now, cut where parts change. With the mouse in
+the row of the button the line rises. The frame in it is what the tape shows now, and a yellow mark is a remark. A press goes there, however far, and a
+drag runs through all of it.
+
+![The line at the bottom, risen under the mouse](guide/whole.png)
+
+| | |
+|---|---|
+| Drag the tape, or two fingers sideways | time slides, and rolls on when you let go fast |
+| Click an empty spot or the ruler | it goes under the needle |
+| Wheel, two fingers up and down, a pinch, `+` `-` | closer and further, always around the needle. `0` shows all of it |
+| Shift and the wheel | slides |
+| `Space`, `←` `→`, `↑` `↓`, `Home` `End` | plays, one frame or beat, the part or mark before and after, the ends |
+| Click a thing, then drag it or its edge | moves it, on whole frames. It holds on to the needle and to other edges; Alt lets it go free, Escape puts it back |
+| Shift and drag | takes a stretch |
+| Right button | your menu, for what is under it |
+
+In a library of short sounds people go through many: there `←` and `→` go to the next sound, and Shift `←` `→` step in time. A tool where the
+arrows already mean something else gives these commands other keys.
+
+**To use it**, keep an `auto.time.Time`:
+
+```
+let t = auto.time.Time { long: 48.0, frame: 1.0/24.0, lead: .Pictures }
+t.parts = [auto.time.Part { name: "Shore", from: 0.0, to: 8.0 }]
+t.changed()                                                          // after each change to what is in it
+
+commands   l.append_move(t.commands(TIME))                           // it takes auto.time.MANY numbers from TIME on
+draw       auto.time.tape(mut v,k,"time",TAPE,TIME,t)                // last in the column. It is t.tall(k) high
+on         .Run { id } => if t.run(TIME,id) { return }
+           .Touch { id, touch } => if id == TAPE { mine(t.touch(mut k,touch)) }
+           .Back => mine(t.back())
+the loop   if w.app.tool.time.tick(mut w.app.look,w.app.look.w) { w.changed() }
+```
+
+`Heard` says what the hand did. Of a `.Drag` you keep yours for undo at `.Begins`, and give it to `apply`, or change your own
+and fill `things` again. [`look/time.blood`](../../look/time.blood) does all of this, with undo.
+
+- **Small pictures** may arrive late. Each time round `wants` gives the frames it lacks, the nearest first. Make one or two, `give` them, and
+  release what `spare` returns. Until one is there, the nearest stands in for it. After the film changed, `forget`.
+- **Sound:** `Wave.more` takes loudness from 0 to 255, `rate` of them a second, as it is read. What isn't read yet is flat.
+- **Your own clock:** with `runs: false` it doesn't move `now` while playing: set it from your sound each time round.
+- **Going round** is called Repeat, and Loop only in music: `t.commands(TIME,"Loop")`.
+- **Answers in the row of the button:** set `foot: 60.0` and draw them after the tape. They end above the line, also when it has risen.
+- `all` gives each layer a row with its name. `packs: false` always does, without the names. Many rows scroll: it is never higher than half the window.
 
 ## What costs time in Blood
 

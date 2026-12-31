@@ -429,12 +429,12 @@ pub fn touched(mut v: ui.View<Do>, k: Look, id: u32) { watch(mut v,k,id,ui.Input
 fn watch(mut v: ui.View<Do>, k: Look, id: u32, what: ui.InputMask) { v.on_input_masked(what,|move e| .Send(Do.Touch { id, touch: touch_of(k,e) })) }
 /// What the mouse did, said the way Do.Touch says it.
 pub fn touch_of(k: Look, e: ui.InputEvent) -> Touch {
-    let t = Touch { hand: .Move, x: e.x, y: e.y, w: e.rect.w, h: e.rect.h, left: e.rect.x, top: e.rect.y, shift: e.mods.shift, ctrl: e.mods.cmd || e.mods.ctrl }
+    let t = Touch { hand: .Move, x: e.x, y: e.y, w: e.rect.w, h: e.rect.h, left: e.rect.x, top: e.rect.y, shift: e.mods.shift, ctrl: e.mods.cmd || e.mods.ctrl, alt: e.mods.opt }
     match e.kind {
         .Down { button, clicks } => { t.hand = .Down; t.right = button is .Right; t.middle = button is .Middle; t.clicks = clicks }
         .Up { button } => { t.hand = .Up; t.right = button is .Right; t.middle = button is .Middle }
         .Move => t.hand = if k.held || k.held_other { .Drag } else { .Move }
-        .Wheel { dx: _, dy, precise: _ } => { t.hand = .Wheel; t.wheel = dy }
+        .Wheel { dx, dy, precise } => { t.hand = .Wheel; t.wheel = dy; t.side = dx; t.fine = precise }
         _ => t.hand = .Leave
     }
     t
@@ -561,10 +561,11 @@ pub fn dialog(mut v: ui.View<Do>, k: Look, title: str, close: u32, body: |mut ui
         }
     }
 }
-/// The buttons at the foot of a dialog, at its right edge. The last one is the one that is meant.
+/// The buttons at the foot of a dialog, at its right edge. The last one is the one that is meant: it has the keyboard
+/// when the dialog opens, so Enter takes it. Of two answers, put the one that loses nothing there.
 pub fn dialog_foot(mut v: ui.View<Do>, k: Look, all: Vec<(str,Does)>) {
     v.row("foot",ui.Box { w: .Fill, h: .Hug, gap: 6.0, justify: .End, pad: ui.Insets { left: 0.0, right: 0.0, top: 4.0, bottom: 0.0 } }) { mut v =>
-        for i in 0..all.len() { let (name,d) = all[i]; wide_button(mut v,k,"b$i",name,i+1 == all.len(),18.0,d.clone()) }
+        for i in 0..all.len() { let (name,d) = all[i]; wide_button(mut v,k,if i+1 == all.len() { "meant" } else { "b$i" },name,i+1 == all.len(),18.0,d.clone()) }
     }
 }
 

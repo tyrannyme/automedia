@@ -1,229 +1,452 @@
 // The window: all it remembers, what a person can do in it, and what comes of that.
 namespace automedia.window
 
-// Commands. The base keeps 1 to 9 for itself.
-const PLAY: u32 = 10; const STEP_BACK: u32 = 11; const STEP_ON: u32 = 12; const START: u32 = 13; const END: u32 = 14; const REPEAT: u32 = 15; const CLOSER: u32 = 16; const WIDER: u32 = 17; const WHOLE: u32 = 18
-const SAY: u32 = 20; const APPROVE: u32 = 21; const EXPORT: u32 = 22; const VALUES: u32 = 23
-const TOOLS: u32 = 30; const LAYERS: u32 = 31; const LIBRARY: u32 = 32; const BEFORE: u32 = 33; const AFTER: u32 = 34
-const UNDO: u32 = 40; const REDO: u32 = 41
-const SEND: u32 = 50; const CANCEL: u32 = 51; const WORDS: u32 = 52
+// Commands. The base keeps 1 to 9 for itself, and time takes 12 numbers from TIME on.
+const TIME: u32 = 10
+const SAY: u32 = 30; const APPROVE: u32 = 31; const EXPORT: u32 = 32; const VALUES: u32 = 33; const REMARKS: u32 = 34; const TOOLS: u32 = 35; const SOUND: u32 = 36
+const LIBRARY: u32 = 40; const BEFORE: u32 = 41; const AFTER: u32 = 42; const LAST: u32 = 43; const FILES: u32 = 44; const PICTURE: u32 = 45; const REAL: u32 = 46
+const UNDO: u32 = 50; const REDO: u32 = 51
+const CUT: u32 = 60; const TWICE: u32 = 61; const DELETE: u32 = 62; const CLOSE_GAP: u32 = 63; const MUTE: u32 = 64; const NAME: u32 = 65; const MARK: u32 = 66; const ADD: u32 = 67; const DESELECT: u32 = 68
+const NEW: u32 = 80; const EMPTY: u32 = 81; const COPY: u32 = 82; const RENAME: u32 = 83; const THROW: u32 = 84; const FIRST: u32 = 85; const SAVE: u32 = 86; const BRING: u32 = 87; const TRASH: u32 = 88; const CONNECT: u32 = 89
+const NEWEST: u32 = 90; const BY_NAME: u32 = 91; const MY_ORDER: u32 = 92; const ENTER: u32 = 93; const EVERY: u32 = 94; const LEFT: u32 = 95; const RIGHT: u32 = 96; const UP: u32 = 97; const DOWN: u32 = 98; const LOOK_FOR: u32 = 99
+// Buttons in boxes and lines. They are no commands.
+const SEND: u32 = 100; const CANCEL: u32 = 101; const AGAIN: u32 = 102; const STOP: u32 = 103; const NAMED: u32 = 104; const NOT_NAMED: u32 = 105; const MARK_NAME: u32 = 106; const MARK_BIN: u32 = 107; const SHOW_NEWS: u32 = 108
+const WRITE_BACK: u32 = 110; const DONE: u32 = 111; const REOPEN: u32 = 112; const UNSAY: u32 = 113; const CLOSE_REMARK: u32 = 114; const MAKE: u32 = 115; const PLAY_FILE: u32 = 116; const SHOW_FILE: u32 = 117; const COPY_PATH: u32 = 118; const PLAY_LAST: u32 = 119
 // What only this window's own parts send.
-const TAPE: u32 = 100; const STAGE: u32 = 101; const OPEN: u32 = 102
-const M_TIME: u32 = 200; const M_VIEW: u32 = 201
+const TAPE: u32 = 200; const STAGE: u32 = 201; const OPEN: u32 = 202; const HALL: u32 = 203; const LOOKED: u32 = 204; const NEW_FROM: u32 = 205; const WORDS: u32 = 206; const NAMING: u32 = 207; const READ: u32 = 208; const FORMAT: u32 = 209; const QUALITY: u32 = 210; const MADE: u32 = 211; const SIZE: u32 = 212
+const V_NAME: u32 = 220; const V_WIDE: u32 = 221; const V_HIGH: u32 = 222; const V_FPS: u32 = 223; const V_LONG: u32 = 224; const V_GROUND: u32 = 225; const V_CLEAR: u32 = 226
+const L_NAME: u32 = 230; const L_START: u32 = 231; const L_LONG: u32 = 232; const L_RATE: u32 = 233; const L_LOUD: u32 = 234
+const KNOB: u32 = 400                    // and one for each value the composition offers
+const M_TIME: u32 = 300; const M_VIEW: u32 = 301; const M_LAYER: u32 = 302; const M_PART: u32 = 303; const M_TAPE: u32 = 304; const M_NEW: u32 = 305; const M_TILE: u32 = 306; const M_WALL: u32 = 307; const M_GO: u32 = 308; const M_STAGE: u32 = 309; const M_EDIT: u32 = 310; const M_HALL: u32 = 311
+const M_KNOB: u32 = 500
 
-/// Something on the tape.
-struct Layer { id: str, kind: str, name: str, color: Option<u32> = .None, start: f64, long: f64, lane: u64 = 0, mute: bool = false }
-/// A marker: it names the part that begins there.
-struct Point { id: str, at: f64, name: str }
-struct Open { id: str, name: str = "", w: u64 = 16, h: u64 = 9, fps: u64 = 30, count: u64 = 1, seconds: f64 = 0.0, clear: bool = false, layers: Vec<Layer> = [], points: Vec<Point> = [], controls: Vec<std.json.Value> = [], seen: str = "" }
-/// One composition in the library.
-struct Row { id: str, name: str, w: u64, h: u64, fps: u64, seconds: f64 }
-@derive(Copy) struct Pull { x: f32, time: f64, line: bool = false, was: bool = false, moved: bool = false }
-/// What is being said, about the picture that was up: at a spot when one was clicked, from 0 to 1.
-struct Saying { text: auto.look.Text, at: Option<(f32,f32)> = .None, time: f64 = 0.0 }
+/// One composition in the library. `n` is the window's own number for it.
+struct Row { n: u64, id: str, name: str, w: u64, h: u64, seconds: f64, still: bool, at: str, approved: bool, waiting: u64, answered: u64, busy: bool }
+@derive(Copy, Eq) enum Wrong { Page, Browser, Engine }
+struct Trouble { what: Wrong, why: str }
+/// What is being said, about the picture that was up: at a spot when one was clicked, from 0 to 1. `about` is the remark it goes on with.
+struct Saying { text: auto.look.Text, at: Option<(f32,f32)> = .None, time: f64 = 0.0, to: f64 = 0.0, about: str = "" }
+/// An export that runs, or how it ended.
+struct Job { id: str, about: str, format: str, phase: str, frame: u64 = 0, frames: u64 = 0, path: str = "", error: str = "" }
+/// A file that was made before.
+struct Made { name: str, format: str, bytes: u64, at: u64 }
+enum Named { Composition { id: str, was: str }, Layer { id: str }, Mark { id: str }, Moment { at: f64 } }
+struct Naming { what: Named, title: str, text: str }
+/// What stands in a field that somebody is in. It counts once they leave it or press Enter.
+struct Draft { id: u32, text: str }
+/// A value in the hand: `to` is what it is now, `from` what it was.
+struct Pull { id: u32, x: f32 = 0.0, from: std.json.Value, to: std.json.Value }
+@derive(Copy) struct Press { x: f32, y: f32, cx: f32, cy: f32, moved: bool = false }
+enum Pick { File, Project, SaveAs }
+/// What only the loop can do.
+enum Want { Copy { text: str }, Run { path: str }, Reveal { path: str }, Choose { save: bool, name: str, pick: Pick }, Send { said: Saying }, Thumb { n: u64, path: str } }
 
 struct Auto {
     place: str = ""                      // the address of the engine
-    trouble: str = ""
+    library: str = ""                    // the folder with all of it
+    tool: str = ""                       // the program an agent starts
+    ms: u64 = 0                          // what time it is, by the calendar
+    trouble: Option<Trouble> = .None
+    calls: Vec<Call> = []
+    wants: Vec<Want> = []
+    // the library
     rows: Vec<Row> = []
     ready: bool = false                  // the library is known
+    numbers: Map<str,u64> = Map.new<str,u64>()
+    thumbs: Map<u64,ui.ImageId> = Map.new<u64,ui.ImageId>()
+    undrawn: Vec<u64> = []               // these can't be drawn
+    wall: bool = false                   // it is on the screen
+    hall: auto.wall.Wall = auto.wall.Wall {}
+    looked: str = ""
+    sort: u32 = NEWEST
+    examples: Vec<(str,str,str)> = []
+    trash: Option<Vec<(str,str)>> = .None   // what was deleted, while that is shown
+    before: str = ""                     // the one that was open before this one
+    news: Option<(str,str)> = .None      // an agent answered in another composition
     // the open one
     open: Option<Open> = .None
-    turn: u64 = 0                        // counts what was opened
-    time: f64 = 0.0
-    play: bool = false
-    again: bool = true
-    moved: bool = false                  // the person went to another time: the sound follows
-    span: f64 = 15.0
+    turn: u64 = 0                        // counts what the browsers must load,
+    filmed: str = ""
+    tune: u64 = 0                        // and what must be mixed
+    mixed: str = ""
+    files: u64 = 0                       // counts changes to its files
+    stale: bool = false                  // it was changed by someone
+    old_rows: bool = false
+    asking: bool = false
+    asking_rows: bool = false
+    tape: auto.time.Time = auto.time.Time {}
+    lanes: Vec<u64> = []                 // which lane each row of the tape is
+    noted: Vec<str> = []                 // which remark each mark on it is
+    spot: f64 = 0.0                      // where the right button was
+    nth_part: u64 = 0
     picked: str = ""
-    over: Option<u64> = .None
-    pull: Option<Pull> = .None
+    loud: bool = true
     saying: Option<Saying> = .None
+    reading: str = ""                    // the remark that is opened
+    panel: u32 = 0
+    tools: bool = false
+    was: std.json.Value = .Null                    // how the window was when it closed the last time
+    draft: Option<Draft> = .None
+    pull: Option<Pull> = .None
+    naming: Option<Naming> = .None
+    // changes
+    undo: Vec<(u64,Step)> = []
+    redo: Vec<(u64,Step)> = []
+    due: Vec<Way> = []                   // undo was pressed while something was on its way
+    out: u64 = 0
+    group: u64 = 0
+    // export
+    jobs: Vec<Job> = []
+    format: str = ""
+    quality: f64 = 75.0
+    made: Vec<Made> = []
+    made_at: Option<u64> = .None
     // pictures
     shown: ui.ImageId = ui.ImageId.none()
     shown_at: Option<u64> = .None
-    small: Map<u64,ui.ImageId> = Map.new<u64,ui.ImageId>()
+    half: bool = false                   // drawn half as big while it plays
     late: bool = false                   // the browsers don't keep up
-    peaks: Vec<f32> = []
-    // how it stands
-    tools: bool = false
-    all: bool = false
-    calls: Vec<Call> = []
+    zoom: f32 = 1.0
+    cx: f32 = 0.5
+    cy: f32 = 0.5
+    zoomed: u64 = 0                      // when that last changed
+    press: Option<Press> = .None
 }
 
-fn whole(v: std.json.Value, key: str) -> u64 { automedia.library.num(v,key).round().to_u64() }
-fn Open.of(v: std.json.Value) -> Open {
-    let a = v.get("about") ?? .Null; let m = v.get("media") ?? .Null
-    let o = Open { id: automedia.library.string(a,"id"), name: automedia.library.string(a,"name"), w: std.num.max<u64>(1,whole(a,"width")), h: std.num.max<u64>(1,whole(a,"height")), fps: std.num.max<u64>(1,whole(a,"fps")), seconds: automedia.library.num(a,"durationSeconds"), clear: automedia.library.string(a,"background") == "transparent", seen: automedia.library.string(a,"updatedAt") }
-    o.count = std.num.clamp((o.seconds*o.fps.to_f64()).round(),1.0,864000.0).to_u64()
-    for t in rows_in(m,"tracks") {
-        let kind = automedia.library.string(t,"kind"); let name = automedia.library.string(t,"name"); if name == "" { name = automedia.library.string(t,"asset") }
-        o.layers.push(Layer { id: automedia.library.string(t,"id"), kind, name, color: auto.look.rgb(automedia.library.string(t,"color")), start: automedia.library.num(t,"start"), long: automedia.library.num(t,"duration"), lane: automedia.library.num(t,"lane").to_u64(), mute: automedia.library.flag(t,"mute") })
-    }
-    o.layers.sort_by { a, b => if a.lane != b.lane { if a.lane < b.lane { .Less } else { .Greater } } else if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
-    for p in rows_in(m,"markers") { o.points.push(Point { id: automedia.library.string(p,"id"), at: automedia.library.num(p,"timeSeconds"), name: automedia.library.string(p,"label") }) }
-    o.points.sort_by { a, b => if a.at < b.at { .Less } else if a.at > b.at { .Greater } else { .Equal } }
-    o.controls = rows_in(v.get("controls") ?? .Null,"controls"); o
+fn Auto.at(t: Auto) -> u64 { if t.open is .Some(o) { std.num.min<u64>(t.tape.frame_now(),o.count-1) } else { 0 } }
+fn Auto.is_open(t: Auto, id: str) -> bool { if t.open is .Some(o) { o.id == id } else { false } }
+fn Auto.nth(t: Auto) -> Option<u64> { let .Some(o) = t.open else { return .None }; t.rows.find_index { r => r.id == o.id } }
+fn Auto.name_of(t: Auto, id: str) -> str { for r in t.rows { if r.id == id { return r.name.clone() } }; "a composition" }
+fn Auto.call(mut t: Auto, tag: For, name: str, input: str) { t.calls.push(Call { tag: tag.clone(), name: name.clone(), input: input.clone() }) }
+fn me_json(id: str) -> str { "{\"compositionId\":${quoted(id)}}" }
+fn Auto.to(mut t: Auto, id: str) {
+    t.trash = .None; if t.is_open(id) { t.wall = false; return }
+    t.tape.playing = false; t.asking = true; t.call(.Open { id: id.clone() },"windowOpen",me_json(id))
 }
-fn rows_in(v: std.json.Value, key: str) -> Vec<std.json.Value> { let l: Vec<std.json.Value> = []; if (v.get(key) ?? .Null) is .List { items } { for x in items.view_of() { l.push(x.clone()) } }; l }
-fn is_still(o: Open) -> bool { o.count < 2 }
-
-fn Auto.at(t: Auto) -> u64 { if t.open is .Some(o) { std.num.min<u64>((t.time*o.fps.to_f64()+0.001).floor().to_u64(),o.count-1) } else { 0 } }
-fn Auto.nth(t: Auto) -> Option<u64> { let .Some(o) = t.open else { return .None }; for i in 0..t.rows.len() { if t.rows[i].id == o.id { return .Some(i) } }; .None }
-fn Auto.call(mut t: Auto, tag: str, name: str, input: str) { t.calls.push(Call { tag: tag.clone(), name: name.clone(), input: input.clone() }) }
-fn Auto.to(mut t: Auto, id: str) { t.play = false; t.call("open","#open",id) }
+fn Auto.to_wall(mut t: Auto, mut k: auto.look.Look) {
+    t.wall = true; t.tape.playing = false; t.saying = .None; t.reading = ""; t.hall.choose_none(); if t.nth() is .Some(i) { t.hall.last = .Some(t.rows[i].n) }
+    t.hangs(); if t.hall.last is .Some(n) { t.hall.show(mut k,hall_id(),n) }
+}
+/// Something is in the hand: what comes in waits.
+fn Auto.held(t: Auto) -> bool { t.tape.held() || t.pull is .Some(_) }
 
 /// A composition came in: the first time, or as someone changed it.
-fn Auto.take(mut t: Auto, move o: Open) {
-    let same = if t.open is .Some(x) { x.id == o.id } else { false }
-    if !same { t.time = 0.0; t.picked = ""; t.saying = .None; t.span = std.num.clamp(o.seconds*1.1,2.0,16.0) }
-    t.time = std.num.min<f64>(t.time,(o.count-1).to_f64()/o.fps.to_f64()); t.turn += 1; t.open = .Some(o)
+fn Auto.take(mut t: Auto, mut k: auto.look.Look, move o: Open) {
+    if t.open is .Some(x) {
+        if x.id == o.id {
+            // the agent said something while the window was open
+            for s in o.said { let had: u64 = 0; for q in x.said { if q.id == s.id { had = q.replies.len() } }; if s.replies.len() > had { if s.last() is .Some(a) { if t.reading != s.id { k.tell("Your agent: ${a.text}","Show it",SHOW_NEWS); t.news = .Some((o.id.clone(),s.id.clone())) } } } }
+        } else { t.before = x.id.clone() }
+    }
+    if !t.is_open(o.id) {
+        let old = t.tape.clone(); t.tape = auto.time.Time { loops: old.loops, all: old.all }
+        t.picked = ""; t.saying = .None; t.reading = ""; t.draft = .None; t.pull = .None; t.zoom = 1.0; t.cx = 0.5; t.cy = 0.5; t.made.clear(); t.made_at = .None; t.files = 0; t.format = ""; t.wall = false; t.half = false; t.late = false; k.settled()
+        if t.panel == EXPORT { t.asks_made(o.id) }
+    }
+    if t.trouble is .Some(q) { if q.what != .Page { t.trouble = .None } }
+    t.stale = false; t.open = .Some(o); t.fills(); t.resumes()
+}
+
+// ---- changes
+fn Auto.change(mut t: Auto, mut k: auto.look.Look, say: str, turns: Vec<Turn>) { let _ = k; let .Some(o) = t.open else { return }; if turns.len() == 0 { return }; let id = o.id.clone(); t.does(.Hand { id, say: say.clone(), turns: turns.clone() }) }
+fn Auto.does(mut t: Auto, s: Step) { t.group += 1; t.sends(.New,t.group,s) }
+fn Auto.sends(mut t: Auto, way: Way, group: u64, s: Step) {
+    if s is .Hand { id, say: _, turns } { if t.open is .Some(x) { if x.id == id { let o = x.clone(); o.put(turns); t.open = .Some(o); t.fills() } } }
+    let (name,input) = s.call(); t.out += 1; t.call(.Stepped { way, group, step: s.clone() },name,input)
+    if s is .Unapprove { id, closed } { for c in closed { let r = "{\"compositionId\":${quoted(id)},\"act\":\"restore\",\"to\":${part(c,"to").encode()},\"was\":${quoted(words_of(c,"was"))}}"; t.call(.Nothing,"windowRemark",r) } }
+}
+/// Undo or redo: all that was done together goes together.
+fn Auto.turns_back(mut t: Auto, way: Way) {
+    if t.out > 0 { t.due.push(way); return }
+    let l = if way == .Back { t.undo.clone() } else { t.redo.clone() }; if l.len() == 0 { return }
+    let group = l[l.len()-1].0; let n = l.len()
+    while n > 0 && l[n-1].0 == group {
+        n -= 1; let s = l[n].1.clone(); let id = s.about()
+        // what changes is on the screen when it changes
+        if id != "" && !(t.is_open(id) && !t.wall) { t.to(id) }
+        t.sends(way,group,s)
+    }
+    if way == .Back { t.undo = l.slice(0,n) } else { t.redo = l.slice(0,n) }
+}
+/// The engine did it.
+fn Auto.stepped(mut t: Auto, mut k: auto.look.Look, way: Way, group: u64, s: Step, value: std.json.Value) {
+    if t.out > 0 { t.out -= 1 }
+    let back = s.back(value)
+    if way == .Back { t.redo.push((group,back)) } else { if way == .New { t.redo.clear() }; t.undo.push((group,back)); if t.undo.len() > 400 { t.undo = t.undo.slice(200,t.undo.len()) } }
+    let many: u64 = 0; for (g,_) in (if way == .Back { t.redo.clone() } else { t.undo.clone() }) { if g == group { many += 1 } }
+    let said = if many > 1 && s is .Delete { .. } { "$many compositions are deleted." } else if many > 1 && s is .PutBack { .. } { "$many compositions are back." } else { s.says(way) }
+    k.tell(said,if way == .Back { "Redo" } else { "Undo" },if way == .Back { REDO } else { UNDO })
+    match s.clone() {
+        .Hand { id, .. } => if t.is_open(id) { if t.out == 0 && !t.held() { t.take(mut k,Open.of(value)) } else { t.stale = true } }
+        .Delete { id, .. } => { if t.is_open(id) { t.open = .None; t.to_wall(mut k) }; if t.before == id { t.before = "" }; t.old_rows = true }
+        .Say { .. } => { t.saying = .None; t.stale = true }
+        .Judge { .. } => { if t.saying is .Some(q) { if q.about != "" { t.saying = .None } }; t.stale = true }
+        _ => { t.stale = true; t.old_rows = true }
+    }
+}
+/// It could not, or would not.
+fn Auto.refused(mut t: Auto, mut k: auto.look.Look, tag: For, code: str, why: str) {
+    match tag.clone() {
+        .Stepped { way, group: _, step } => {
+            if t.out > 0 { t.out -= 1 }; t.stale = true; t.old_rows = true; t.due.clear()
+            k.keep(if code == "conflict" { if way == .New { "Someone changed this just now. Look again, then do it once more." } else { "Someone changed this since, so it can’t be ${if way == .Back { "undone" } else { "done again" }}." } } else { "That didn’t work: $why" })
+            let _ = step
+        }
+        .Rows => { t.asking_rows = false; t.trouble = .Some(Trouble { what: .Engine, why: why.clone() }) }
+        .Open { id } => {
+            t.asking = false; t.stale = false
+            if code == "not_found" { let was = t.is_open(id); if was { t.open = .None }; t.to_wall(mut k); t.old_rows = true; if was { k.keep("This composition was deleted.","See what was deleted",TRASH) } }
+            else { t.trouble = .Some(Trouble { what: .Engine, why: why.clone() }) }
+        }
+        .Export { .. } => k.keep("It can’t be exported: $why")
+        .Made { .. } => k.keep("It could not be made: $why")
+        .File { name, .. } | .Probed { name, .. } => k.keep("“$name” can’t be used: $why")
+        .Nothing => ()
+        _ => k.keep("That didn’t work: $why")
+    }
+}
+/// The engine's answer.
+fn Auto.answered(mut t: Auto, mut k: auto.look.Look, tag: For, value: std.json.Value) {
+    match tag.clone() {
+        .Rows => { t.asking_rows = false; t.lists(value) }
+        .Open { id } => { t.asking = false; if t.out > 0 || t.held() { if t.is_open(id) { t.stale = true; return } }; t.take(mut k,Open.of(value)) }
+        .Stepped { way, group, step } => t.stepped(mut k,way,group,step,value)
+        .Made { say } => {
+            let id = words_of(value,"id"); if id == "" { id = words_of(value,"compositionId") }; let name = words_of(value,"name"); t.old_rows = true; if id == "" { return }
+            t.group += 1; t.redo.clear(); t.undo.push((t.group,Step.Delete { id: id.clone(), name, index: 0 })); t.to(id); k.tell(say,"Undo",UNDO)
+        }
+        .Examples => { t.examples.clear(); for x in items_of(value) { let id = words_of(x,"id"); if id != "broken-script" { t.examples.push((id,words_of(x,"name"),words_of(x,"description"))) } } }
+        .Trash => { let l: Vec<(str,str)> = []; for x in list_in(value,"compositions") { let id = words_of(x,"id"); l.push((id.clone(),words_of(x,"name"))); let n = t.number_of("trash $id"); if !t.thumbs.contains(n) { t.wants.push(.Thumb { n, path: "${words_of(x,"folder")}/.automedia/thumbnail.png" }) } }; t.trash = .Some(l); t.wall = true; t.hangs() }
+        .Exports { id } => if t.is_open(id) { t.made.clear(); for x in items_of(value) { t.made.push(Made { name: words_of(x,"fileName"), format: words_of(x,"format"), bytes: whole(x,"bytes"), at: whole(x,"mtimeMs") }) }; t.made.sort_by { a, b => if a.at > b.at { .Less } else if a.at < b.at { .Greater } else { .Equal } } }
+        .Export { id } => t.exports(mut k,id,value)
+        .File { id, name, at } => { let a = words_of(value,"asset"); t.call(.Probed { id: id.clone(), asset: a.clone(), name, at },"probeMedia","{\"compositionId\":${quoted(id)},\"asset\":${quoted(a)}}") }
+        .Probed { id, asset, name, at } => if t.is_open(id) { t.adds(mut k,asset,name,at,value) }
+        .Saved { path } => { k.tell("Saved as ${file_of(path)}.","Show it",SHOW_NEWS); t.news = .Some(("",path)) }
+        .Nothing => ()
+    }
+}
+fn items_of(v: std.json.Value) -> Vec<std.json.Value> { let l: Vec<std.json.Value> = []; if v is .List { items } { for x in items.view_of() { l.push(x.clone()) } }; l }
+fn file_of(path: str) -> str { let p = path.replace("\\","/").split("/"); p[p.len()-1].clone() }
+/// A file came in: a layer of its own, on top, from the needle on.
+fn Auto.adds(mut t: Auto, mut k: auto.look.Look, asset: str, name: str, at: f64, probed: std.json.Value) {
+    let .Some(o) = t.open else { return }; let kind = words_of(probed,"kind"); if kind == "" { kind = if automedia.library.flag(probed,"hasVideo") { "video" } else if automedia.library.flag(probed,"hasAudio") { "audio" } else { "image" } }
+    let long = number(probed,"durationSeconds"); if long <= 0.0 { long = number(probed,"duration") }; if long <= 0.0 { long = std.num.min<f64>(5.0,std.num.max<f64>(1.0,o.seconds-at)) }
+    let lane: u64 = 0; for l in o.layers { lane = std.num.max<u64>(lane,l.lane+1) }
+    let id = "layer-${t.ms}"; let mute = kind == "image"
+    let raw = "{\"id\":${quoted(id)},\"kind\":${quoted(kind)},\"asset\":${quoted(asset)},\"name\":${quoted(name)},\"color\":\"${if kind == "audio" { "#22a06b" } else { "#3b82f6" }}\",\"start\":0,\"duration\":0,\"trimStart\":0,\"rate\":1,\"volume\":1,\"mute\":$mute,\"lane\":$lane}"
+    let one = with(with(std.json.Value.parse(raw) ?? .Null,"start",num_json(at)),"duration",num_json((long*1000.0).floor()/1000.0))
+    t.picked = id.clone(); t.change(mut k,"Added “$name”",o.settled([Turn { kind: "track", id, from: .Null, to: one }]))
+}
+
+/// Something changed in the library, whoever did it.
+fn Auto.changed(mut t: Auto, mut k: auto.look.Look, id: str, what: str, value: std.json.Value) {
+    if what == "export" { t.exports(mut k,id,value); return }
+    if what == "thumbnail_ready" { if t.numbers.get_cloned(id) is .Some(n) { t.wants.push(.Thumb { n, path: "${t.library}/compositions/$id/.automedia/thumbnail.png" }); drop(mut t.undrawn,n) }; return }
+    if what == "thumbnail_error" { if t.numbers.get_cloned(id) is .Some(n) { if !t.undrawn.contains(n) { t.undrawn.push(n) }; t.hangs() }; return }
+    if what == "" { return }
+    t.old_rows = true; if t.is_open(id) { t.stale = true; if what == "write_file" || what == "delete_file" || what == "replace_composition" || what == "import_composition" || what == "import_asset" || what == "create_block" || what == "create_music_block" { t.files += 1 } }
+}
+
+/// Once each time round: what was typed counts when its field is left, and what is old is fetched anew.
+fn Auto.settles(mut t: Auto, mut k: auto.look.Look) -> bool {
+    let news = false
+    if t.draft is .Some(d) { if !k.has_focus(field_of(d.id)) { let (id,text) = (d.id,d.text.clone()); t.draft = .None; t.enters(mut k,id,text); news = true } }
+    if t.out == 0 && t.due.len() > 0 { let w = t.due[0]; t.due = t.due.slice(1,t.due.len()); t.turns_back(w); news = true }
+    if t.old_rows && !t.asking_rows { t.old_rows = false; t.asking_rows = true; t.call(.Rows,"windowLibrary","{}") }
+    if t.stale && !t.asking && t.out == 0 && !t.held() { if t.open is .Some(o) { let id = o.id.clone(); t.asking = true; t.stale = false; t.call(.Open { id: id.clone() },"windowOpen",me_json(id)) } }
+    // the browsers load the page once the engine has what it shows
+    if t.out == 0 { if t.open is .Some(o) {
+        let look = "${o.id} ${t.files} ${o.look}"; let heard = "${o.id} ${t.files} ${o.heard}"
+        if look != t.filmed { t.filmed = look; t.turn += 1; news = true; if t.trouble is .Some(q) { if q.what == .Page { t.trouble = .None } } }; if heard != t.mixed { t.mixed = heard; t.tune += 1 }
+    } }
+    news
+}
+/// The values in the hand, for the page that is open. "" when there are none.
+fn Auto.knobs(t: Auto) -> str {
+    let .Some(p) = t.pull else { return "" }; if p.id < KNOB || p.id >= KNOB+100 { return "" }; let .Some(o) = t.open else { return "" }; let l: Vec<str> = []
+    for i in 0..o.knobs.len() { l.push("${quoted(words_of(o.knobs[i],"id"))}:${(if i.to_u32() == p.id-KNOB { p.to.clone() } else { part(o.knobs[i],"value") }).encode()}") }; "{${std.text.join(l,",")}}"
 }
 
 impl auto.look.Tool for Auto {
-    fn commands(t: Auto) -> Vec<auto.look.Command> {
-        let none = t.open is .None; let still = if t.open is .Some(o) { is_still(o) } else { true }; let at = t.nth() ?? 0
-        [
-            auto.look.Command { id: PLAY, name: if t.play { "Pause" } else { "Play" }, key: "Space", icon: if t.play { auto.look.icon.PAUSE } else { auto.look.icon.PLAY }, group: "Time", off: still }
-            auto.look.Command { id: STEP_BACK, name: "One picture back", key: "←", icon: auto.look.icon.LEFT, group: "Time", off: still }
-            auto.look.Command { id: STEP_ON, name: "One picture on", key: "→", icon: auto.look.icon.RIGHT, group: "Time", off: still }
-            auto.look.Command { id: START, name: "To the start", key: "Home", group: "Time", off: still }
-            auto.look.Command { id: END, name: "To the end", key: "End", group: "Time", off: still }
-            auto.look.Command { id: REPEAT, name: "Repeat", key: "R", tip: "Start over at the end", icon: auto.look.icon.TURN, group: "Time", on: t.again, off: still }
-            auto.look.Command { id: CLOSER, name: "Look closer at time", key: "+", also: "=", group: "Time", off: still }
-            auto.look.Command { id: WIDER, name: "See more time", key: "-", group: "Time", off: still }
-            auto.look.Command { id: LAYERS, name: "All layers", key: "L", tip: "Each layer on a row of its own", icon: auto.look.icon.VERSIONS, group: "Time", on: t.all, off: still }
-            auto.look.Command { id: SAY, name: "Say what to change", key: "S", tip: "Your agent gets it, with the picture and the time", icon: auto.look.icon.WRITE, group: "Composition", off: none, on: t.saying is .Some(_) }
-            auto.look.Command { id: APPROVE, name: "Approve", key: "A", tip: "It is good as it is. Your agent is told", icon: auto.look.icon.APPROVE, group: "Composition", off: none }
-            auto.look.Command { id: EXPORT, name: "Export", key: "Ctrl E", tip: "Make a file of it", icon: auto.look.icon.FOLDER, group: "Composition", off: none }
-            auto.look.Command { id: VALUES, name: "Values", key: "V", tip: "Size, length and what the composition lets you change", icon: auto.look.icon.FACTS, group: "Composition", off: none }
-            auto.look.Command { id: LIBRARY, name: "All compositions", key: "Backspace", icon: auto.look.icon.GRID, group: "Go to" }
-            auto.look.Command { id: BEFORE, name: "Previous composition", key: "Ctrl ←", icon: auto.look.icon.LEFT, group: "Go to", off: none || at == 0 }
-            auto.look.Command { id: AFTER, name: "Next composition", key: "Ctrl →", icon: auto.look.icon.RIGHT, group: "Go to", off: none || at+1 >= t.rows.len() }
-            auto.look.Command { id: TOOLS, name: if t.tools { "Fewer tools" } else { "More tools" }, key: "M", icon: auto.look.icon.TOOLS, group: "View", on: t.tools }
-            auto.look.Command { id: UNDO, name: "Undo", key: "Ctrl Z", icon: auto.look.icon.UNDO, group: "Edit", off: true }
-            auto.look.Command { id: REDO, name: "Redo", key: "Ctrl Shift Z", icon: auto.look.icon.REDO, group: "Edit", off: true }
-        ]
-    }
+    fn commands(t: Auto) -> Vec<auto.look.Command> { t.all_commands() }
     fn bar(t: Auto, k: auto.look.Look) -> auto.look.Bar {
-        let _ = k; let b = auto.look.Bar { mark: auto.look.icon.MARK_AUTOMEDIA, color: auto.look.color.tool("automedia"), undo: UNDO, redo: REDO, before: BEFORE, after: AFTER, things: "Compositions" }
-        if t.open is .Some(o) { b.name = o.name.clone(); b.detail = if is_still(o) { "${o.w} × ${o.h}" } else { length_of(o.seconds) } }
+        let _ = k; let b = auto.look.Bar { mark: auto.look.icon.MARK_AUTOMEDIA, color: auto.look.color.tool("automedia"), undo: UNDO, redo: REDO, things: "Compositions" }
+        if t.naming is .Some(_) { b.asks = NOT_NAMED }
+        if t.running() is .Some(j) { b.done = j.share() }
+        if t.wall { b.name = if t.trash is .Some(_) { "Deleted" } else { "" }; if t.hall.chosen.len() == 0 { b.types = auto.wall.strip_words(auto.look.id("strip")); b.types_in = LOOKED } }
+        else if t.open is .Some(o) { b.before = BEFORE; b.after = AFTER; b.name = o.name.clone(); b.detail = if o.still() { "${o.w} × ${o.h}" } else { length_of(o.seconds) } }
+        if t.news is .Some((id,_)) { if id != "" && !t.is_open(id) { b.news = "Your agent answered"; b.show = SHOW_NEWS } }
         b
     }
     fn draw(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
-        v.col("all",ui.Box { h: .Fill }) { mut v =>
-            t.stage(k,mut v,k.w,k.h-auto.look.size.BAR-t.tape_tall())
-            t.tape(k,mut v,k.w)
+        if t.wall { t.library_wall(k,mut v); return }
+        let open = t.panel != 0 && t.open is .Some(_); let tall = t.tape_tall(k)
+        auto.look.beside(mut v,k,open,t.panel,{ mut v => t.stage(k,mut v,k.work_wide(open),k.h-auto.look.size.BAR-tall) }) { mut v, w =>
+            match t.panel { VALUES => t.values(k,mut v,w), REMARKS => t.remarks(k,mut v,w), _ => t.exporting(k,mut v,w) }
+        }
+        t.time(k,mut v,k.w)
+    }
+    fn ask(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
+        let .Some(n) = t.naming else { return }
+        auto.look.dialog(mut v,k,n.title,NOT_NAMED) { mut v =>
+            auto.look.field(mut v,k,"name",NAMING,"A name",n.text,auto.look.size.DIALOG-32.0)
+            auto.look.dialog_foot(mut v,k,[("Cancel",auto.look.Does { what: .Run { id: NOT_NAMED } }),("OK",auto.look.Does { what: .Run { id: NAMED }, off: n.text.trim() == "" })])
         }
     }
-    fn ask(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) { let _ = t; let _ = k; let _ = v }
     fn on(mut t: Auto, mut k: auto.look.Look, move d: auto.look.Do) {
         match move d {
             .Run { id } => t.run(mut k,id)
-            .Touch { id: TAPE, touch } => t.taped(mut k,touch)
-            .Touch { id: STAGE, touch } => t.staged(mut k,touch)
-            .Nth { id: OPEN, n } => if n < t.rows.len() { let id = t.rows[n].id.clone(); t.to(id) }
-            .Edit { id: WORDS, edit } => if t.saying is .Some(s) { let q = s.clone(); let done = q.text.edit(mut k,WORDS,edit); t.saying = .Some(q); if done { t.run(mut k,SEND) } }
-            .Back => t.saying = .None
+            .Touch { id, touch } => match id {
+                TAPE => { let h = t.tape.touch(mut k,touch); t.heard(mut k,h) }
+                STAGE => t.staged(mut k,touch)
+                HALL => t.hung(mut k,touch)
+                SIZE => if touch.hand is .Down || touch.hand is .Drag { t.hall.size = std.f32.round(auto.look.size.TILE_MIN+touch.share()*(auto.look.size.TILE_MAX-auto.look.size.TILE_MIN)) }
+                _ => t.pulls(mut k,id,touch)
+            }
+            .Nth { id, n } => match id {
+                OPEN => if n < t.rows.len() { let to = t.rows[n].id.clone(); t.to(to) }
+                NEW_FROM => if n < t.examples.len() { let (e,name,_) = t.examples[n].clone(); t.call(.Made { say: "“$name” is yours to change now." },"createComposition","{\"name\":${quoted(name)},\"example\":${quoted(e)}}") }
+                READ => if t.open is .Some(o) { if n < o.said.len() { let r = o.said[n].id.clone(); t.reads(r) } }
+                FORMAT => if n < FORMATS.len() { t.format = FORMATS[n].0.clone() }
+                MADE => t.made_at = if t.made_at == .Some(n) { .None } else { .Some(n) }
+                _ => if id >= KNOB { t.knob(mut k,id-KNOB,n) }
+            }
+            .Write { id, text } => {
+                if id == LOOKED { t.looked = text; t.hangs(); k.scroll_to(hall_id().child("list"),0.0) }
+                else if id == NAMING { if t.naming is .Some(n) { let q = n.clone(); q.text = text; t.naming = .Some(q) } }
+                else if id == V_GROUND || id >= KNOB { t.colors(mut k,id,text) }
+                else { t.draft = .Some(Draft { id, text }) }
+            }
+            .Edit { id: _, edit } => if t.saying is .Some(s) { let enter = edit is .Enter; let q = s.clone(); let _ = q.text.edit(mut k,WORDS,edit); t.saying = .Some(q); if enter { t.run(mut k,SEND) } }
+            .Enter { id } => {
+                if id == NAMING { t.run(mut k,NAMED) }
+                else if id == LOOKED { let l = t.hall.order(); if l.len() > 0 { t.opens(l[0]) }; k.let_go() }
+                else { k.let_go() }
+            }
+            .Back => t.back(mut k)
             _ => ()
         }
     }
-    fn menu(t: Auto, k: auto.look.Look, which: u32) -> Vec<auto.look.Item> {
-        let _ = t
-        match which {
-            auto.look.MENU => [k.item(auto.look.SEARCH), auto.look.line(), k.item(SAY), k.item(APPROVE), k.item(EXPORT), k.item(VALUES), auto.look.line(), auto.look.Item { name: "Time", sub: M_TIME }, auto.look.Item { name: "View", sub: M_VIEW }, auto.look.line(), k.item(UNDO), k.item(REDO), auto.look.line(), k.item(LIBRARY), k.item(BEFORE), k.item(AFTER)]
-            M_TIME => [k.item(PLAY), k.item(STEP_BACK), k.item(STEP_ON), k.item(START), k.item(END), k.item(REPEAT), auto.look.line(), k.item(CLOSER), k.item(WIDER)]
-            M_VIEW => [k.item(TOOLS), k.item(LAYERS), k.item(auto.look.FULL)]
-            _ => []
-        }
-    }
+    fn menu(t: Auto, k: auto.look.Look, which: u32) -> Vec<auto.look.Item> { t.menus(k,which) }
     fn find(t: Auto, words: str) -> Vec<auto.look.Found> {
         let l: Vec<auto.look.Found> = []
-        for i in 0..t.rows.len() { if auto.look.says("${t.rows[i].name} ${t.rows[i].id}",words) { l.push(auto.look.Found { id: OPEN, n: i, name: t.rows[i].name.clone(), detail: length_of(t.rows[i].seconds) }) } }
+        for i in 0..t.rows.len() { if auto.look.says("${t.rows[i].name} ${t.rows[i].id}",words) { l.push(auto.look.Found { id: OPEN, n: i, name: t.rows[i].name.clone(), detail: length_of(t.rows[i].seconds), picture: t.thumbs.get_cloned(t.rows[i].n) ?? ui.ImageId.none() }) } }
         l
     }
 }
+/// Escape: one step back.
+fn Auto.back(mut t: Auto, mut k: auto.look.Look) {
+    let h = t.tape.back(); if !(h is .Nothing) { t.heard(mut k,h); return }
+    if t.pull is .Some(_) { t.pull = .None; return }
+    if t.saying is .Some(_) { t.saying = .None } else if t.reading != "" { t.reading = "" }
+    else if t.wall {
+        if t.trash is .Some(_) { t.trash = .None; t.hangs() } else if t.hall.chosen.len() > 0 { t.hall.choose_none() } else if t.looked != "" { t.looked = ""; t.hangs() } else if t.open is .Some(_) { t.wall = false }
+    }
+    else if t.tape.stretch is .Some(_) { t.tape.stretch = .None } else if t.picked != "" { t.picked = ""; t.tape.chosen = .None } else if t.zoom > 1.0 { t.run(mut k,PICTURE) }
+    else if t.panel != 0 { t.panel = 0 } else if t.tools { t.tools = false }
+}
 
 fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
+    if id >= TIME && id < TIME+auto.time.MANY { let _ = t.tape.run(TIME,id); if id == TIME+auto.time.LAYERS { t.fills() }; return }
+    match id {
+        UNDO => { t.turns_back(.Back); return }
+        REDO => { t.turns_back(.Again); return }
+        LIBRARY => { t.trash = .None; if t.wall { if t.open is .Some(_) { t.wall = false } else { t.hangs() } } else { t.to_wall(mut k) }; return }
+        LAST => { if t.before != "" { let to = t.before.clone(); t.to(to) }; return }
+        BEFORE | AFTER => { if t.nth() is .Some(i) { let j = if id == AFTER { i+1 } else if i > 0 { i-1 } else { 0 }; if j < t.rows.len() { let to = t.rows[j].id.clone(); t.to(to) } }; return }
+        NEW => { if t.wall { k.open_at(M_NEW,std.num.max<f32>(8.0,k.w-260.0),auto.look.size.BAR+auto.look.size.STRIP) } else { k.open_at(M_NEW,8.0,auto.look.size.BAR) }; return }
+        EMPTY => { t.call(.Made { say: "An empty one. Say what to make, and your agent begins." },"createComposition","{\"name\":\"New composition\"}"); return }
+        BRING => { t.wants.push(.Choose { save: false, name: "", pick: .Project }); return }
+        CONNECT => { t.wants.push(.Copy { text: "Automedia makes films, animations and pictures on this computer. Its MCP server speaks over stdio: \"${t.tool}\" mcp" }); k.tell("Copied. Give it to your agent.","",0); return }
+        TRASH => { t.tape.playing = false; t.call(.Trash,"windowTrash","{}"); return }
+        NEWEST | BY_NAME | MY_ORDER => { t.sort = id; t.hangs(); return }
+        ENTER | EVERY | LEFT | RIGHT | UP | DOWN | LOOK_FOR => { t.walks(mut k,id); return }
+        COPY | RENAME | THROW | FIRST => { t.handles(mut k,id); return }
+        NAMED => { t.names(mut k); return }
+        NOT_NAMED => { t.naming = .None; return }
+        STOP => { if t.running() is .Some(j) { t.call(.Nothing,"cancelExport","{\"jobId\":${quoted(j.id)}}") }; return }
+        AGAIN => { t.trouble = .None; if t.open is .None { t.old_rows = true } else { t.stale = true }; t.filmed = ""; t.mixed = ""; return }
+        SHOW_NEWS => { if t.news is .Some((id,what)) { let (a,b) = (id.clone(),what.clone()); t.news = .None; if a == "" { t.wants.push(.Reveal { path: b }) } else { if !t.is_open(a) { t.to(a); t.panel = REMARKS } else { t.wall = false; t.reads(b) } } }; return }
+        PLAY_LAST => { for j in t.jobs { if j.phase == "completed" { t.wants.push(.Run { path: j.path.clone() }) } }; return }
+        SOUND => { t.loud = !t.loud; return }
+        V_CLEAR => { if t.open is .Some(o) { t.change(mut k,if o.clear() { "It has a ground now" } else { "It is see-through where nothing is" },[o.sets("background",said_json(if o.clear() { "#101014" } else { "transparent" }))]) }; return }
+        TOOLS => { t.tools = !t.tools; return }
+        _ => ()
+    }
     let .Some(o) = t.open else { return }
     match id {
-        PLAY => { t.play = !t.play; if t.play && !t.again && t.at()+1 >= o.count { t.time = 0.0 }; t.moved = true; k.hush() }
-        STEP_BACK | STEP_ON => { t.play = false; let i = t.at(); let n = if id == STEP_ON { if i+1 < o.count { i+1 } else if t.again { 0 } else { i } } else if i > 0 { i-1 } else if t.again { o.count-1 } else { 0 }; t.go(n.to_f64()/o.fps.to_f64()) }
-        START => t.go(0.0)
-        END => t.go(o.seconds)
-        REPEAT => t.again = !t.again
-        CLOSER => t.closer(0.7)
-        WIDER => t.closer(1.4)
-        LAYERS => t.all = !t.all
-        TOOLS => t.tools = !t.tools
-        SAY => if t.saying is .Some(_) { t.saying = .None } else { t.play = false; t.saying = .Some(Saying { text: auto.look.Text.of(""), time: t.time }); k.focus_on(auto.look.ask_words(asked(),"ask")) }
+        VALUES | REMARKS | EXPORT => { t.panel = if t.panel == id { 0 } else { id }; if t.panel == EXPORT { if t.format == "" { t.format = best(o) }; t.asks_made(o.id) } }
+        SAY => if t.saying is .Some(_) { t.saying = .None } else { t.says(mut k,.None) }
         CANCEL => t.saying = .None
-        BEFORE | AFTER => if t.nth() is .Some(i) { let j = if id == AFTER { i+1 } else if i > 0 { i-1 } else { 0 }; if j < t.rows.len() { let to = t.rows[j].id.clone(); t.to(to) } }
+        SEND => if t.saying is .Some(s) { if s.text.is_empty() && s.at is .None { return }; if s.about != "" { let r = s.about.clone(); t.judges("write back",r,s.text.text.trim().clone()) } else { t.wants.push(.Send { said: s.clone() }) } }
+        APPROVE => if o.approved { t.does(.Unapprove { id: o.id.clone(), closed: [] }) } else { t.does(.Approve { id: o.id.clone(), seen: o.seen.clone() }) }
+        FILES => t.wants.push(.Run { path: o.folder.clone() })
+        PICTURE => { t.zoom = 1.0; t.cx = 0.5; t.cy = 0.5; t.zoomed = k.now }
+        REAL => { let (_,_,a,_) = fit(o,k.work_wide(t.panel != 0),k.h-auto.look.size.BAR-t.tape_tall(k)); t.zoom = std.num.max<f32>(1.0,o.w.to_f32()/(a*k.scale)); t.zoomed = k.now }
+        MAKE => t.makes()
+        PLAY_FILE | SHOW_FILE | COPY_PATH => if t.made_at is .Some(i) { if i < t.made.len() { let path = "${o.folder}/exports/${t.made[i].name}"; if id == PLAY_FILE { t.wants.push(.Run { path }) } else if id == SHOW_FILE { t.wants.push(.Reveal { path }) } else { t.wants.push(.Copy { text: path }); k.tell("Copied.","",0) } } }
+        WRITE_BACK => { t.saying = .Some(Saying { text: auto.look.Text.of(""), time: t.tape.now, about: t.reading.clone() }); k.focus_on(ask_id()) }
+        DONE | REOPEN | UNSAY => { let r = t.reading.clone(); if id == UNSAY { t.reading = ""; t.does(.Unsay { id: o.id.clone(), remark: r }) } else { t.judges(if id == DONE { "done" } else { "reopen" },r,"") } }
+        CLOSE_REMARK => t.reading = ""
+        DESELECT => { t.picked = ""; t.tape.chosen = .None; t.tape.stretch = .None }
+        SAVE => t.wants.push(.Choose { save: true, name: "${file_name(o.name)}.automedia", pick: .SaveAs })
+        ADD => t.wants.push(.Choose { save: false, name: "", pick: .File })
+        MARK => { let at = if k.menu_open() { t.spot } else { t.tape.now }; t.naming = .Some(Naming { what: .Moment { at }, title: "Name what begins at ${clock_of(at)}", text: "" }); k.focus_on(auto.look.dialog_words("name")) }
+        MARK_NAME | MARK_BIN => if t.nth_part < o.points.len() {
+            let p = o.points[t.nth_part].clone()
+            if id == MARK_NAME { t.naming = .Some(Naming { what: .Mark { id: p.id.clone() }, title: "Another name for this part", text: p.name.clone() }); k.focus_on(auto.look.dialog_words("name")) }
+            else { for m in o.marks { if words_of(m,"id") == p.id { t.change(mut k,"“${p.name}” is no longer a part",[Turn { kind: "marker", id: p.id.clone(), from: m.clone(), to: .Null }]); break } } }
+        }
+        CUT | TWICE | DELETE | CLOSE_GAP | MUTE | NAME => if o.layer(t.picked) is .Some(l) {
+            let new = "layer-${t.ms}"
+            match id {
+                CUT => { let turns = o.cut(l.id,t.tape.now,new); if turns.len() == 0 { k.tell("Put the needle on the layer first: it is cut there.","",0) } else { t.change(mut k,"“${l.name}” is cut in two",turns) } }
+                TWICE => t.change(mut k,"“${l.name}” is there twice",o.twice(l.id,new))
+                MUTE => t.change(mut k,if l.mute { "“${l.name}” is heard again" } else { "“${l.name}” is silent" },o.track_to(l.id,"mute",yes_json(!l.mute)))
+                NAME => { t.naming = .Some(Naming { what: .Layer { id: l.id.clone() }, title: "Another name for this layer", text: l.name.clone() }); k.focus_on(auto.look.dialog_words("name")) }
+                _ => { t.picked = ""; t.change(mut k,"“${l.name}” is deleted",o.without(l.id,id == CLOSE_GAP)) }
+            }
+        }
         _ => ()
     }
 }
-fn asked() -> ui.Id { auto.look.id("all").child("stage").child("ask at") }
-
-// ---- the picture
-/// Where the whole picture stands in a room of `w` by `h`: as big as fits. A small one grows to twice its size at most.
-fn fit(o: Open, w: f32, h: f32) -> (f32,f32,f32,f32) {
-    let a = o.w.to_f32(); let b = o.h.to_f32(); let q = std.num.min<f32>(2.0,std.num.min<f32>(w/a,h/b)); let x = std.f32.round(a*q); let y = std.f32.round(b*q)
-    (std.f32.round((w-x)*0.5),std.f32.round((h-y)*0.5),x,y)
-}
-/// How big the browsers draw it, so that a point of the picture is a point of the screen. Never more than there is.
-fn Auto.sharp(t: Auto, k: auto.look.Look) -> f64 {
-    let .Some(o) = t.open else { return 1.0 }; let (_,_,w,_) = fit(o,k.w,k.h-auto.look.size.BAR-t.tape_tall()); std.num.min<f64>(1.0,(w*k.scale).to_f64()/o.w.to_f64())
-}
-fn Auto.stage(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32, h: f32) {
-    let st = v.style(ui.Style { bg: .Some(auto.look.color.work()), clip_children: true })
-    v.stack("stage",ui.Box { w: .Fixed(w), h: .Fixed(h), style: st }) { mut v =>
-        let .Some(o) = t.open else {
-            v.col("none",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => auto.look.words(mut v,"t",if t.trouble != "" { t.trouble.clone() } else { "Opening…" },auto.look.type.HINT,auto.look.color.soft()) }
-            return
-        }
-        let (x,y,a,b) = fit(o,w,h)
-        if !t.shown.is_none() { auto.look.at(mut v,"picture",x,y) { mut v => v.image("i",ui.Size { w: a, h: b },t.shown) } }
-        else { v.col("wait",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => auto.look.words(mut v,"t",if t.trouble != "" { t.trouble.clone() } else { "Drawing the first picture…" },auto.look.type.HINT,auto.look.color.soft()) } }
-        auto.look.touched(mut v,k,STAGE)
-        auto.look.back(mut v,k,"back",LIBRARY,"All compositions")
-        v.row("right",ui.Box { h: .Hug, justify: .End, pad: ui.Insets { top: auto.look.gap.EDGE } }) { mut v => v.col("tools",ui.Box { w: .Hug, h: .Hug, gap: auto.look.gap.EDGE, align: .End }) { mut v =>
-            auto.look.edge(mut v,k,"more",.Right,[[auto.look.Handle { id: TOOLS, on: t.tools, sub: if t.tools { "" } else { "Values, layers, repeat" } }]])
-            if t.tools {
-                let l: Vec<auto.look.Handle> = [auto.look.Handle { id: VALUES, sub: "${o.w} × ${o.h}" }]
-                if !is_still(o) { l.push(auto.look.Handle { id: LAYERS, on: t.all, sub: if o.layers.len() == 1 { "1 layer" } else { "${o.layers.len()} layers" } }); l.push(auto.look.Handle { id: REPEAT, on: t.again, sub: if t.again { "On" } else { "Off" } }) }
-                auto.look.edge(mut v,k,"all",.Right,[l,[auto.look.Handle { id: EXPORT, sub: "Video, GIF, picture" }]])
-            }
-        } }
-        if t.saying is .Some(s) {
-            let q = auto.look.Ask { id: WORDS, text: s.text.clone(), hint: "What should change?", ways: [], under: if s.at is .Some(_) { "About this spot at ${clock_of(s.time)}" } else if is_still(o) { "About the whole picture" } else { "At ${clock_of(s.time)}. Click a spot to point at it" }, send: SEND, cancel: CANCEL }
-            let tall = auto.look.ask_tall(mut v,q); let (px,py) = s.at ?? (0.5,0.5); let sx = x+a*px; let sy = y+b*py
-            if s.at is .Some(_) { auto.look.at(mut v,"spot",sx-9.0,sy-9.0) { mut v => auto.look.chip(mut v,"n",1) } }
-            auto.look.at(mut v,"ask at",std.num.clamp(sx+16.0,8.0,w-auto.look.size.NOTE-60.0),std.num.clamp(sy-20.0,52.0,h-tall-12.0)) { mut v => auto.look.ask(mut v,k,"ask",q) }
-        } else {
-            auto.look.dock(mut v,k,if t.trouble != "" { "" } else if t.late { "Drawing ahead…" } else if t.play { "" } else { "Click what you want changed" }) { mut v =>
-                auto.look.answer(mut v,k,"say",auto.look.icon.WRITE,"Say what to change",.Mark,auto.look.does(k,SAY))
-                auto.look.answer(mut v,k,"approve",auto.look.icon.APPROVE,"Approve",.Plain,auto.look.does(k,APPROVE))
-            }
-        }
+fn Auto.judges(mut t: Auto, act: str, remark: str, text: str) { let .Some(o) = t.open else { return }; for s in o.said { if s.id == remark { t.does(.Judge { id: o.id.clone(), act: act.clone(), remark: remark.clone(), text: text.clone(), was: s.raw.clone() }); return } } }
+/// A name a file can have everywhere.
+fn file_name(s: str) -> str { let out = ""; for w in s.replace("/"," ").replace("\\"," ").replace(":"," ").replace("*"," ").replace("?"," ").replace("\"","").replace("<"," ").replace(">"," ").replace("|"," ").split(" ") { if w != "" { out = if out == "" { w.clone() } else { "$out $w" } } }; if out == "" { "Composition" } else { out } }
+fn Auto.names(mut t: Auto, mut k: auto.look.Look) {
+    let .Some(n) = t.naming else { return }; let text = n.text.trim().clone(); if text == "" { return }; let what = n.what.clone(); t.naming = .None
+    match what {
+        .Composition { id, was } => if text != was { t.does(.Hand { id, say: "It is called “$text”", turns: [Turn { kind: "setting", id: "name", from: said_json(was), to: said_json(text) }] }); t.old_rows = true }
+        .Layer { id } => if t.open is .Some(o) { t.change(mut k,"The layer is called “$text”",o.track_to(id,"name",said_json(text))) }
+        .Mark { id } => if t.open is .Some(o) { for m in o.marks { if words_of(m,"id") == id { t.change(mut k,"The part is called “$text”",[Turn { kind: "marker", id: id.clone(), from: m.clone(), to: with(m,"label",said_json(text)) }]); break } } }
+        .Moment { at } => { let id = "mark-${t.ms}"; let one = std.json.Value.parse("{\"id\":${quoted(id)},\"timeSeconds\":${num_json(at).encode()},\"label\":${quoted(text)}}") ?? .Null; t.change(mut k,"“$text” begins at ${clock_of(at)}",[Turn { kind: "marker", id, from: .Null, to: one }]) }
     }
 }
-/// A click on the picture says: this, here.
-fn Auto.staged(mut t: Auto, mut k: auto.look.Look, q: auto.look.Touch) {
-    let .Some(o) = t.open else { return }
-    if !(q.hand is .Down) || q.right || q.middle { return }
-    let (x,y,a,b) = fit(o,q.w,q.h); if q.x < x || q.y < y || q.x > x+a || q.y > y+b { return }
-    let was = if t.saying is .Some(s) { s.text.clone() } else { auto.look.Text.of("") }
-    t.play = false; t.saying = .Some(Saying { text: was, at: .Some(((q.x-x)/a,(q.y-y)/b)), time: t.time }); k.focus_on(auto.look.ask_words(asked(),"ask"))
+/// A file for the open composition, or a whole composition in one file.
+fn Auto.brings(mut t: Auto, mut k: auto.look.Look, path: str) {
+    if path.ends_with(".automedia") { t.call(.Made { say: "“${file_of(path)}” is in your library now." },"importProject","{\"path\":${quoted(path)}}"); return }
+    if t.wall || t.open is .None { k.tell("Open a composition first, then add “${file_of(path)}” to it.","",0); return }
+    if t.open is .Some(o) { let name = file_of(path); k.tell("Adding “$name”…","",0); t.call(.File { id: o.id.clone(), name, at: t.at_time() },"importAsset","{\"compositionId\":${quoted(o.id)},\"source\":${quoted(path)}}") }
 }
 
 // ---- tests
 fn tried() -> Auto {
-    let t = Auto {}; t.rows = [Row { id: "a", name: "One", w: 16, h: 9, fps: 10, seconds: 2.0 },Row { id: "b", name: "Two", w: 16, h: 9, fps: 10, seconds: 2.0 },Row { id: "c", name: "Three", w: 16, h: 9, fps: 10, seconds: 2.0 }]
-    t.take(Open { id: "b", name: "Two", w: 1600, h: 900, fps: 10, count: 20, seconds: 2.0, layers: [Layer { id: "x", kind: "block", name: "Main", start: 0.0, long: 2.0 }] }); t
+    let t = Auto { ready: true }; let k = auto.look.Look { w: 1000.0, h: 700.0 }; for i in 0..3u64 { let id = ["a","b","c"][i]; let n = t.number_of(id); t.rows.push(Row { n, id: id.clone(), name: ["One","Two","Three"][i].clone(), w: 1600, h: 900, seconds: 4.0, still: false, at: "$i", approved: false, waiting: 0, answered: 0, busy: false }) }
+    t.take(mut k,layered()); t.hangs(); t
 }
-test "every command has its place and its key" { assert auto.look.faults(tried()) == [] }
-test "steps go picture by picture, and round the end only while it repeats" {
-    let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }
-    t.run(mut k,STEP_ON); assert t.at() == 1; t.run(mut k,START); t.run(mut k,STEP_BACK); assert t.at() == 19
-    t.again = false; t.run(mut k,STEP_ON); assert t.at() == 19
+fn ok() -> std.json.Value { std.json.Value.parse("{}") ?? .Null }
+test "every command has its place and its key" { let t = tried(); assert auto.look.faults(t) == []; t.wall = true; assert auto.look.faults(t) == [] }
+test "undo waits for what is on its way, and takes back all that was done together" {
+    let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.wall = true; t.hangs(); t.hall.choose_all(); t.run(mut k,THROW)
+    assert t.out == 3; t.run(mut k,UNDO); assert t.calls.len() == 3 && t.due.len() == 1
+    for c in std.mem.replace(mut t.calls,[]) { t.answered(mut k,c.tag,ok()) }; assert t.out == 0 && t.undo.len() == 3; let _ = t.settles(mut k)
+    let back: u64 = 0; for c in t.calls { if c.name == "windowPutBack" { back += 1 } }; assert back == 3 && t.undo.len() == 0
+}
+test "a change by hand is seen at once and taken back at once" {
+    let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.picked = "r"; t.run(mut k,MUTE); if t.open is .Some(o) { if o.layer("r") is .Some(l) { assert l.mute } }
+    let c = t.calls[t.calls.len()-1].clone(); t.refused(mut k,c.tag,"conflict","no"); assert t.out == 0 && t.stale && t.undo.len() == 0
+}
+test "the window remembers what was being said" {
+    let t = tried(); t.saying = .Some(Saying { text: auto.look.Text.of("Make it \"red\""), at: .Some((0.25,0.5)), time: 1.5 }); t.tape.go(1.5); let s = t.state()
+    let u = Auto {}; assert u.remembers(s) == "a"; let k = auto.look.Look { w: 1000.0, h: 700.0 }; u.take(mut k,layered()); if u.saying is .Some(q) { assert q.text.text == "Make it \"red\"" && q.time == 1.5 } else { assert false }; assert u.at() == 15
 }

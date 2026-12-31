@@ -1,0 +1,143 @@
+// The picture: as big as fits, closer with the wheel, and what is said about a spot of it.
+namespace automedia.window
+
+fn stage_id() -> ui.Id { auto.look.work().child("stage") }
+fn ask_id() -> ui.Id { auto.look.ask_words(stage_id().child("ask at"),"ask") }
+
+/// Where the whole picture stands in a room of `w` by `h`: as big as fits. A small one grows to twice its size at most.
+fn fit(o: Open, w: f32, h: f32) -> (f32,f32,f32,f32) {
+    let a = o.w.to_f32(); let b = o.h.to_f32(); let q = std.num.min<f32>(2.0,std.num.min<f32>(w/a,h/b)); let x = std.num.max<f32>(1.0,std.f32.round(a*q)); let y = std.num.max<f32>(1.0,std.f32.round(b*q))
+    (std.f32.round((w-x)*0.5),std.f32.round((h-y)*0.5),x,y)
+}
+/// The same, looked at from as near as the person went.
+fn Auto.stands(t: Auto, o: Open, w: f32, h: f32) -> (f32,f32,f32,f32) {
+    let (x,y,a,b) = fit(o,w,h); if t.zoom <= 1.0 { return (x,y,a,b) }
+    let a = std.f32.round(a*t.zoom); let b = std.f32.round(b*t.zoom)
+    (placed_at(t.cx,a,w),placed_at(t.cy,b,h),a,b)
+}
+fn placed_at(c: f32, long: f32, room: f32) -> f32 { if long <= room { std.f32.round((room-long)*0.5) } else { std.f32.round(std.num.clamp(room*0.5-long*c,room-long,0.0)) } }
+/// Half of what is in sight is as near to the edge as its middle comes.
+fn near(c: f32, long: f32, room: f32) -> f32 { if long <= room { 0.5 } else { std.num.clamp(c,room*0.5/long,1.0-room*0.5/long) } }
+fn many(n: u64, w: str) -> str { if n == 1 { "1 $w ago" } else { "$n ${w}s ago" } }
+/// How big the browsers draw it, so that a point of the picture is a point of the screen. Never more than there is.
+fn Auto.sharp(t: Auto, k: auto.look.Look) -> f64 {
+    let .Some(o) = t.open else { return 1.0 }; let (_,_,w,_) = fit(o,k.w,k.h-auto.look.size.BAR-t.tape_tall(k)); std.num.min<f64>(1.0,(w*t.zoom*k.scale).to_f64()/o.w.to_f64())
+}
+
+/// What a person reads when it can't be drawn: what is wrong, why, and what to do.
+fn Trouble.words(q: Trouble) -> (str,str,str) {
+    match q.what {
+        .Page => ("This can’t be drawn",q.why.clone(),"Something in it is broken. Tell your agent: it gets these words too.")
+        .Browser => ("The pictures can’t be made",q.why.clone(),"Automedia draws with a hidden browser. It is fetched once, over the network. Try again when there is one.")
+        .Engine => ("Automedia’s engine doesn’t answer",q.why.clone(),"Nothing is lost: all of it is saved on this computer. Try again.")
+    }
+}
+
+fn Auto.stage(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32, h: f32) {
+    let st = v.style(ui.Style { bg: .Some(auto.look.color.work()), clip_children: true })
+    v.stack("stage",ui.Box { w: .Fixed(w), h: .Fixed(h), style: st }) { mut v =>
+        let some = t.open is .Some(_); let o = t.open ?? Open { id: "" }; let (x,y,a,b) = t.stands(o,w,h)
+        let shows = some && !t.shown.is_none() && t.trouble is .None
+        if shows { auto.look.at(mut v,"picture",x,y) { mut v => v.image("i",ui.Size { w: a, h: b },t.shown) } }
+        else if t.trouble is .Some(q) { let (title,why,then) = q.words(); wrong(mut v,title,why,then,w) }
+        else {
+            v.col("wait",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => auto.look.words(mut v,"t",if some && o.empty() { "Nothing is in it yet" } else if some { "Drawing the first picture…" } else { "Opening…" },auto.look.type.HINT,auto.look.color.soft()) }
+        }
+        if some { auto.look.touched(mut v,k,STAGE) }
+        auto.look.back(mut v,k,"back",LIBRARY,"All compositions")
+        if !some { return }
+        v.row("right",ui.Box { h: .Hug, justify: .End, pad: ui.Insets { top: auto.look.gap.EDGE } }) { mut v => v.col("tools",ui.Box { w: .Hug, h: .Hug, gap: auto.look.gap.EDGE, align: .End }) { mut v =>
+            auto.look.edge(mut v,k,"more",.Right,[[auto.look.Handle { id: TOOLS, on: t.tools, sub: if t.half { "Plays at half size" } else if t.tools { "" } else if o.still() { "Values, remarks, export" } else { "Values, layers, export" } }]])
+            if t.tools {
+                let waits = o.waits(); let l: Vec<auto.look.Handle> = [auto.look.Handle { id: VALUES, on: t.panel == VALUES, sub: "${o.w} × ${o.h}" }, auto.look.Handle { id: REMARKS, on: t.panel == REMARKS, sub: if waits > 0 { "$waits open" } else if o.said.len() > 0 { "All closed" } else { "None yet" } }, auto.look.Handle { id: EXPORT, on: t.panel == EXPORT, sub: "Video, GIF, picture" }]
+                let more: Vec<auto.look.Handle> = []
+                if !o.still() {
+                    more.push(auto.look.Handle { id: TIME+auto.time.REPEAT, on: t.tape.loops, sub: if t.tape.loops { "On" } else { "Off" } })
+                    if o.layers.len() > 1 { more.push(auto.look.Handle { id: TIME+auto.time.LAYERS, on: t.tape.all, sub: "${o.layers.len()} layers" }) }
+                    if o.sounds() { more.push(auto.look.Handle { id: SOUND, name: "Sound", on: false, sub: if t.loud { "On" } else { "Off" } }) }
+                }
+                auto.look.edge(mut v,k,"all",.Right,if more.len() > 0 { [l,more] } else { [l] })
+            }
+        } }
+        if t.saying is .Some(s) { t.asks(k,mut v,s,(x,y,a,b),w,h) }
+        else if t.reading != "" { for i in 0..o.said.len() { if o.said[i].id == t.reading { t.reads_out(k,mut v,o.said[i],i+1,(x,y,a,b),w,h) } } }
+    }
+}
+fn wrong(mut v: ui.View<auto.look.Do>, title: str, why: str, then: str, w: f32) {
+    let room = std.num.min<f32>(520.0,w-60.0)
+    v.col("wrong",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => v.col("in",ui.Box { w: .Fixed(room), h: .Hug, gap: 10.0 }) { mut v =>
+        auto.look.words(mut v,"a",title,auto.look.type.Type { face: 17, size: 17.0, line: 22.0 },auto.look.color.text())
+        if why != "" { let _ = auto.look.lines(mut v,"b",why,auto.look.type.NOTE,auto.look.color.text(),room,6) }
+        let _ = auto.look.lines(mut v,"c",then,auto.look.type.NOTE,auto.look.color.soft(),room,4)
+    } }
+}
+
+/// The box to say something in. It stands beside the spot, or in the middle when it is about the whole picture.
+fn Auto.asks(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, s: Saying, at: (f32,f32,f32,f32), w: f32, h: f32) {
+    let (x,y,a,b) = at; let .Some(o) = t.open else { return }; let still = o.still()
+    let where = if s.to > s.time { "From ${clock_of(s.time)} to ${clock_of(s.to)}" } else { "At ${clock_of(s.time)}" }
+    let under = if s.about != "" { "Your agent gets it as an answer" } else if s.at is .Some(_) { if still { "About this spot" } else { "About this spot. $where" } } else if still { "About the whole picture. Click a spot to point at it" } else { "$where. Click a spot to point at it" }
+    let q = auto.look.Ask { id: WORDS, text: s.text.clone(), hint: if s.about != "" { "What do you answer?" } else if o.empty() { "What should it be?" } else { "What should change?" }, ways: [], under, send: SEND, cancel: CANCEL }
+    let tall = auto.look.ask_tall(mut v,q); let (px,py) = s.at ?? (0.5,0.5); let sx = x+a*px; let sy = y+b*py
+    if s.at is .Some(_) { auto.look.at(mut v,"spot",sx-9.0,sy-9.0) { mut v => auto.look.chip(mut v,"n",o.said.len()+1) } }
+    // on the other side of the spot where there is no room for it
+    let wide = auto.look.size.NOTE; let left = if sx+16.0+wide > w-60.0 { sx-16.0-wide } else { sx+16.0 }
+    auto.look.at(mut v,"ask at",std.num.clamp(left,8.0,std.num.max<f32>(8.0,w-wide-8.0)),std.num.clamp(sy-20.0,52.0,std.num.max<f32>(52.0,h-tall-12.0))) { mut v => auto.look.ask(mut v,k,"ask",q) }
+}
+/// A remark, opened where it was made.
+fn Auto.reads_out(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, s: Said, n: u64, at: (f32,f32,f32,f32), w: f32, h: f32) {
+    let (x,y,a,b) = at; let still = if t.open is .Some(o) { o.still() } else { true }
+    let text = if s.text == "" { "Look at this spot" } else { s.text.clone() }; for q in s.replies { text = "$text\n\n${if q.by == "person" { "You" } else { "Your agent" }}: ${q.text}" }
+    let under: Vec<str> = [t.stands_how(s,still)]; let acts: Vec<auto.look.Few> = if s.state == "done" { [few("Open again",REOPEN),few("Delete",UNSAY)] } else { [few("Answer",WRITE_BACK),few("Close",DONE),few("Delete",UNSAY)] }
+    let tall = auto.look.said_tall(mut v,n,text,under); let (px,py): (f32,f32) = if s.marks.len() > 0 { s.marks[0] } else { (0.5,0.5) }; let sx = x+a*px; let sy = y+b*py
+    for (mx,my) in s.marks { auto.look.at(mut v,"m$mx $my",x+a*mx-9.0,y+b*my-9.0) { mut v => auto.look.chip(mut v,"n",n) } }
+    let wide = auto.look.size.SAID; let left = if sx+16.0+wide > w-60.0 { sx-16.0-wide } else { sx+16.0 }
+    auto.look.at(mut v,"said at",std.num.clamp(left,8.0,std.num.max<f32>(8.0,w-wide-8.0)),std.num.clamp(sy-20.0,52.0,std.num.max<f32>(52.0,h-tall-12.0))) { mut v => auto.look.opened(mut v,k,"said",n,text,under,acts,CLOSE_REMARK) }
+}
+fn few(name: str, id: u32) -> auto.look.Few { auto.look.Few { name: name.clone(), does: auto.look.Does { what: .Run { id } } } }
+/// How it stands with a remark, in a few words.
+fn Auto.stands_how(t: Auto, s: Said, still: bool) -> str {
+    let when = if still { "" } else if s.to > s.time { "${clock_of(s.time)} to ${clock_of(s.to)} · " } else { "${clock_of(s.time)} · " }
+    "$when${match s.state { "done" => "Closed", "answered" => "Your agent answered", _ => if s.taken != "" { "Your agent is on it" } else { "Waits for your agent" } }} · ${ago(t.ms,s.at)}"
+}
+/// How long ago that was.
+fn ago(now: u64, at: str) -> str { let then = (try { std.time.parse_rfc3339(at)?.ns } catch { _ => return "" })/1000000; ago_ms(now,then.to_u64()) }
+fn ago_ms(now: u64, then: u64) -> str {
+    if now < then+60000 { return "just now" }; let m = (now-then)/60000
+    if m < 60 { many(m,"minute") } else if m < 1440 { many(m/60,"hour") } else if m < 43200 { many(m/1440,"day") } else if m < 525600 { many(m/43200,"month") } else { many(m/525600,"year") }
+}
+
+/// Begins to say something, at a spot or about what is on the screen: the stretch that is chosen, or this moment.
+fn Auto.says(mut t: Auto, mut k: auto.look.Look, at: Option<(f32,f32)>) {
+    let was = if t.saying is .Some(s) { s.clone() } else { Saying { text: auto.look.Text.of("") } }; let (a,b) = t.tape.stretch ?? (t.tape.now,0.0)
+    if was.about == "" { was.time = if t.tape.stretch is .Some(_) { a } else { t.at_time() }; was.to = b; if at is .Some(p) { was.at = .Some(p) } }
+    if t.trouble is .Some(q) { if q.what == .Page && was.text.is_empty() { was.text = auto.look.Text.of("It can’t be drawn: ${q.why}") } }
+    t.reading = ""; t.tape.playing = false; t.saying = .Some(was); k.focus_on(ask_id())
+}
+/// The beginning of the picture that is up.
+fn Auto.at_time(t: Auto) -> f64 { if t.open is .Some(o) { t.at().to_f64()/o.fps.to_f64() } else { 0.0 } }
+/// Opens a remark: the film goes to where it was made.
+fn Auto.reads(mut t: Auto, id: str) {
+    let .Some(o) = t.open else { return }
+    for s in o.said { if s.id == id { t.saying = .None; t.reading = id.clone(); t.tape.playing = false; t.tape.go(s.time); if t.panel != REMARKS && t.panel != 0 { t.panel = REMARKS } } }
+}
+/// A click on the picture says: this, here. A drag moves it once it is bigger than its room.
+fn Auto.staged(mut t: Auto, mut k: auto.look.Look, q: auto.look.Touch) {
+    let .Some(o) = t.open else { return }; let (x,y,a,b) = t.stands(o,q.w,q.h)
+    match q.hand {
+        .Down => { if q.right { t.spot = t.tape.now; k.open_at(M_STAGE,q.left+q.x,q.top+q.y); return }; t.press = .Some(Press { x: q.x, y: q.y, cx: t.cx, cy: t.cy }) }
+        .Drag => if t.press is .Some(p) {
+            if !p.moved && std.f32.hypot(q.x-p.x,q.y-p.y) < 4.0 { return }
+            t.press = .Some(Press { moved: true, ..p }); if t.zoom <= 1.0 { return }
+            t.cx = near(p.cx-(q.x-p.x)/a,a,q.w); t.cy = near(p.cy-(q.y-p.y)/b,b,q.h)
+        }
+        .Up => { let p = t.press; t.press = .None; if p is .Some(p) { if p.moved || t.trouble is .Some(_) { return }; if q.x >= x && q.y >= y && q.x <= x+a && q.y <= y+b { t.says(mut k,.Some(((q.x-x)/a,(q.y-y)/b))) } } }
+        .Wheel => {
+            if t.trouble is .Some(_) || q.wheel == 0.0 { return }
+            let u = (q.x-x)/a; let w = (q.y-y)/b; let (_,_,a0,b0) = fit(o,q.w,q.h); let most = std.num.max<f32>(8.0,o.w.to_f32()*4.0/(a0*k.scale))
+            let z = std.num.clamp(t.zoom*std.f32.exp(std.num.clamp(-q.wheel,-240.0,240.0)*(if q.fine { 0.01 } else { 0.0022 })),1.0,most); if z < 1.02 { z = 1.0 }; if z == t.zoom { return }
+            t.zoom = z; t.zoomed = k.now; let a = a0*z; let b = b0*z; t.cx = near(u-(q.x-q.w*0.5)/a,a,q.w); t.cy = near(w-(q.y-q.h*0.5)/b,b,q.h)
+        }
+        _ => ()
+    }
+}
