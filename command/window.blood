@@ -1,0 +1,140 @@
+// What only the window asks: a whole composition at once, changes by hand that can be taken back, and what the person says.
+namespace automedia.library
+
+/// What the window does for the person. Not offered to agents; it can change with any version.
+fn window_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { auto.formats.Reader, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed, std.os.Errno } {
+    let root = store.root.clone()
+    if name == "windowLibrary" {
+        let rows: Vec<str> = []
+        for id in order(root)?.ids {
+            let doc = try { load_document(root,id)? } catch { _ => continue }; let row = std.json.encode(doc)
+            let waiting = 0u64; let answered = 0u64; for r in remarks_of(mut store,id)? { if r.state == "waiting" { waiting += 1 } else if r.state == "answered" { answered += 1 } }
+            rows.push("${row[0..row.len()-1]},\"lease\":${std.json.encode(lease(store,id))},\"approved\":${approved(root,doc)},\"waiting\":$waiting,\"answered\":$answered}")
+        }
+        return "{\"folder\":${std.json.encode(root)},\"compositions\":[${std.text.join(rows,",")}]}"
+    }
+    let id = req.field("compositionId")?.as_str()?
+    if name == "windowPutBack" {
+        if !valid(id) || std.sys.Fs.exists(safe(root,id)?)? { fail conflict("$id is there") }
+        let found = ""; let trash = "$root/.trash"
+        if std.sys.Fs.exists(trash)? { for f in std.sys.Fs.list(trash)? { if f.kind is .Dir && f.name.starts_with("$id-") && f.name > found { found = f.name.clone() } } }
+        if found == "" { fail missing("$id is not in the trash") }
+        std.sys.Fs.rename("$trash/$found",safe(root,id)?)?
+        let ids: Vec<str> = []; for x in order(root)?.ids { if x != id { ids.push(x.clone()) } }
+        ids.insert(std.num.min<u64>(req.u64_or("index",0)?,ids.len()),id.clone()) ?? ()
+        let edit = begin(root)?; stage(mut edit,".order.json",std.json.encode_pretty(Order { ids }))?; commit(edit)?
+        announce(mut store,id,"create_composition","{}"); return std.json.encode(get(root,id)?)
+    }
+    let doc = load_document(root,id)?
+    if name == "windowOpen" { return everything(mut store,doc)? }
+    if name == "windowEdit" {
+        let say = cut_to(req.str_or("say","Changed by hand")?,200)?
+        edited(mut store,doc,req.field("changes")?.decode<Vec<ByHand>>()?,say)?
+        let now = get(root,id)?; return everything(mut store,now)?
+    }
+    if name == "windowRemarks" {
+        let rows: Vec<str> = []; for r in remarks_of(mut store,id)? { rows.push(encoded(r)) }
+        return "{\"remarks\":[${std.text.join(rows,",")}],\"folder\":${std.json.encode("$root/$id")},\"approved\":${approved(root,doc)},\"lease\":${std.json.encode(lease(store,id))}}"
+    }
+    if name == "windowApprove" {
+        let yes = req.str_or("verdict","ready")? == "ready"; let closed: Vec<str> = []
+        if yes {
+            if req.str_or("seen",doc.updatedAt)? != doc.updatedAt { fail conflict("It changed since you looked. Look again, then approve it.") }
+            std.sys.Fs.write_durable(safe(root,"$id/.review.json")?,"${std.json.encode(Review { verdict: "ready", at: now(), seen: doc.updatedAt.clone() })}\n",.Ordered)?
+            for x in remarks_of(mut store,id)? {
+                if x.state == "done" { continue }
+                let r = x.clone()
+                let was = encoded(r); r.state = "done"; r.takenBy = .None; r.takenAt = .None; r.updatedAt = now(); store_remark(root,id,r)?
+                closed.push("{\"to\":$was,\"was\":\"${r.updatedAt}\"}")
+            }
+        } else { let f = safe(root,"$id/.review.json")?; if std.sys.Fs.exists(f)? { std.sys.Fs.remove(f)? } }
+        store.news += 1; record(mut store,id,if yes { "approve" } else { "take_back_approval" },"{\"by\":\"person\"}")?
+        return "{\"approved\":$yes,\"closed\":[${std.text.join(closed,",")}]}"
+    }
+    if name != "windowRemark" { fail missing("unknown operation $name") }
+    let act = req.field("act")?.as_str()?; let file = ""
+    if act == "make" {
+        let at = now(); let r = Remark { id: uuid()?, createdAt: at.clone(), updatedAt: at, text: cut_to(req.str_or("text","")?.trim().clone(),4000)?, view: value(req,"view")?, marks: values(req,"marks")?, picks: values(req,"picks")?, picture: .None, takenBy: .None, takenAt: .None, answers: [] }
+        if r.text == "" && r.marks.len() == 0 { fail wrong("say something, or mark something") }
+        if r.marks.len() > 60 || r.picks.len() > 60 { fail wrong("too many marks") }
+        file = req.str_or("picture","")?
+        if file != "" {
+            let png = std.sys.Fs.read(file)?; if png.len() < 8 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G' || png.len() > 67108864 { fail wrong("the picture is not a PNG") }
+            std.sys.Fs.make_dir_all(safe(root,"$id/.remarks")?)?; std.sys.Fs.write_atomic(safe(root,"$id/.remarks/${r.id}.png")?,png)?; r.picture = .Some(true)
+        }
+        return spoken(mut store,id,r)?
+    }
+    if act == "restore" {
+        let to = req.field("to")?.decode<Remark>()?; let (at,r) = holder_of(mut store,to.id)?
+        if at != id || r.updatedAt != req.field("was")?.as_str()? { fail conflict("Something else happened to this remark since") }
+        return spoken(mut store,id,to)?
+    }
+    let remark = req.field("remark")?.as_str()?
+    if act == "put back" {
+        if remark.len() != 36 || remark.contains("/") || !std.sys.Fs.exists("$root/$id/.remarks/$remark.gone")? { fail missing("remark $remark is not there") }
+        std.sys.Fs.rename("$root/$id/.remarks/$remark.gone","$root/$id/.remarks/$remark.json")?; let (_,r) = holder_of(mut store,remark)?; return spoken(mut store,id,r)?
+    }
+    let (at,r) = holder_of(mut store,remark)?; if at != id { fail missing("remark $remark is of another composition") }
+    match act {
+        // it stays beside the others under another name, so that it can be put back
+        "delete" => { std.sys.Fs.rename("$root/$id/.remarks/$remark.json","$root/$id/.remarks/$remark.gone")?; store.news += 1; announce(mut store,id,"remark","{\"remark\":\"$remark\"}"); return "{\"remark\":${encoded(r)}}" }
+        "write back" => {
+            let text = cut_to(req.field("text")?.as_str()?.trim().clone(),4000)?; if text == "" { fail wrong("text is empty") }; if r.answers.len() >= 100 { fail wrong("the remark is full") }
+            r.answers.push(Answer { by: PERSON, at: now(), text }); r.state = "waiting"
+        }
+        "done" => { r.state = "done"; r.takenBy = .None; r.takenAt = .None }
+        "reopen" => { r.state = "waiting"; r.takenBy = .None; r.takenAt = .None }
+        _ => fail wrong("unknown act $act")
+    }
+    r.updatedAt = now(); spoken(mut store,id,r)?
+}
+/// All of one composition: what it is, what is in it, what was said, what happened lately, and which files it misses.
+fn everything(mut store: Store, doc: Composition) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
+    let root = store.root.clone(); let id = doc.id.clone(); let m = media(root,id)?; let lost: Vec<str> = []
+    for t in m.tracks {
+        let kind = string(t,"kind"); let asset = string(t,"asset")
+        let path = if kind == "block" { "blocks/$asset/index.html" } else if kind == "music" { "music/$asset/pattern.js" } else { "assets/$asset" }
+        if !std.sys.Fs.exists(safe(root,"$id/$path")?)? { lost.push(string(t,"id")) }
+    }
+    let said: Vec<str> = []; for r in remarks_of(mut store,id)? { said.push(encoded(r)) }
+    let log = activity(root,id)?; let late: Vec<str> = []; for i in (if log.len() > 40 { log.len()-40 } else { 0 })..log.len() { late.push(log[i].encode()) }
+    "{\"about\":${std.json.encode(doc)},\"media\":${std.json.encode(m)},\"controls\":${std.json.encode(controls(root,id)?)},\"lost\":${std.json.encode(lost)},\"remarks\":[${std.text.join(said,",")}],\"activity\":[${std.text.join(late,",")}],\"folder\":${std.json.encode("$root/$id")},\"approved\":${approved(root,doc)},\"lease\":${std.json.encode(lease(store,id))}}"
+}
+
+/// One thing the person changed: a track, a marker, a control or a setting. Null is for one that isn't there. Turned round it is the way back.
+@derive(std.Json)
+struct ByHand { kind: str, id: str, from: std.json.Value, to: std.json.Value }
+const SETTINGS: [str; 6] = ["name","width","height","fps","durationSeconds","background"]
+
+/// All of the changes or none: what stands there now must be what the person saw, or already what they want.
+fn edited(mut store: Store, move doc: Composition, changes: Vec<ByHand>, say: str) needs { auto.formats.Reader, std.sys.Process, std.sys.Fs, std.sys.Clock }
+    fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
+    let root = store.root.clone(); let m = media(root,doc.id)?; let knobs = controls(root,doc.id)?; let about = std.json.decode<std.json.Value>(std.json.encode(doc))?
+    let set: Vec<str> = []; let tracks: Vec<std.json.Value> = []; let touched = (false,false)
+    if changes.len() == 0 { fail wrong("nothing is changed") }
+    for c in changes {
+        if c.kind == "setting" {
+            let known = false; for s in SETTINGS { if s == c.id { known = true } }; if !known || c.to is .Null { fail wrong("unknown setting ${c.id}") }
+            same(about.get(c.id) ?? .Null,c)?; set.push("${std.json.encode(c.id)}:${c.to.encode()}"); continue
+        }
+        if !(c.to is .Null) && string(c.to,"id") != c.id { fail wrong("a change must keep its id") }
+        match c.kind {
+            "track" => { put(mut m.tracks,c,64)?; touched = (true,touched.1); if !(c.to is .Null) { tracks.push(c.to.clone()) } }
+            "marker" => { if !(c.to is .Null) { let q = std.json.encode(c.to); let at = std.json.Cursor.new(q); let _ = at.field("label")?.as_str()?; if at.field("timeSeconds")?.decode<f64>()? < 0.0 || !valid(c.id) { fail wrong("invalid marker") } }; put(mut m.markers,c,256)?; touched = (true,touched.1) }
+            "control" => { if !(c.to is .Null) { let q = std.json.encode(c.to); check_control(std.json.Cursor.new(q),c.id)? }; put(mut knobs.controls,c,24)?; touched = (touched.0,true) }
+            _ => fail wrong("unknown kind ${c.kind}")
+        }
+    }
+    if set.len() > 0 { let q = "{${std.text.join(set,",")}}"; settings(mut doc,std.json.Cursor.new(q))? }
+    for t in tracks { if !valid(string(t,"id")) { fail wrong("invalid track id") }; check_track(store,doc,m.tracks,t)? }
+    doc.updatedAt = now(); let edit = begin(root)?
+    if touched.0 { stage(mut edit,"${doc.id}/media.json","${std.json.encode_pretty(m)}\n")? }
+    if touched.1 { stage(mut edit,"${doc.id}/controls.json","${std.json.encode_pretty(knobs)}\n")? }
+    publish(mut store,edit,doc,"change_by_hand","{\"say\":${std.json.encode(say)}}")?
+}
+fn same(have: std.json.Value, c: ByHand) fails { automedia.engine.Failed } { if have != c.from && have != c.to { fail conflict("Someone changed this since. Look again.") } }
+fn put(mut l: Vec<std.json.Value>, c: ByHand, most: u64) fails { automedia.engine.Failed } {
+    for i in 0..l.len() { if string(l[i],"id") == c.id { same(l[i],c)?; if c.to is .Null { let _ = l.remove(i) ?? .Null } else { l[i] = c.to.clone() }; return } }
+    same(.Null,c)?; if c.to is .Null { return }; if l.len() >= most { fail wrong("there is no room for more") }; l.push(c.to.clone())
+}

@@ -77,7 +77,7 @@ fn watch(mut w:Watch,mut store:automedia.library.Store,live:bool,now:u64)
         let e=std.json.Cursor.new(raw)
         let op=e.str_or("type","") ?? ""
         let id=e.str_or("compositionId","") ?? ""
-        let edits:Vec<str>=["create_composition","replace_composition","update_settings","write_file","delete_file","put_track","delete_track","put_marker","delete_marker","put_control","delete_control"]
+        let edits:Vec<str>=["create_composition","replace_composition","update_settings","write_file","delete_file","put_track","delete_track","put_marker","delete_marker","put_control","delete_control","change_by_hand"]
         if id.is_empty() || !(op=="delete_composition" || edits.contains(op)) {continue}
         for i in 0..w.pending.len() {
             if w.pending[i].id==id {let _=w.pending.remove(i) ?? {break}; break}

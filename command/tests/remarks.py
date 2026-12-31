@@ -128,6 +128,29 @@ with tempfile.TemporaryDirectory() as folder:
         assert [x["id"] for x in e.api("listCompositions")] == order and len(kept()["remarks"]) == 2
         e.refuses("windowPutBack", "conflict", compositionId=one)
 
+        # changes by hand: all or none, turned round they go back, and what an agent changed since stays
+        three = e.api("createComposition", name="Three", example="controls-knobs")["id"]
+        have = e.api("windowOpen", compositionId=three)
+        assert have["about"]["name"] == "Three" and not have["lost"] and have["remarks"] == [] and have["activity"]
+        track, knob = have["media"]["tracks"][0], have["controls"]["controls"][0]
+        moved, turned = dict(track, name="Knobs", start=1.5), dict(knob, value=knob["value"])
+        turned["value"] = knob["max"] if knob["type"] == "range" else knob["value"]
+        steps = [dict(kind="track", id=track["id"], **{"from": track, "to": moved}), dict(kind="control", id=knob["id"], **{"from": knob, "to": turned}),
+                 dict(kind="marker", id="m1", **{"from": None, "to": dict(id="m1", timeSeconds=1, label="Here")}), dict(kind="setting", id="name", **{"from": "Three", "to": "3"})]
+        back = [dict(x, **{"from": x["to"], "to": x["from"]}) for x in steps]
+        now = e.api("windowEdit", compositionId=three, say="Moved it", changes=steps)
+        assert now["about"]["name"] == "3" and now["media"]["tracks"][0]["start"] == 1.5 and now["media"]["markers"][0]["label"] == "Here" and now["controls"]["controls"][0] == turned
+        assert now["activity"][-1]["operation"] == "change_by_hand" and now["activity"][-1]["detail"] == dict(say="Moved it")
+        e.api("putMarker", compositionId=three, marker=dict(id="m1", timeSeconds=0.4, label="There"))
+        e.refuses("windowEdit", "conflict", compositionId=three, changes=back)
+        assert e.api("getMedia", compositionId=three)["tracks"][0]["start"] == 1.5, "refused as a whole"
+        e.api("putMarker", compositionId=three, marker=dict(id="m1", timeSeconds=1, label="Here"))
+        old = e.api("windowEdit", compositionId=three, changes=back)
+        assert old["media"] == have["media"] and old["controls"] == have["controls"] and old["about"]["name"] == "Three"
+        e.refuses("windowEdit", "not_found", compositionId=three, changes=[dict(kind="track", id="new", **{"from": None, "to": dict(track, id="new", lane=5, asset="gone")})])
+        (folder / "library/compositions" / three / "blocks" / track["asset"] / "index.html").unlink()
+        assert e.api("windowOpen", compositionId=three)["lost"] == [track["id"]]
+
         # killed: all of it is there after
         e.stop()
         e = Engine(folder / "library", 48993)

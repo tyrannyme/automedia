@@ -37,6 +37,9 @@ remarks. Any change to the composition after that takes the approval back.
 `window…` operations exist only for the window of the same version. They aren't offered as tools and can change at any time.
 
 - `windowLibrary`: every composition with its lease, its remarks and whether it is approved.
+- `windowOpen`: all of one: settings, media, controls, remarks, the last things that happened, its folder, and in `lost` the tracks whose file is gone.
+- `windowEdit`: changes by hand, all or none. Each of `changes` has `kind` (`track`, `marker`, `control` or `setting`), `id`, `from` and `to`, null for what isn't
+  there. It is refused when something else than `from` stands there. Undo is the same list with `from` and `to` the other way round.
 - `windowRemarks`: all remarks of one.
 - `windowRemark`: `act` is `make`, `write back`, `done`, `reopen`, `delete`, `put back` or `restore`. `restore` takes a step
   back and is refused when something else happened to the remark since.
