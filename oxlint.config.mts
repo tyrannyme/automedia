@@ -11,7 +11,7 @@ export default defineConfig({
   },
   settings: {
     react: {
-      version: "19.2.8",
+      version: "19.3.1",
     },
   },
   ignorePatterns: [
@@ -36,6 +36,14 @@ export default defineConfig({
   jsPlugins: [{ name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" }],
   rules: {
     "react/react-in-jsx-scope": "off",
+    // Written for the React Compiler, which the studio doesn't use.
+    "react/exhaustive-effect-dependencies": "off",
+    "react/hooks": "off",
+    "react/immutability": "off",
+    "react/purity": "off",
+    "react/static-components": "off",
+    "react/refs": "off",
+    "react/set-state-in-effect": "off",
     "import/no-unassigned-import": "off",
     "anti-slop/no-chained-type-assertions": "error",
     "anti-slop/no-conditional-empty-object-spread": "error",

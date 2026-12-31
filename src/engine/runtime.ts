@@ -9,10 +9,10 @@ export { controllerSource };
 
 export const runtimeCatalog = {
   three: "0.185.1",
-  tailwindBrowser: "4.3.3",
-  motion: "13.1.0",
-  strudel: "1.2.8",
-  vgpu: "0.3.0",
+  tailwindBrowser: "4.3.5",
+  motion: "13.5.1",
+  strudel: "1.4.0",
+  vgpu: "0.3.1",
 } as const;
 
 export type RuntimeCatalog = typeof runtimeCatalog;

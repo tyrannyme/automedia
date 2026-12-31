@@ -10,9 +10,7 @@ Follow-ups from the move off FFmpeg to Mediabunny, `modern-gif`, and `wasm-webp`
 
 ## Upstream
 
-- **`@mediabunny/server` under Electron.** `patches/@mediabunny__server@1.60.0.patch` carries two fixes. Report both upstream and drop the patch once released:
-  - Audio frames are filled with `frame.fromBuffer()` and resampled with `convertFrame()`, because Electron's V8 memory cage makes node-av's `frame.data` planes detached copies. Without this, AAC fails and other codecs encode garbage.
-  - AAC priming keeps its negative timestamps, so MP4 writes an edit list instead of shifting all audio 21 ms late.
+- **libvpx in node-av's Windows builds.** It is compiled for AVX-512 without checking the processor, so VP9 crashes on one without it. We encode VP9 in Chromium on Windows instead (`src/engine/chromium-vp9.ts`). Report it, and go back to node-av once a build checks.
 - **`modern-gif` cropping.** Its transparent-border crop scans columns with `y < bottom` instead of `y <= bottom`. A frame whose visible content is a single row, or whose bottom content row reaches past the rows above, loses pixels. This is rare in real renders. Report it, or pad around it if it shows up.
 - **`wasm-webp` packaging.** The package entry points do not resolve under Node ESM, and `decodeRGBA` returns a view into freed wasm memory. We load the Emscripten factory directly and decode through `decodeAnimation`, in `src/main/animation.ts` and `src/types/wasm-webp.d.ts`.
 

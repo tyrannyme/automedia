@@ -5,7 +5,6 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 WORKDIR /app
 RUN npm install --global pnpm@11.15.1
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY patches ./patches
 # Same install as the CI test job: the lockfile pins every tarball by integrity hash.
 RUN pnpm install --frozen-lockfile --ignore-scripts
 # Use the exact Playwright version from the lockfile, not a mismatched image tag.
