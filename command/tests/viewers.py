@@ -18,11 +18,11 @@ def viewer(port,key):
     stream=http.client.HTTPConnection("127.0.0.1",port,timeout=35)
     stream.request("GET","/events")
     response=stream.getresponse()
-    def ready():
+    def ready(what="thumbnail_ready"):
         while line:=response.readline():
             if not line.startswith(b"data: "):continue
             event=json.loads(line[6:])
-            if event["type"]=="thumbnail_ready" and event["compositionId"]==key:return
+            if event["type"]==what and event["compositionId"]==key:return
             assert event["type"]!="thumbnail_error",event
         raise RuntimeError("stream closed")
     yield ready
@@ -49,6 +49,17 @@ with tempfile.TemporaryDirectory() as tmp:
             ready()
             size,colors=cover()
             assert size==(240,180) and colors>1,(size,colors)
+            # a wall with big pictures asks for a large one, and hears that it is there. An edit makes it old
+            large=folder/".automedia/cover.png"
+            look=lambda:api(port,"windowLook",ids=[],large=[key])["large"]
+            assert look()==[] and not large.exists()
+            ready("cover_ready")
+            assert look()==[key] and Image.open(large).size==(800,600)
+            time.sleep(.05)
+            api(port,"updateSettings",compositionId=key,name="Viewer again")
+            assert look()==[]
+            ready("cover_ready")
+            assert look()==[key]
     # 0.8 left empty covers behind: they are drawn again, once
     Image.new("RGB",(240,180),"#0b0d1c").save(thumb)
     with daemon(True,Path(tmp)) as port,viewer(port,key) as ready:
@@ -58,4 +69,4 @@ with tempfile.TemporaryDirectory() as tmp:
     with daemon(True,Path(tmp)) as port,viewer(port,key):
         time.sleep(1.2)
         assert thumb.stat().st_mtime_ns==drawn
-print("viewer backfill, edit refresh and covers with something to see passed")
+print("viewer backfill, edit refresh, large covers and covers with something to see passed")

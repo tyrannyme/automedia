@@ -3,7 +3,7 @@
 namespace automedia.window
 
 enum Chore {
-    Thumb { n: u64, path: str }
+    Thumb { n: u64, path: str, side: u64 }
     /// What a new composition can begin with, from this folder.
     Strips { folder: str }
     /// `data` is the picture as the browser gave it.
@@ -18,7 +18,7 @@ fn shelf(aside: str, log: str, host: u64, chores: std.sync.Channel<Chore>, came:
     loop {
         let c = try { chores.recv()? } catch { _ => return }
         match move c {
-            .Thumb { n, path } => { let _ = came.send(.Thumb { n, dots: try { squared(std.sys.Fs.read(path)?)? } catch { _ => Dots { w: 0, h: 0, px: [] } } }); Wake.wake(host) }
+            .Thumb { n, path, side } => { let _ = came.send(.Thumb { n, side, dots: try { squared(std.sys.Fs.read(path)?,side.to_u32())? } catch { _ => Dots { w: 0, h: 0, px: [] } } }); Wake.wake(host) }
             .Strips { folder } => {
                 let all: Vec<(str,str,str)> = []; let v = try { std.json.Value.parse(std.sys.Fs.read_text("$folder/list.json")?)? } catch { _ => .Null }
                 for x in items_of(v) { all.push((words_of(x,"id"),words_of(x,"name"),words_of(x,"description"))) }; let _ = came.send(.New { all: all.clone() }); Wake.wake(host)
@@ -40,9 +40,9 @@ fn outside(path: str, show: bool, log: str) needs { std.sys.Fs, std.sys.Process,
     let ran = try { let _ = std.sys.Process.run(cmd)?; true } catch { _ => false }; if !ran { std.sys.Stdio.eprintln("could not open $path") }
 }
 /// As big as fits in a square, for the wall. What is beside it is see-through. A single point says that there is nothing to see.
-fn squared(data: Vec<u8>) -> Dots fails { image.Error } {
-    let p = image.decode(data,image.Caps { max_pixels: 16777216 })?; if p.w == 1 && p.h == 1 { return Dots { w: 1, h: 1, px: [] } }; let most = std.num.max<u32>(p.w,p.h); let w = std.num.max<u32>(1,p.w*SQUARE/most); let h = std.num.max<u32>(1,p.h*SQUARE/most)
-    let q = image.resize(p,w,h)?; let z = SQUARE.to_u64(); let out = Vec.filled<u8>(z*z*4,0); let left = ((SQUARE-w)/2).to_u64(); let top = ((SQUARE-h)/2).to_u64(); let row = w.to_u64()*4
+fn squared(data: Vec<u8>, side: u32) -> Dots fails { image.Error } {
+    let p = image.decode(data,image.Caps { max_pixels: 16777216 })?; if p.w == 1 && p.h == 1 { return Dots { w: 1, h: 1, px: [] } }; let most = std.num.max<u32>(p.w,p.h); let w = std.num.max<u32>(1,(p.w.to_u64()*side.to_u64()/most.to_u64()).to_u32()); let h = std.num.max<u32>(1,(p.h.to_u64()*side.to_u64()/most.to_u64()).to_u32())
+    let q = image.resize(p,w,h)?; let z = side.to_u64(); let out = Vec.filled<u8>(z*z*4,0); let left = ((side-w)/2).to_u64(); let top = ((side-h)/2).to_u64(); let row = w.to_u64()*4
     for y in 0..h.to_u64() { let to = ((top+y)*z+left)*4; for x in 0..row { out[to+x] = q.pixels[y*row+x] } }
     Dots { w: z, h: z, px: out }
 }

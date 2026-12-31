@@ -12,7 +12,7 @@ fn Auto.lists(mut t: Auto, value: std.json.Value) {
         let id = words_of(a,"id"); let n = t.number_of(id); let long = number(a,"durationSeconds")
         let r = Row { n, id: id.clone(), name: words_of(a,"name"), w: whole(a,"width"), h: whole(a,"height"), seconds: long, kind: words_of(a,"kind"), guessed: automedia.library.flag(a,"kindGuessed"), at: words_of(a,"updatedAt"), approved: automedia.library.flag(a,"approved"), waiting: whole(a,"waiting"), answered: whole(a,"answered"), busy: words_of(part(a,"lease"),"holder") != "" }
         if !first && r.answered > (had.get_cloned(id) ?? r.answered) && !t.is_open(id) { t.news = .Some((id.clone(),"")) }
-        if !had.contains(id) { t.wants.push(.Thumb { n, path: "$folder/$id/.automedia/thumbnail.png" }) }
+        if !had.contains(id) { t.wants.push(.Thumb { n, path: "$folder/$id/.automedia/thumbnail.png", side: SQUARE.to_u64() }) }
         t.rows.push(r)
     }
     t.hangs()
@@ -39,7 +39,7 @@ fn Auto.hangs(mut t: Auto) {
     for i in order {
         let r = t.rows[i]; let g: u64 = if r.answered > 0 { 0 } else if r.waiting > 0 || r.busy { 1 } else if r.approved { 3 } else { 2 }; if g != 2 { said = true }
         let tune = r.kind == "sound"; let bad = t.undrawn.contains(r.n); let blank = t.blank.contains(r.n)
-        sets[g].push(auto.wall.Tile { n: r.n, name: r.name.clone(), picture: t.thumbs.get_cloned(r.n) ?? ui.ImageId.none(), sign: if blank && tune { auto.look.icon.SOUND } else { auto.look.icon.PICTURE }, words: if bad { "Can’t be drawn" } else if blank && tune { "Only sound" } else if blank { "Nothing to see yet" } else { "" }, about: "${match r.kind { "image" => "Image", "sound" => "Only sound, ${length_of(r.seconds)}", _ => "Film, ${length_of(r.seconds)}" }}, ${r.w} × ${r.h}. ${ago(t.ms,r.at)}", said: r.waiting+r.answered > 0 })
+        sets[g].push(auto.wall.Tile { n: r.n, name: r.name.clone(), picture: t.cover_of(r.n), sign: if blank && tune { auto.look.icon.SOUND } else { auto.look.icon.PICTURE }, words: if bad { "Can’t be drawn" } else if blank && tune { "Only sound" } else if blank { "Nothing to see yet" } else { "" }, about: "${match r.kind { "image" => "Image", "sound" => "Only sound, ${length_of(r.seconds)}", _ => "Film, ${length_of(r.seconds)}" }}, ${r.w} × ${r.h}. ${ago(t.ms,r.at)}", said: r.waiting+r.answered > 0 })
     }
     let out: Vec<auto.wall.Group> = []
     if said {
@@ -98,14 +98,31 @@ fn Auto.sizes(mut t: Auto, w: f32) -> bool {
     let room = w-auto.look.size.WAY; let all = t.examples.len().to_f32()+1.0; let one = if room/all >= 200.0 { room/all } else { room/(if room >= 640.0 { 4.0 } else { 3.0 }) }
     let to = if t.fresh { std.num.clamp(one,auto.look.size.TILE_MIN,300.0) } else { t.size }; if t.hall.size == to { return false }; t.hall.size = to; true
 }
-/// The engine draws first what is in sight and has no picture yet. `off` is how far the wall is scrolled.
-fn Auto.sees(mut t: Auto, off: f32, w: f32, h: f32) {
-    let l = t.hall.order(); if l.len() == 0 || w <= auto.look.size.WAY { return }
-    let room = w-auto.look.size.WAY; let cols = std.num.max<u64>(1,(room/t.hall.size).to_u64()); let z = room/cols.to_f32(); let row = (std.num.max<f32>(0.0,off)/z).to_u64()
-    let from = (if row > 1 { row-1 } else { 0 })*cols; let to = std.num.min<u64>(l.len(),(row+(h/z).to_u64()+2)*cols); let ids: Vec<str> = []
-    for r in t.rows { if !t.thumbs.contains(r.n) && !t.undrawn.contains(r.n) && !t.blank.contains(r.n) { for i in from..to { if l[i] == r.n { ids.push(r.id.clone()); break } } } }
-    if ids.len() == 0 || ids == t.seen { return }; t.seen = ids.clone(); t.call(.Nothing,"windowLook","{\"ids\":${ids_json(ids)}}")
+/// A picture for the wall that is bigger than the small one: how long its sides are, and none while it is on its way.
+@derive(Copy) struct Large { side: u64, is: ui.ImageId = ui.ImageId.none() }
+fn Auto.cover_of(t: Auto, n: u64) -> ui.ImageId { if t.large.get_cloned(n) is .Some(l) { if !l.is.is_none() { return l.is } }; t.thumbs.get_cloned(n) ?? ui.ImageId.none() }
+/// How big its pictures have to be, in points of the screen, and 0 where the small ones will do.
+fn side_for(wide: f32) -> u64 { if wide <= SQUARE.to_f32()*1.1 { 0 } else if wide <= 420.0 { 400 } else if wide <= 730.0 { 700 } else { 1000 } }
+/// The engine draws first what is in sight and has no picture yet, then what is a row away. Where they hang big, it draws them bigger too,
+/// and what went out of sight is let go.
+fn Auto.sees(mut t: Auto, k: auto.look.Look, w: f32) {
+    let now = t.hall.visible(k,hall_id()); if now.len() == 0 || w <= auto.look.size.WAY { return }
+    let all = t.hall.order(); let room = w-auto.look.size.WAY; let cols = std.num.max<u64>(1,(room/t.hall.size).to_u64()); let near = now.clone()
+    if (all.find_index { n => n == now[now.len()-1] }) is .Some(i) { for j in i+1..std.num.min<u64>(all.len(),i+1+cols) { near.push(all[j]) } }
+    if (all.find_index { n => n == now[0] }) is .Some(i) { for j in (if i > cols { i-cols } else { 0 })..i { near.push(all[j]) } }
+    let side = if t.fresh || t.trash is .Some(_) { 0 } else { side_for(room/cols.to_f32()*k.scale) }; let small: Vec<str> = []; let large: Vec<str> = []
+    let gone: Vec<u64> = []; for (n,l) in t.large.entries() { if side == 0 || !near.contains(n) || l.side < side && l.is.is_none() { gone.push(n) } }; for n in gone { t.wants.push(.Forget { n }) }
+    for n in near { let .Some(r) = t.row_of(n) else { continue }; if t.undrawn.contains(n) || t.blank.contains(n) { continue }
+        if !t.thumbs.contains(n) { small.push(r.id.clone()) }
+        // the engine forgets what isn't in the newest list: all that is still missing goes along
+        if side == 0 { continue }; let l = t.large.get_cloned(n) ?? Large { side: 0 }; if l.side < side || l.is.is_none() { large.push(r.id.clone()); if l.side == 0 { t.large.insert(n,Large { side }) } }
+    }
+    let asks: Vec<str> = small.clone(); for id in large { asks.push("large $id $side") }
+    if asks.len() == 0 || asks == t.seen { return }; t.seen = asks; t.side = side; t.call(.Look,"windowLook","{\"ids\":${ids_json(small)},\"large\":${ids_json(large)}}")
 }
+fn Auto.row_of(t: Auto, n: u64) -> Option<Row> { for r in t.rows { if r.n == n { return .Some(r.clone()) } }; .None }
+/// The big picture of this one is on the disk. It is fetched when somebody still looks.
+fn Auto.large_came(mut t: Auto, id: str) { if t.side > 0 { if t.numbers.get_cloned(id) is .Some(n) { if t.large.contains(n) { t.wants.push(.Thumb { n, path: "${t.library}/compositions/$id/.automedia/cover.png", side: t.side }) } } } }
 fn Auto.walks(mut t: Auto, mut k: auto.look.Look, id: u32) {
     match id {
         LEFT => t.hall.step(mut k,hall_id(),-1,0), RIGHT => t.hall.step(mut k,hall_id(),1,0), UP => t.hall.step(mut k,hall_id(),0,-1), DOWN => t.hall.step(mut k,hall_id(),0,1)

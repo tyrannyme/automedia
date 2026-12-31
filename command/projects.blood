@@ -152,7 +152,7 @@ fn install(mut store:Store,req:std.json.Cursor,duplicate:bool) -> str
         source.name.push(" copy")
         let names:Vec<str>=[]
         files("$root/$old","",mut names,0)?
-        for part in [".automedia/thumbnail.png",".automedia/kind.json","exports/.exports.json",".agent-activity.jsonl"] {
+        for part in [".automedia/thumbnail.png",".automedia/cover.png",".automedia/kind.json","exports/.exports.json",".agent-activity.jsonl"] {
             if std.sys.Fs.exists(safe(root,"$old/$part")?)? { names.push(part.clone()) }
         }
         for path in names {

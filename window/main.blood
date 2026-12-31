@@ -154,7 +154,8 @@ fn Live.send(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channel
         .Copy { text } => { let _ = auto.desktop.copy(w.sh,text) }
         .Run { path } => { let _ = chores.send(.Run { path }) }
         .Reveal { path } => { let _ = chores.send(.Reveal { path }) }
-        .Thumb { n, path } => { l.thumbs += 1; let _ = chores.send(.Thumb { n, path }) }
+        .Thumb { n, path, side } => { l.thumbs += 1; let _ = chores.send(.Thumb { n, path, side }) }
+        .Forget { n } => if w.app.tool.large.remove(n) is .Some(old) { if !old.is.is_none() { w.app.tool.hangs(); w.sh.release_image(old.is); w.changed() } }
         .Choose { save, name, pick } => if !l.off && l.choosing is .None { if auto.desktop.choose(save,name) { l.choosing = .Some(pick) } else { w.app.look.tell("The desktop could not ask for a file. Drop it on the window instead.","",0) } }
         .Send { said } => if w.app.tool.open is .Some(o) {
             let i = w.app.tool.at(); let n = o.said.len()+1; let film = l.film; let data: Option<Vec<u8>> = reel.with { mut r => if r.turn == film && i < r.count() { r.kept[i].clone() } else { .None } }
@@ -172,7 +173,10 @@ fn Live.hear(mut l: Live, mut w: auto.look.Opened<Auto>, chores: std.sync.Channe
         .Waits { why } => { w.app.tool.trouble = .Some(Trouble { what: .Older, why }); w.changed() }
         .Back => { if w.app.tool.trouble is .Some(q) { if q.what == .Engine || q.what == .Older { w.app.tool.trouble = .None } }; w.app.tool.stale = true; w.app.tool.old_rows = true; w.app.tool.call(.Jobs,"listExportJobs","{}"); if w.app.tool.program == "" && w.app.tool.trouble is .None { w.app.tool.fetch = "{}" } }
         .Sound { turn, pcm, peaks } => if turn == l.tune { l.pcm = move pcm; let wave = auto.time.Wave { rate: 100.0 }; wave.more(peaks.view_of()); w.app.tool.tape.waves = [wave]; l.set = -1.0 }
-        .Thumb { n, dots } => { if l.thumbs > 0 { l.thumbs -= 1 }; drop(mut w.app.tool.blank,n); if dots.w == 1 { w.app.tool.blank.push(n); if w.app.tool.thumbs.remove(n) is .Some(old) { w.sh.release_image(old) } } else if dots.w > 0 { let old = w.app.tool.thumbs.get_cloned(n) ?? ui.ImageId.none(); w.app.tool.thumbs.insert(n,w.sh.replace_image(old,dots.px,dots.w,dots.h)) }; if l.thumbs == 0 || l.thumbs%16 == 0 { w.app.tool.hangs() } }
+        .Thumb { n, dots, side } => if side > SQUARE.to_u64() {
+            // the big one stands where the small one was, unless it went out of sight meanwhile
+            if l.thumbs > 0 { l.thumbs -= 1 }; if dots.w > 1 { if w.app.tool.large.get_cloned(n) is .Some(old) { w.app.tool.large.insert(n,Large { side, is: w.sh.replace_image(old.is,dots.px,dots.w,dots.h) }); w.app.tool.hangs(); w.changed() } }
+        } else { if l.thumbs > 0 { l.thumbs -= 1 }; drop(mut w.app.tool.blank,n); if dots.w == 1 { w.app.tool.blank.push(n); if w.app.tool.thumbs.remove(n) is .Some(old) { w.sh.release_image(old) } } else if dots.w > 0 { let old = w.app.tool.thumbs.get_cloned(n) ?? ui.ImageId.none(); w.app.tool.thumbs.insert(n,w.sh.replace_image(old,dots.px,dots.w,dots.h)) }; if l.thumbs == 0 || l.thumbs%16 == 0 { w.app.tool.hangs() } }
         .New { all } => { l.strips.clear(); if l.thumbs > 0 { l.thumbs -= 1 }; l.thumbs += all.len(); w.app.tool.examples = all; w.app.tool.hangs() }
         .Strip { id, dots } => { if l.thumbs > 0 { l.thumbs -= 1 }; if w.app.tool.fresh && dots.len() > 0 { l.strips.push(Strip { n: w.app.tool.number_of("new $id"), dots: move dots }) } }
         // only what was written counts. One that failed is tried again by itself, and says so when it holds someone's words
@@ -294,7 +298,7 @@ fn Live.round(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channe
     if w.app.tool.wall { if w.place(hall_id()) is .Some(r) {
         if w.app.tool.hall.stands(.Some(r)) { w.changed() }; if w.app.tool.sizes(r.w) { w.changed() }
         if w.app.tool.seek is .Some(n) { w.app.tool.seek = .None; w.app.tool.hall.show(mut w.app.look,hall_id(),n); w.changed() }
-        if w.app.look.now-l.looked >= 300000000 { l.looked = w.app.look.now; w.app.tool.sees(w.scene.scroll_of(hall_id().child("list")),r.w,r.h) }
+        if w.app.look.now-l.looked >= 300000000 { l.looked = w.app.look.now; w.app.tool.sees(w.app.look,r.w) }
     } }
     if w.app.tool.settles(mut w.app.look) { w.changed() }
     l.send(mut w,calls,came,chores,reel)

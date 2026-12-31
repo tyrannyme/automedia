@@ -15,7 +15,7 @@ fn Auto.square(t: Auto, k: auto.look.Look, o: Open) -> Option<(f32,f32,f32)> {
 }
 /// The picture appears once the wall's one has landed, or it would be there twice.
 fn landed(k: auto.look.Look) -> f32 { if k.landed(small_id()) { 1.0 } else { 0.0 } }
-fn Auto.thumb_of(t: Auto, id: str) -> ui.ImageId { if t.numbers.get_cloned(id) is .Some(n) { t.thumbs.get_cloned(n) ?? ui.ImageId.none() } else { ui.ImageId.none() } }
+fn Auto.thumb_of(t: Auto, id: str) -> ui.ImageId { if t.numbers.get_cloned(id) is .Some(n) { t.cover_of(n) } else { ui.ImageId.none() } }
 fn ask_id() -> ui.Id { auto.look.ask_words(stage_id().child("ask at"),"ask") }
 
 /// Where the whole picture stands in a room of `w` by `h`: as big as fits. A small one grows to four times its size at most.

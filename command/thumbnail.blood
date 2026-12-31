@@ -2,14 +2,25 @@ namespace automedia.server
 
 fn preview(format:str) -> bool {format=="validate" || format=="seam" || format=="thumbnail" || format=="kind"}
 
+/// The longest side of a large cover.
+const LARGE:f64=1000.0
+/// The large picture is there, and as new as the composition.
+pub fn has_large(root:str,id:str) -> bool needs {std.sys.Fs} {
+    if !automedia.library.valid(id) {return false}
+    let made=std.sys.Fs.stat("$root/$id/.automedia/cover.png") ?? {return false}
+    made.modified.ns>=(std.sys.Fs.stat("$root/$id/composition.json") ?? {return false}).modified.ns
+}
+
 fn thumb(mut store:automedia.library.Store,id:str,query:str) -> (str,str)
     needs {std.sys.Fs,std.sys.Random,std.sys.Clock}
     fails {std.sys.IoError,std.json.Bad,std.Malformed,automedia.engine.Failed,std.os.Errno} {
     let doc=automedia.library.load_document(store.root,id)?
     if doc.width*doc.height>67108864 {fail automedia.engine.Failed {code:"invalid_input",message:"composition is too large to render a thumbnail safely"}}
+    let large=query=="large=1"      // for a wall with big pictures
     let time= -1.0      // the worker looks for a good one
     let scale=(320.0/doc.width.to_f64()).clamp(0.0,1.0).clamp(0.0,180.0/doc.height.to_f64())
     let relative="$id/.automedia/thumbnail.png"
+    if large {relative="$id/.automedia/cover.png"; scale=std.num.min<f64>(1.0,LARGE/std.num.max<u64>(doc.width,doc.height).to_f64())}
     let h=64.0
     let at:Option<f64>=.None
     for pair in query.split("&") {
@@ -56,13 +67,20 @@ fn send_thumbnail(mut c:Client,path:str) needs {std.sys.Fs} fails {std.sys.IoErr
 // Backfill on the first live viewer, then debounce only edits to that
 // composition. Headless editing does not start a browser.
 struct Pending { id:str, due:u64 }
-struct Watch { live:bool=false, pending:Vec<Pending>, unknown:Vec<Pending>=[], looked:u64=0 }
+struct Watch { live:bool=false, pending:Vec<Pending>, unknown:Vec<Pending>=[], asked:Vec<str>=[], begun:Vec<(str,u64)>=[], slow:Vec<(str,str)>=[], looked:u64=0 }
+
+/// A cover that takes longer than this holds up the others.
+const SLOW:u64=5000000000
+/// Something quicker may be waiting for the place.
+fn Watch.pressed(w:Watch,store:automedia.library.Store) -> bool {!store.wanted_large.is_empty() || !w.pending.is_empty()}
 
 fn watch(mut w:Watch,mut store:automedia.library.Store,live:bool,now:u64)
     needs {std.sys.Fs,std.sys.Random,std.sys.Clock} {
     if !live {
         w.pending.clear()
         w.unknown.clear()
+        w.slow.clear()
+        store.wanted_large.clear()
         store.looks_at=.None
         w.live=false
         return
@@ -109,6 +127,7 @@ fn watch(mut w:Watch,mut store:automedia.library.Store,live:bool,now:u64)
         }
     }
     let wanted=std.mem.replace(mut store.wanted,[])
+    if !wanted.is_empty() {w.asked=wanted.clone()}
     for n in 0..wanted.len() {
         let id=wanted[wanted.len()-1-n]
         if (w.pending.find_index {p => p.id==id}) is .Some(i) {
@@ -116,12 +135,45 @@ fn watch(mut w:Watch,mut store:automedia.library.Store,live:bool,now:u64)
             w.pending.insert(0,item) ?? ()
         }
     }
-    for j in store.queue.items {
-        if (j.work.format=="thumbnail" || j.work.format=="kind") && (j.state=="waiting" || j.state=="checking") {return}
+    // What somebody waits for is drawn three at a time, the rest one by one. Some take minutes: two of them may go on beside the
+    // others, and more than two wait until nothing else does.
+    let runs:u64=0
+    let old:u64=0
+    let begun:Vec<(str,u64)>=[]
+    for i in 0..store.queue.items.len() {
+        let j=store.queue.items[i]
+        if !(j.work.format=="thumbnail" || j.work.format=="kind") || !(j.state=="waiting" || j.state=="checking") {continue}
+        let since=now
+        for (id,at) in w.begun {if id==j.id {since=at}}
+        if j.state=="checking" {begun.push((j.id.clone(),since))}
+        if now<since+SLOW || j.state=="waiting" || j.work.format=="kind" {runs+=1; continue}
+        old+=1
+        if old>2 && !w.pressed(store) {continue}
+        if old>2 {
+            let name=if j.work.output.ends_with("/cover.png") {"large=1"} else {""}
+            w.slow.push((j.work.id.clone(),name.clone()))
+            store.queue.items[i].state="canceled"
+        }
     }
-    if !w.pending.is_empty() && w.pending[0].due<=now {
+    w.begun=begun
+    if runs>=3 {return}
+    if !w.pending.is_empty() && w.pending[0].due<=now && (runs==0 || w.asked.contains(w.pending[0].id)) {
         let item=w.pending.remove(0) ?? {return}
         let _=thumb(mut store,item.id,"") ?? ("","")
+        return
+    }
+    while !store.wanted_large.is_empty() {
+        let id=store.wanted_large.remove(0) ?? {return}
+        let waits=false
+        for (one,name) in w.slow {if one==id && name=="large=1" {waits=true}}
+        if waits {continue}
+        let _=thumb(mut store,id,"large=1") ?? ("","")
+        return
+    }
+    if runs>0 || !w.pending.is_empty() && w.pending[0].due<=now {return}
+    if !w.slow.is_empty() && old<2 {
+        let (id,name)=w.slow.remove(0) ?? {return}
+        let _=thumb(mut store,id,name) ?? ("","")
         return
     }
     // The pictures for the wall are done: now what each one is.

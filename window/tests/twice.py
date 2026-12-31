@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix="automedia-twice-") as there:
 window/start --open poster & first=$!
 sleep 2.5
 timeout 5 window/start --open flash
-sleep 1.5
+for i in $(seq 60); do grep -q '"open":"flash"' {library}/window.json && break; sleep 0.1; done
 cp {library}/window.json {folder}/one.json
 timeout 5 window/start {folder}/bell.wav
 sleep 2.5

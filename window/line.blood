@@ -16,7 +16,7 @@ enum Came {
     /// The whole sound of a composition, for the turn it was asked in. Loudness goes from 0 to 255.
     Sound { turn: u64, pcm: Vec<i16>, peaks: Vec<u8> }
     /// The picture for the wall. One without points isn't there.
-    Thumb { n: u64, dots: Dots }
+    Thumb { n: u64, dots: Dots, side: u64 }
     /// What a new composition can begin with: id, name, what it is.
     New { all: Vec<(str,str,str)> }
     /// One of them in small pictures, twelve a second.

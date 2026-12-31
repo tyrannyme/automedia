@@ -49,7 +49,7 @@ enum Pick { File, Project, SaveAs }
 const RUN: u64 = 700000000               // so soon after the last one a letter belongs to the same word
 const AT_ONCE: u64 = 200000000           // and so soon after S, which is the key for saying something
 /// What only the loop can do.
-enum Want { Strips, Copy { text: str }, Run { path: str }, Reveal { path: str }, Choose { save: bool, name: str, pick: Pick }, Send { said: Saying }, Thumb { n: u64, path: str } }
+enum Want { Strips, Copy { text: str }, Run { path: str }, Reveal { path: str }, Choose { save: bool, name: str, pick: Pick }, Send { said: Saying }, Thumb { n: u64, path: str, side: u64 }, Forget { n: u64 } }
 
 struct Auto {
     place: str = ""                      // the address of the engine
@@ -70,6 +70,7 @@ struct Auto {
     ready: bool = false                  // the library is known
     numbers: Map<str,u64> = Map.new<str,u64>()
     thumbs: Map<u64,ui.ImageId> = Map.new<u64,ui.ImageId>()
+    large: Map<u64,Large> = Map.new<u64,Large>()       // the same ones bigger, only of what is in sight
     undrawn: Vec<u64> = []               // these can't be drawn
     blank: Vec<u64> = []                 // there is nothing to see in these
     wall: bool = false                   // it is on the screen
@@ -93,6 +94,7 @@ struct Auto {
     stale: bool = false                  // it was changed by someone
     old_rows: bool = false
     asking: bool = false
+    side: u64 = 0                        // how big the big pictures are now
     seen: Vec<str> = []                  // the engine was told that these are in sight
     seek: Option<u64> = .None            // this one is brought into sight once the wall stands
     asking_rows: bool = false
@@ -259,10 +261,10 @@ fn Auto.becomes(mut t: Auto, kind: str) {
     else if t.open is .Some(o) { if o.guessed || o.kind != kind { l.push((o.id.clone(),o.sets("kind",to))) } }
     t.group += 1; let group = t.group; for (id,turn) in l { t.sends(.New,group,.Hand { id: id.clone(), say: say.clone(), turns: [turn.clone()] }) }; if l.len() > 0 { t.old_rows = true }
 }
-/// Somebody else made something else of what is open. That can be taken back.
+/// Somebody else said that what is open is something else. That can be taken back. A guess says nothing: nobody did it.
 fn Auto.became(mut t: Auto, mut k: auto.look.Look, was: Open, now: Open) {
-    if was.kind == now.kind { return }; let say = match now.kind { "image" => "This is an image now", "sound" => "This is only sound now", _ => "This is a film now" }
-    t.group += 1; t.undo.push(t.group,.Hand { id: now.id.clone(), say: say.clone(), turns: [Turn { kind: "setting", id: "kind", from: setting(now,"kind"), to: said_json(was.kind) }] }); k.keep("$say.","Undo",UNDO)
+    if was.kind == now.kind || now.guessed { return }; let say = match now.kind { "image" => "This is an image now", "sound" => "This is only sound now", _ => "This is a film now" }
+    t.group += 1; t.undo.push(t.group,.Hand { id: now.id.clone(), say: say.clone(), turns: [Turn { kind: "setting", id: "kind", from: setting(now,"kind"), to: if was.guessed { .Null } else { said_json(was.kind) } }] }); k.keep("$say.","Undo",UNDO)
 }
 /// It could not, or would not.
 fn Auto.refused(mut t: Auto, mut k: auto.look.Look, tag: For, code: str, why: str) {
@@ -303,7 +305,8 @@ fn Auto.answered(mut t: Auto, mut k: auto.look.Look, tag: For, value: std.json.V
             let id = words_of(value,"id"); if id == "" { id = words_of(value,"compositionId") }; let name = words_of(value,"name"); t.old_rows = true; if id == "" { return }
             t.group += 1; t.redo.clear(); t.undo.push(t.group,Step.Delete { id: id.clone(), name, index: 0 }); t.to(id); k.tell(say,"Undo",UNDO)
         }
-        .Trash => { let l: Vec<(str,str)> = []; for x in list_in(value,"compositions") { let id = words_of(x,"id"); l.push((id.clone(),words_of(x,"name"))); let n = t.number_of("trash $id"); if !t.thumbs.contains(n) { t.wants.push(.Thumb { n, path: "${words_of(x,"folder")}/.automedia/thumbnail.png" }) } }; t.trash = .Some(l); t.fresh = false; t.wall = true; t.hangs() }
+        .Look => for x in list_in(value,"large") { t.large_came(x.as_str() ?? "") }
+        .Trash => { let l: Vec<(str,str)> = []; for x in list_in(value,"compositions") { let id = words_of(x,"id"); l.push((id.clone(),words_of(x,"name"))); let n = t.number_of("trash $id"); if !t.thumbs.contains(n) { t.wants.push(.Thumb { n, path: "${words_of(x,"folder")}/.automedia/thumbnail.png", side: SQUARE.to_u64() }) } }; t.trash = .Some(l); t.fresh = false; t.wall = true; t.hangs() }
         .Exports { id } => if t.is_open(id) { t.made.clear(); for x in items_of(value) { t.made.push(Made { name: words_of(x,"fileName"), format: words_of(x,"format"), bytes: whole(x,"bytes"), at: whole(x,"mtimeMs") }) }; t.made.sort_by { a, b => if a.at > b.at { .Less } else if a.at < b.at { .Greater } else { .Equal } } }
         .Export { id } => t.exports(mut k,id,value)
         .Jobs => for x in items_of(value) { let j = job_in(x); let known = false; for q in t.jobs { if q.id == j.id && !q.over() { known = true } }; if known || !j.over() { t.exports(mut k,words_of(x,"compositionId"),x) } }
@@ -342,7 +345,8 @@ fn Auto.comes(mut t: Auto, mut k: auto.look.Look, bad: bool) {
 /// Something changed in the library, whoever did it.
 fn Auto.changed(mut t: Auto, mut k: auto.look.Look, id: str, what: str, value: std.json.Value) {
     if what == "export" { t.exports(mut k,id,value); return }
-    if what == "thumbnail_ready" { if t.numbers.get_cloned(id) is .Some(n) { t.wants.push(.Thumb { n, path: "${t.library}/compositions/$id/.automedia/thumbnail.png" }); drop(mut t.undrawn,n) }; return }
+    if what == "thumbnail_ready" { if t.numbers.get_cloned(id) is .Some(n) { t.wants.push(.Thumb { n, path: "${t.library}/compositions/$id/.automedia/thumbnail.png", side: SQUARE.to_u64() }); t.seen.clear(); if t.large.contains(n) { t.wants.push(.Forget { n }) }; drop(mut t.undrawn,n) }; return }
+    if what == "cover_ready" { t.large_came(id); return }
     if what == "thumbnail_error" { if t.numbers.get_cloned(id) is .Some(n) { if !t.undrawn.contains(n) { t.undrawn.push(n) }; t.hangs() }; return }
     if what == "" { return }
     t.old_rows = true; if t.is_open(id) { t.stale = true }

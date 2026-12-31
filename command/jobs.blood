@@ -91,6 +91,7 @@ fn changed(store: automedia.library.Store,mut events: Vec<str>,index: u64) {
             events.push("{\"type\":\"thumbnail_error\",\"compositionId\":\"${j.work.id}\",\"payload\":{\"code\":\"internal\",\"message\":${std.json.encode(j.error)}}}")
         }
     }
+    if j.work.format=="thumbnail" && j.work.output.ends_with("/cover.png") && j.state=="completed" {events.push("{\"type\":\"cover_ready\",\"compositionId\":\"${j.work.id}\"}")}
     if j.work.format=="kind" && j.state=="completed" {events.push("{\"type\":\"kind\",\"compositionId\":\"${j.work.id}\",\"payload\":${j.report}}")}
     if visible(j) { events.push("{\"type\":\"export\",\"compositionId\":\"${j.work.id}\",\"payload\":${job_json(store.queue,j)}}") }
 }

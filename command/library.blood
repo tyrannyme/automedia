@@ -31,6 +31,7 @@ pub struct Store {
     news: u64 = 0                // counts what happens to remarks: who waits for one looks again
     looks_at: Option<(str,str)> = .None      // the composition a window has open, and the print of its files
     wanted: Vec<str> = []        // pictures for the wall that somebody looks at now: they are drawn first
+    wanted_large: Vec<str> = []  // of these somebody sees a picture bigger than the small one is
     picture: str = ""            // goes along with the answer that is being made
 }
 

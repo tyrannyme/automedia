@@ -34,7 +34,11 @@ fn window_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { a
         }
         return "{\"compositions\":[${std.text.join(rows,",")}]}"
     }
-    if name == "windowLook" { store.wanted = req.field("ids")?.decode<Vec<str>>()?; return "{}" }
+    if name == "windowLook" {
+        store.wanted = req.field("ids")?.decode<Vec<str>>()?; store.wanted_large.clear(); let there: Vec<str> = []
+        if req.get_field("large")? is .Some(l) { for id in l.decode<Vec<str>>()? { if automedia.server.has_large(root,id) { there.push(id.clone()) } else { store.wanted_large.push(id.clone()) } } }
+        return "{\"large\":${std.json.encode(there)}}"
+    }
     let id = req.field("compositionId")?.as_str()?
     if name == "windowPutBack" {
         if !valid(id) || std.sys.Fs.exists(safe(root,id)?)? { fail conflict("$id is there") }

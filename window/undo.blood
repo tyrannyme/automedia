@@ -30,6 +30,8 @@ enum For {
     Made { say: str }
     Saved { path: str }
     Trash
+    /// The big pictures for the wall.
+    Look
     Exports { id: str }
     Export { id: str }
     /// The exports the engine has, also those from before this window.
