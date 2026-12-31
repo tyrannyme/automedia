@@ -127,3 +127,9 @@ test "an empty search has what can be done now" {
     let c = Command { id: 9, name: "Grid", group: "View" }; assert c.waits_here()
     c.off = true; assert !c.waits_here(); c.off = false; c.away = "on a model's page"; assert !c.waits_here(); c.away = ""; c.id = SEARCH; assert !c.waits_here()
 }
+fn e(kind: u32) -> ui.engine.HostEvent { .{ kind, mods: 0, a: 0, b: 0, t_ns: 0 } }
+test "a move between two notches doesn't end a wheel" {
+    let q: Vec<ui.engine.HostEvent> = [e(ui.engine.EV_SCROLL),e(ui.engine.EV_MOVE),e(ui.engine.EV_SCROLL),e(ui.engine.EV_MOVE),e(ui.engine.EV_DOWN)]
+    assert goes_on(q,1,ui.engine.EV_SCROLL) && !goes_on(q,3,ui.engine.EV_SCROLL)                  // a press waits for the picture it was meant for
+    assert !goes_on(q,1,ui.engine.EV_DOWN) && !goes_on(q,1,ui.engine.EV_KEY) && goes_on(q.slice(0,2),1,ui.engine.EV_SCROLL)
+}

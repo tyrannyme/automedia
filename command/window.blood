@@ -1,6 +1,11 @@
 // What only the window asks: a whole composition at once, changes by hand that can be taken back, and what the person says.
 namespace automedia.library
 
+/// There is something to hear in it, and nothing to see.
+fn only_sound(root: str, id: str) -> bool needs { std.sys.Fs } {
+    let l = (media(root,id) ?? { return false }).tracks; for t in l { let k = string(t,"kind"); if k != "music" && k != "audio" { return false } }; l.len() > 0
+}
+
 /// What the window does for the person. Not offered to agents; it can change with any version.
 fn window_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { auto.formats.Reader, std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Random }
     fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed, std.os.Errno } {
@@ -10,7 +15,7 @@ fn window_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { a
         for id in order(root)?.ids {
             let doc = try { load_document(root,id)? } catch { _ => continue }; let row = std.json.encode(doc)
             let waiting = 0u64; let answered = 0u64; for r in remarks_of(mut store,id)? { if r.state == "waiting" { waiting += 1 } else if r.state == "answered" { answered += 1 } }
-            rows.push("${row[0..row.len()-1]},\"lease\":${std.json.encode(lease(store,id))},\"approved\":${approved(root,doc)},\"waiting\":$waiting,\"answered\":$answered}")
+            rows.push("${row[0..row.len()-1]},\"lease\":${std.json.encode(lease(store,id))},\"approved\":${approved(root,doc)},\"tune\":${only_sound(root,id)},\"waiting\":$waiting,\"answered\":$answered}")
         }
         return "{\"folder\":${std.json.encode(root)},\"compositions\":[${std.text.join(rows,",")}]}"
     }

@@ -63,7 +63,7 @@ fn Auto.all_commands(t: Auto) -> Vec<auto.look.Command> {
 /// Every row has the icon that it has elsewhere. What a value can be stays a plain list.
 fn Auto.menus(t: Auto, k: auto.look.Look, which: u32) -> Vec<auto.look.Item> {
     let l = t.menus_of(k,which); if which >= M_KNOB { return l }
-    for i in 0..l.len() { if l[i].id != 0 && l[i].icon.ink == 0 { l[i].icon = k.command(l[i].id).icon } }; l
+    for i in 0..l.len() { if l[i].id != 0 && l[i].icon.ink == 0 { l[i].icon = if l[i].id == auto.look.FULL { auto.look.icon.MAX } else { k.command(l[i].id).icon } } }; l
 }
 fn Auto.menus_of(t: Auto, k: auto.look.Look, which: u32) -> Vec<auto.look.Item> {
     let bar = auto.look.line()

@@ -73,11 +73,6 @@ fn Auto.stage(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32, 
         if some { auto.look.touched(mut v,k,STAGE) }
         if !some { return }
         t.tools_of(k,mut v,o,w)
-        // the letters that come before the keyboard has got to the box
-        if t.reading == "" && !k.has_focus(ask_id()) {
-            let all = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"; let i: u64 = 0
-            for c in all.chars() { v.key(.Char { ch: c },ui.Mods {},auto.look.Do.Edit { id: WORDS, edit: .Put { text: all[i..i+1].clone() } }); i += 1 }
-        }
         if t.saying is .Some(s) { t.asks(k,mut v,s,(x,y,a,b),w,h) }
         else if t.reading != "" { for i in 0..o.said.len() { if o.said[i].id == t.reading { t.reads_out(k,mut v,o.said[i],i+1,(x,y,a,b),w,h) } } }
         // words typed while no field is open go into the box: this holds its place until it is there

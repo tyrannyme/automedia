@@ -1,19 +1,20 @@
-"""An edit without a viewer is cheap. Connecting a viewer backfills its thumbnail."""
+"""An edit without a viewer is cheap. Connecting a viewer backfills its thumbnail, with something to see on it if there is anything."""
 import http.client
 import json
-import struct
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
+from PIL import Image
 from examples import daemon
 from gallery import api
 
-with tempfile.TemporaryDirectory() as tmp, daemon(True,Path(tmp)) as port:
-    doc=api(port,"createComposition",name="Viewer",width=800,height=600)
-    key=doc["id"]
-    thumb=Path(tmp)/"compositions"/key/".automedia/thumbnail.png"
-    time.sleep(.65)
-    assert not thumb.exists()
+LATE='''window.automedia.registerRenderer(({frame})=>{
+  document.body.innerHTML=frame<60?"":"<div style='position:absolute;left:100px;top:100px;width:300px;height:300px;background:#c33'></div>";
+});'''
+
+@contextmanager
+def viewer(port,key):
     stream=http.client.HTTPConnection("127.0.0.1",port,timeout=35)
     stream.request("GET","/events")
     response=stream.getresponse()
@@ -24,10 +25,37 @@ with tempfile.TemporaryDirectory() as tmp, daemon(True,Path(tmp)) as port:
             if event["type"]=="thumbnail_ready" and event["compositionId"]==key:return
             assert event["type"]!="thumbnail_error",event
         raise RuntimeError("stream closed")
-    ready()
-    assert struct.unpack(">II",thumb.read_bytes()[16:24])==(240,180)
-    for i in range(3):
-        api(port,"updateSettings",compositionId=key,name=f"Viewer {i}")
-    ready()
+    yield ready
     stream.close()
-    print("viewer backfill and edit refresh passed")
+
+with tempfile.TemporaryDirectory() as tmp:
+    def cover():
+        image=Image.open(thumb).convert("RGBA")
+        return image.size,len(image.getcolors(99999))
+    with daemon(True,Path(tmp)) as port:
+        key=api(port,"createComposition",name="Viewer",width=800,height=600)["id"]
+        folder=Path(tmp)/"compositions"/key
+        thumb=folder/".automedia/thumbnail.png"
+        time.sleep(.65)
+        assert not thumb.exists()
+        with viewer(port,key) as ready:
+            ready()
+            assert cover()==((1,1),1),"nothing is in it, and one point says so"
+            # empty in its middle: the first moment with something to see
+            block=api(port,"createBlock",compositionId=key)
+            (folder/"blocks"/block["asset"]/"script.js").write_text(LATE)
+            for i in range(3):
+                api(port,"updateSettings",compositionId=key,name=f"Viewer {i}")
+            ready()
+            size,colors=cover()
+            assert size==(240,180) and colors>1,(size,colors)
+    # 0.8 left empty covers behind: they are drawn again, once
+    Image.new("RGB",(240,180),"#0b0d1c").save(thumb)
+    with daemon(True,Path(tmp)) as port,viewer(port,key) as ready:
+        ready()
+        assert cover()[1]>1
+        drawn=thumb.stat().st_mtime_ns
+    with daemon(True,Path(tmp)) as port,viewer(port,key):
+        time.sleep(1.2)
+        assert thumb.stat().st_mtime_ns==drawn
+print("viewer backfill, edit refresh and covers with something to see passed")

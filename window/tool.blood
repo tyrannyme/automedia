@@ -7,7 +7,6 @@ const SAY: u32 = 30; const APPROVE: u32 = 31; const EXPORT: u32 = 32; const VALU
 const LIBRARY: u32 = 40; const BEFORE: u32 = 41; const AFTER: u32 = 42; const LAST: u32 = 43; const FILES: u32 = 44; const PICTURE: u32 = 45; const REAL: u32 = 46
 const UNDO: u32 = 50; const REDO: u32 = 51
 const CUT: u32 = 60; const TWICE: u32 = 61; const DELETE: u32 = 62; const CLOSE_GAP: u32 = 63; const MUTE: u32 = 64; const NAME: u32 = 65; const MARK: u32 = 66; const ADD: u32 = 67; const DESELECT: u32 = 68
-const BEGIN: u32 = 69                    // words that were typed while no field is open
 const NEW: u32 = 80; const COPY: u32 = 82; const RENAME: u32 = 83; const THROW: u32 = 84; const FIRST: u32 = 85; const SAVE: u32 = 86; const BRING: u32 = 87; const TRASH: u32 = 88; const CONNECT: u32 = 89
 const NEWEST: u32 = 90; const BY_NAME: u32 = 91; const MY_ORDER: u32 = 92; const ENTER: u32 = 93; const EVERY: u32 = 94; const LEFT: u32 = 95; const RIGHT: u32 = 96; const UP: u32 = 97; const DOWN: u32 = 98; const LOOK_FOR: u32 = 99
 // Buttons in boxes and lines. They are no commands.
@@ -22,7 +21,7 @@ const M_TIME: u32 = 300; const M_VIEW: u32 = 301; const M_LAYER: u32 = 302; cons
 const M_KNOB: u32 = 500
 
 /// One composition in the library. `n` is the window's own number for it.
-struct Row { n: u64, id: str, name: str, w: u64, h: u64, seconds: f64, still: bool, at: str, approved: bool, waiting: u64, answered: u64, busy: bool }
+struct Row { n: u64, id: str, name: str, w: u64, h: u64, seconds: f64, still: bool, at: str, approved: bool, waiting: u64, answered: u64, busy: bool, tune: bool }
 @derive(Copy, Eq) enum Wrong { Page, Browser, Older, Engine }
 struct Trouble { what: Wrong, why: str }
 /// What is being said, about the picture that was up: at a spot when one was clicked, from 0 to 1. `about` is the remark it goes on with.
@@ -62,6 +61,7 @@ struct Auto {
     numbers: Map<str,u64> = Map.new<str,u64>()
     thumbs: Map<u64,ui.ImageId> = Map.new<u64,ui.ImageId>()
     undrawn: Vec<u64> = []               // these can't be drawn
+    blank: Vec<u64> = []                 // there is nothing to see in these
     wall: bool = false                   // it is on the screen
     hall: auto.wall.Wall = auto.wall.Wall {}
     size: f32 = auto.look.size.TILE      // how big the pictures on the wall are, as the person likes them
@@ -105,6 +105,7 @@ struct Auto {
     typed: str = ""                      // the letters of the word that may be on its way
     typed_from: Option<Before> = .None
     said_key: u64 = 0                    // when S opened the box to say something in
+    words_at: u64 = 0                    // the last letter that came before the box had the keyboard
     was: std.json.Value = .Null                    // how the window was when it closed the last time
     draft: Option<Draft> = .None
     pull: Option<Pull> = .None
@@ -305,7 +306,7 @@ impl auto.look.Tool for Auto {
     fn commands(t: Auto) -> Vec<auto.look.Command> { t.all_commands() }
     fn bar(t: Auto, k: auto.look.Look) -> auto.look.Bar {
         let _ = k; let b = auto.look.Bar { mark: auto.look.icon.MARK_AUTOMEDIA, color: auto.look.color.tool("automedia"), undo: UNDO, redo: REDO, things: "Compositions" }
-        if t.naming is .Some(_) { b.asks = NOT_NAMED }; if !t.wall { b.home = LIBRARY; if t.open is .Some(_) && t.saying is .None { b.types = ask_id(); b.types_in = BEGIN } }
+        if t.naming is .Some(_) { b.asks = NOT_NAMED }; if !t.wall { b.home = LIBRARY; if t.open is .Some(_) { b.types = ask_id(); b.types_in = WORDS } }
         if t.running() is .Some(j) { b.done = j.share() }
         if t.wall { b.name = if t.trash is .Some(_) { "Deleted" } else if t.fresh { "New" } else { "" }; if t.hall.chosen.len() == 0 { b.types = auto.wall.strip_words(auto.look.id("strip")); b.types_in = LOOKED } }
         else if t.open is .Some(o) { b.before = BEFORE; b.after = AFTER; b.name = o.name.clone(); b.detail = if o.still() { "${o.w} × ${o.h}" } else { length_of(o.seconds) } }
@@ -346,16 +347,15 @@ impl auto.look.Tool for Auto {
                 _ => if id >= KNOB { t.knob(mut k,id-KNOB,n) }
             }
             .Write { id, text } => {
-                if id == BEGIN { t.begins(mut k) }
-                else if id == LOOKED { t.looked = text; t.hangs(); k.scroll_to(hall_id().child("list"),0.0) }
+                if id == LOOKED { t.looked = text; t.hangs(); k.scroll_to(hall_id().child("list"),0.0) }
                 else if id == NAMING { if t.naming is .Some(n) { let q = n.clone(); q.text = text; t.naming = .Some(q) } }
                 else if id == V_GROUND || id >= KNOB { t.colors(mut k,id,text) }
                 else { t.draft = .Some(Draft { id, text }) }
             }
-            .Edit { id: _, edit } => if t.saying is .Some(s) { let enter = edit is .Enter; let q = s.clone()
+            .Edit { id: _, edit } => { if t.saying is .None { if edit is .Put { text: _ } { t.begins(mut k) } }; if t.saying is .Some(s) { t.words_at = if k.has_focus(ask_id()) { 0 } else { k.pressed_at }; let enter = edit is .Enter; let q = s.clone()
                 // "slower": the S that opened the box was the first letter of a word
                 if t.said_key != 0 { if edit is .Put { text } { if k.pressed_at-t.said_key < AT_ONCE && text.len() == 1 && text.byte(0) >= 97 && text.byte(0) <= 122 && q.text.is_empty() { q.text = words_put(mut k,"s") } }; t.said_key = 0 }
-                let _ = q.text.edit(mut k,WORDS,edit); t.saying = .Some(q); if enter { t.run(mut k,SEND) } }
+                let _ = q.text.edit(mut k,WORDS,edit); t.saying = .Some(q); if enter { t.run(mut k,SEND) } } }
             .Enter { id } => {
                 if id == NAMING { t.run(mut k,NAMED) }
                 else if id == LOOKED { let l = t.hall.order(); if l.len() > 0 { t.opens(l[0]) }; k.let_go() }
@@ -402,8 +402,14 @@ fn Auto.begins(mut t: Auto, mut k: auto.look.Look) {
     t.typed = ""; t.says(mut k,.None); if first != "" { if t.saying is .Some(s) { let q = s.clone(); q.text = words_put(mut k,"${q.text.text}$first"); t.saying = .Some(q) } }
 }
 
+/// Someone types faster than the window draws: the box is open and hasn't got the keyboard yet, so this key is a letter of theirs.
+fn Auto.keeps_typing(mut t: Auto, mut k: auto.look.Look, id: u32) -> bool {
+    if t.saying is .None || t.words_at == 0 || k.has_focus(ask_id()) || k.pressed_at-t.words_at >= RUN { return false }
+    let key = k.command(id).key; let one = if key == "Space" { " " } else if key.starts_with("Shift ") && key.len() == 7 { key[6..7].clone() } else if key.len() == 1 { std.text.ascii_lower_str(key) } else { return false }
+    t.on(mut k,.Edit { id: WORDS, edit: .Put { text: one } }); true
+}
 fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
-    if k.by_key { if !t.wall { t.lettered(k,id) } }
+    if k.by_key { if !t.wall { if t.keeps_typing(mut k,id) { return }; t.lettered(k,id) } }
     if t.runs_newer(mut k,id) { return }
     if id >= TIME && id < TIME+auto.time.MANY { let _ = t.tape.run(TIME,id); if id == TIME+auto.time.LAYERS { t.fills() }; return }
     match id {
@@ -433,7 +439,7 @@ fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
     let .Some(o) = t.open else { return }
     match id {
         VALUES | REMARKS | EXPORT => { if id == REMARKS { k.settled() }; t.panel = if t.panel == id { 0 } else { id }; if t.panel != 0 { t.last_panel = t.panel }; if t.panel == EXPORT { if t.format == "" { t.format = best(o) }; t.asks_made(o.id) } }
-        SAY => if t.saying is .Some(_) { t.saying = .None } else { t.says(mut k,.None); if k.by_key { t.said_key = k.pressed_at } }
+        SAY => if t.saying is .Some(_) { t.saying = .None } else { t.says(mut k,.None); if k.by_key { t.said_key = k.pressed_at; t.words_at = k.pressed_at } }
         CANCEL => t.saying = .None
         SEND => if t.saying is .Some(s) { if s.text.is_empty() && s.at is .None { return }; if s.about != "" { let r = s.about.clone(); t.judges("write back",r,s.text.text.trim().clone()) } else { t.wants.push(.Send { said: s.clone() }) } }
         // in the middle of a sentence it sends that, and in a field it only leaves it
@@ -490,7 +496,7 @@ fn Auto.brings(mut t: Auto, mut k: auto.look.Look, path: str) {
 
 // ---- tests
 fn tried() -> Auto {
-    let t = Auto { ready: true }; let k = auto.look.Look { w: 1000.0, h: 700.0 }; for i in 0..3u64 { let id = ["a","b","c"][i]; let n = t.number_of(id); t.rows.push(Row { n, id: id.clone(), name: ["One","Two","Three"][i].clone(), w: 1600, h: 900, seconds: 4.0, still: false, at: "$i", approved: false, waiting: 0, answered: 0, busy: false }) }
+    let t = Auto { ready: true }; let k = auto.look.Look { w: 1000.0, h: 700.0 }; for i in 0..3u64 { let id = ["a","b","c"][i]; let n = t.number_of(id); t.rows.push(Row { n, id: id.clone(), name: ["One","Two","Three"][i].clone(), w: 1600, h: 900, seconds: 4.0, still: false, at: "$i", approved: false, waiting: 0, answered: 0, busy: false, tune: false }) }
     t.take(mut k,layered()); t.hangs(); t
 }
 fn ok() -> std.json.Value { std.json.Value.parse("{}") ?? .Null }

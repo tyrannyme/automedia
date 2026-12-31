@@ -1,0 +1,56 @@
+// The picture of a composition on the wall and in lists.
+namespace automedia.render
+
+/// How far apart the darkest and the brightest of its points lie, 0 to 255, in the colour where that is most.
+fn spread(png:Vec<u8>) -> u64 fails {image.Error} {
+    let p=image.decode(png,image.Caps {max_pixels:67108864})?
+    let low:[u8;4]=[255,255,255,255]; let high:[u8;4]=[0,0,0,0]
+    for i in 0..p.pixels.len() {
+        let v=p.pixels[i]; let c=i%4
+        if v<low[c] {low[c]=v}
+        if v>high[c] {high[c]=v}
+    }
+    let most:u64=0
+    for c in 0..4u64 {most=std.num.max<u64>(most,(high[c]-low[c]).to_u64())}
+    most
+}
+const SEEN:u64=16
+/// One point: this composition was looked at from end to end, and there is nothing to see.
+const BLANK:str="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABeqhXUAAAAABJRU5ErkJggg=="
+
+/// The middle of a film, or else the first moment where there is something to see.
+fn cover(mut page:automedia.devtools.Page,doc:automedia.library.Composition,count:u64) -> Vec<u8>
+    needs {automedia.devtools.Pipe,std.sys.Clock} fails {automedia.devtools.Error,std.json.Bad,std.Malformed} {
+    let at:Vec<u64>=[count/2]
+    for i in 0..12u64 {
+        let n=i*count/12
+        if !at.contains(n) {at.push(n)}
+    }
+    if !at.contains(count-1) {at.push(count-1)}
+    let best:Vec<u8>=[]
+    let most:u64=0
+    for n in at {
+        let png=automedia.devtools.capture(mut page,"$n/${doc.fps}",n,true)?
+        let s=spread(png) ?? 255
+        if s>=SEEN {return png}
+        if s>most {most=s; best=png.clone()}
+    }
+    if most>=4 {return best}
+    std.enc.base64_decode_vec(BLANK,.Standard)?
+}
+/// A cover with nothing on it that no version since 0.9 has drawn. 0.8 took the picture before some pages were ready.
+pub fn old_and_empty(path:str) -> bool needs {std.sys.Fs} {
+    if (std.sys.Fs.stat(path) ?? {return false}).len>4096 {return false}
+    let png=std.sys.Fs.read(path) ?? {return false}
+    let wide=png.len()>24 && (png[18]>0 || png[19]>1 || png[22]>0 || png[23]>1)
+    wide && (spread(png) ?? 255)<4
+}
+
+test "a cover is empty when all its points are alike" {
+    let dots=Vec.filled<u8>(8*8*4,17)
+    assert spread(image.png_encode(image.Image {w:8,h:8,pixels:dots.clone()})?)? == 0
+    dots[4*9+1]=60
+    assert spread(image.png_encode(image.Image {w:8,h:8,pixels:dots})?)? == 43
+    let blank=image.decode(std.enc.base64_decode_vec(BLANK,.Standard)?,image.Caps {})?
+    assert blank.w==1 && blank.h==1
+}

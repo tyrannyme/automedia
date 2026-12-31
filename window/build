@@ -30,7 +30,7 @@ else source window/tools/package/linux/environment; AUTO_GIO_FLAGS=; fi      # w
 export BLOOD_CC="$prefix/bin/wgpu-clang" BLOOD_JOBS=$jobs AUTO_GIO_FLAGS
 nice -n 19 blood build automedia.window.main $mode --emit ir -o "$stage"
 shell=$(echo "$stage"/native/p*/linux/shell_linux.c); root=$(dirname "$(dirname "$shell")")
-for p in wayland x11 key-up own-title-bar; do patch -s -p3 -d "$root" < window/patches/$p.patch; done
+bash window/patches/apply linux "$root" window
 sed -i "s/ -lm$/ -lm -lwgpu_native -lwayland-client -lxcb -lxcb-randr -lxkbcommon -lfreetype -lharfbuzz -lfontconfig -lX11 -lgio-2.0 -lglib-2.0 -lgobject-2.0 -lasound -lcrypto -ldl -lpthread/" "$stage/bootstrap.sh"
 # a part that is as it was isn't compiled again: a small change is linked in seconds
 cat > "$prefix/bin/kept-clang" <<'CC'

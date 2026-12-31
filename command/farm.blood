@@ -176,6 +176,10 @@ fn render(work: Work) -> str
             let last=automedia.devtools.capture(mut page,"${count-1}/${doc.fps}",count-1,true)?
             return "{\"match\":${first==last}}"
         }
+        if work.format=="thumbnail" && work.time<0.0 {
+            std.sys.Fs.write_atomic(work.output,cover(mut page,doc,count)?)?
+            return "{}"
+        }
         let frame = (work.time*doc.fps.to_f64()).round().clamp(0.0,(count-1).to_f64()).to_u64()
         let bytes = automedia.devtools.capture(mut page,"${work.time}",frame,true)?
         std.sys.Fs.write_atomic(work.output,bytes)?

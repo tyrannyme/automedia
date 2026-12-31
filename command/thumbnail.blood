@@ -7,7 +7,7 @@ fn thumb(mut store:automedia.library.Store,id:str,query:str) -> (str,str)
     fails {std.sys.IoError,std.json.Bad,std.Malformed,automedia.engine.Failed,std.os.Errno} {
     let doc=automedia.library.load_document(store.root,id)?
     if doc.width*doc.height>67108864 {fail automedia.engine.Failed {code:"invalid_input",message:"composition is too large to render a thumbnail safely"}}
-    let time=doc.durationSeconds/2.0
+    let time= -1.0      // the worker looks for a good one
     let scale=(320.0/doc.width.to_f64()).clamp(0.0,1.0).clamp(0.0,180.0/doc.height.to_f64())
     let relative="$id/.automedia/thumbnail.png"
     let h=64.0
@@ -30,7 +30,7 @@ fn thumb(mut store:automedia.library.Store,id:str,query:str) -> (str,str)
         relative="$id/.automedia/frames/$stamp/${h.to_u64()}-$frame.png"
     }
     let path=automedia.library.safe(store.root,relative)?
-    if std.sys.Fs.exists(path)? && std.sys.Fs.stat(path)?.modified.ns>=std.sys.Fs.stat("${store.root}/$id/composition.json")?.modified.ns {
+    if std.sys.Fs.exists(path)? && std.sys.Fs.stat(path)?.modified.ns>=std.sys.Fs.stat("${store.root}/$id/composition.json")?.modified.ns && (at is .Some(_) || !automedia.render.old_and_empty(path)) {
         return ("",path)
     }
     for job in store.queue.items {

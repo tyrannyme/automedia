@@ -5,7 +5,7 @@
 Steps: `at X Y` says what Windows takes that spot for, `move X Y`, `press X Y`, `release X Y`,
 `click X Y`, `drag X Y` (a slow move with the button down; all from the window's top left, in real
 pixels), `hold KEY`, `let KEY`, `key KEY` (a letter, or space ctrl shift esc enter delete), `size W H`, `rects`, `shot FILE.bmp`,
-`wait MS`. Needs a session with a screen: from ssh, start it as an interactive scheduled task."""
+`wait MS`, `wheel X Y NOTCHES` (positive down), `names` (with the test script button-names.ps1 beside this file). Needs a session with a screen: from ssh, start it as an interactive scheduled task."""
 import ctypes as C, struct, sys, time
 from ctypes import wintypes as W
 
@@ -76,9 +76,26 @@ def main():
             v = step.split(); n = [int(x) for x in v[1:]] if v[0] not in ("shot", "hold", "let", "key") else []; to = lambda: (n[1] & 0xffff) << 16 | n[0] & 0xffff
             if not u.IsWindow(w): say("window closed before", step); break
             if v[0] == "wait": time.sleep(n[0] / 1000)
+            elif v[0] == "names":
+                probe = Made()
+                cmd = f"cmd /c powershell -NoProfile -ExecutionPolicy Bypass -File button-names.ps1 {w} > names.log 2>&1"
+                if not k.CreateProcessW(None, C.create_unicode_buffer(cmd), None, None, False, 0x08000000, None, None, C.byref(s), C.byref(probe)):
+                    raise C.WinError(C.get_last_error())
+                try:
+                    status = W.DWORD()
+                    k.WaitForSingleObject(P(probe.process), 10000)
+                    k.GetExitCodeProcess(P(probe.process), C.byref(status))
+                    say("names exit", status.value)
+                finally:
+                    k.CloseHandle(P(probe.thread)); k.CloseHandle(P(probe.process))
             elif v[0] == "shot": shot(w, v[1])
             elif v[0] == "rects": say("rects", *rects(w), "maximised", u.IsZoomed(w), "minimised", u.IsIconic(w))
             elif v[0] == "size": u.SetWindowPos(w, None, 0, 0, n[0], n[1], 0x16)
+            elif v[0] == "wheel":
+                (x, y, _, _) = rects(w)[1]
+                point = ((y+n[1]) & 0xffff) << 16 | ((x+n[0]) & 0xffff)
+                for _ in range(abs(n[2])):
+                    u.PostMessageW(w, 0x20a, ((-120 if n[2]>0 else 120) & 0xffff) << 16, point)
             elif v[0] == "at":
                 (x, y, _, _) = rects(w)[1]; say(step, "->", u.SendMessageW(w, 0x84, 0, (y + n[1] & 0xffff) << 16 | x + n[0] & 0xffff))
             elif v[0] in ("hold", "let", "key"):

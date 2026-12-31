@@ -39,9 +39,9 @@ fn outside(path: str, show: bool, log: str) needs { std.sys.Fs, std.sys.Process,
     let cmd = std.sys.command(args[0]); for i in 1..args.len() { std.sys.arg(mut cmd,args[i]) }
     let ran = try { let _ = std.sys.Process.run(cmd)?; true } catch { _ => false }; if !ran { std.sys.Stdio.eprintln("could not open $path") }
 }
-/// As big as fits in a square, for the wall. What is beside it is see-through.
+/// As big as fits in a square, for the wall. What is beside it is see-through. A single point says that there is nothing to see.
 fn squared(data: Vec<u8>) -> Dots fails { image.Error } {
-    let p = image.decode(data,image.Caps { max_pixels: 16777216 })?; let most = std.num.max<u32>(p.w,p.h); let w = std.num.max<u32>(1,p.w*SQUARE/most); let h = std.num.max<u32>(1,p.h*SQUARE/most)
+    let p = image.decode(data,image.Caps { max_pixels: 16777216 })?; if p.w == 1 && p.h == 1 { return Dots { w: 1, h: 1, px: [] } }; let most = std.num.max<u32>(p.w,p.h); let w = std.num.max<u32>(1,p.w*SQUARE/most); let h = std.num.max<u32>(1,p.h*SQUARE/most)
     let q = image.resize(p,w,h)?; let z = SQUARE.to_u64(); let out = Vec.filled<u8>(z*z*4,0); let left = ((SQUARE-w)/2).to_u64(); let top = ((SQUARE-h)/2).to_u64(); let row = w.to_u64()*4
     for y in 0..h.to_u64() { let to = ((top+y)*z+left)*4; for x in 0..row { out[to+x] = q.pixels[y*row+x] } }
     Dots { w: z, h: z, px: out }

@@ -166,7 +166,7 @@ fn Live.hear(mut l: Live, mut w: auto.look.Opened<Auto>, chores: std.sync.Channe
         .Waits { why } => { w.app.tool.trouble = .Some(Trouble { what: .Older, why }); w.changed() }
         .Back => { if w.app.tool.trouble is .Some(q) { if q.what == .Engine || q.what == .Older { w.app.tool.trouble = .None } }; w.app.tool.stale = true; w.app.tool.old_rows = true }
         .Sound { turn, pcm, peaks } => if turn == l.tune { l.pcm = move pcm; let wave = auto.time.Wave { rate: 100.0 }; wave.more(peaks.view_of()); w.app.tool.tape.waves = [wave]; l.set = -1.0 }
-        .Thumb { n, dots } => { if l.thumbs > 0 { l.thumbs -= 1 }; if dots.w > 0 { let old = w.app.tool.thumbs.get_cloned(n) ?? ui.ImageId.none(); w.app.tool.thumbs.insert(n,w.sh.replace_image(old,dots.px,dots.w,dots.h)) }; if l.thumbs == 0 || l.thumbs%16 == 0 { w.app.tool.hangs() } }
+        .Thumb { n, dots } => { if l.thumbs > 0 { l.thumbs -= 1 }; drop(mut w.app.tool.blank,n); if dots.w == 1 { w.app.tool.blank.push(n); if w.app.tool.thumbs.remove(n) is .Some(old) { w.sh.release_image(old) } } else if dots.w > 0 { let old = w.app.tool.thumbs.get_cloned(n) ?? ui.ImageId.none(); w.app.tool.thumbs.insert(n,w.sh.replace_image(old,dots.px,dots.w,dots.h)) }; if l.thumbs == 0 || l.thumbs%16 == 0 { w.app.tool.hangs() } }
         .New { all } => { l.strips.clear(); if l.thumbs > 0 { l.thumbs -= 1 }; l.thumbs += all.len(); w.app.tool.examples = all; w.app.tool.hangs() }
         .Strip { id, dots } => { if l.thumbs > 0 { l.thumbs -= 1 }; if w.app.tool.fresh && dots.len() > 0 { l.strips.push(Strip { n: w.app.tool.number_of("new $id"), dots: move dots }) } }
         .Pictured { said, id, path } => { if l.waits > 0 { l.waits -= 1 }; w.app.tool.does(.Say { id, input: said.json(id,path), picture: path }) }
@@ -231,7 +231,7 @@ fn Live.clock(mut l: Live, mut w: auto.look.Opened<Auto>, reel: std.sync.Mutex<R
 fn Live.starts(mut l: Live, t: f64, loud: bool) needs { auto.audio.Device } {
     l.quiet(); if l.mute || !loud || l.pcm.len() == 0 { return }
     let n = std.num.min<u64>((t*48000.0).to_u64(),l.pcm.len()/2); l.pcm_at = n
-    l.sounds = auto.audio.Device.once(l.pcm[0..l.pcm.len()],2,n,48000) == 1; if l.sounds { l.pcm_at = 0 }
+    l.sounds = auto.audio.play_once(l.pcm[0..l.pcm.len()],2,n,48000,true); if l.sounds { l.pcm_at = 0 }
 }
 
 /// Puts up the picture that is due, and says what comes next.
