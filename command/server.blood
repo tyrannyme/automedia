@@ -64,8 +64,9 @@ fn api(mut store: automedia.library.Store,mut client: Client,req: Request)
     let input = if req.body.is_empty() { "{}" } else { req.body.clone() }
     let problem = try {
         let args = std.json.Cursor.new(input)
-        let data = if name=="validate" || name=="startExport" {
-            client.waiting=schedule(mut store.queue,args,req.headers.get("x-automedia-owner") ?? "engine",name=="validate")?
+        let data = if name=="validate" || name=="startExport" || name=="checkLoopSeam" {
+            client.waiting=schedule(mut store.queue,args,req.headers.get("x-automedia-owner") ?? "engine",name!="startExport")?
+            if name=="checkLoopSeam" { store.queue.items[store.queue.items.len()-1].work.format="seam" }
             return
         } else if name=="getExport" || name=="cancelExport" {
             let k=lookup(store.queue,args.field("jobId")?.as_str()?)?
@@ -73,6 +74,7 @@ fn api(mut store: automedia.library.Store,mut client: Client,req: Request)
                 if store.queue.items[k].state=="completed" { fail automedia.engine.Failed {code:"invalid_export",message:"completed export cannot be canceled"} }
                 let job=store.queue.items[k].clone()
                 automedia.library.record(mut store,job.work.id,"cancel_export","{\"jobId\":\"${job.id}\"}")?
+                if job.state=="loading" || job.state=="probing" {store.queue.items[k].name=""}
                 store.queue.items[k].state="canceled"
                 let event=Vec.new<str>()
                 changed(store,mut event,k)
@@ -101,6 +103,8 @@ fn route(mut store: automedia.library.Store,mut client: Client,req: Request,heal
     let allowed = origin.starts_with("http://") && local(origin[7..origin.len()].clone())
     if !local(host) || has_origin && !allowed && !(events && origin=="null") {
         response(mut client,"403 Forbidden",r#"{"code":"forbidden","message":"Origin not allowed"}"#,"Vary: Origin\r\n")
+    } else if req.path.starts_with("/api/") {
+        api(mut store,mut client,req)
     } else if req.method=="GET" && req.path=="/health" {
         response(mut client,"200 OK",health,"")
     } else if req.method=="POST" && req.path=="/mcp" {
@@ -111,10 +115,17 @@ fn route(mut store: automedia.library.Store,mut client: Client,req: Request,heal
         let cors = if has_origin { "Vary: Origin\r\nAccess-Control-Allow-Origin: $origin\r\n" } else { "" }
         client.output.push_str("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n$cors\r\n:\n\n")
         client.stream = true
+    } else if req.method=="GET" && req.path.starts_with("/compositions/") && req.path.split("?")[0].ends_with("/thumbnail.png") {
+        let parts=req.path.split("?")
+        try {
+            let (token,path)=thumb(mut store,parts[0].split("/")[2],if parts.len()>1 {parts[1].clone()} else {""})?
+            if token.is_empty() {send_thumbnail(mut client,path)?} else {client.waiting=token}
+        } catch {
+            automedia.engine.Failed {code,message} => response(mut client,if code=="not_found" {"404 Not Found"} else {"400 Bad Request"},std.json.encode(automedia.engine.Failed {code,message}),"")
+            _ => response(mut client,"404 Not Found",r#"{"code":"not_found","message":"Thumbnail not found"}"#,"")
+        }
     } else if req.method=="GET" {
         try { content(store,mut client,req)? } catch { _ => { client.output.clear(); response(mut client,"404 Not Found",r#"{"code":"not_found","message":"Not found"}"#,"") } }
-    } else if req.path.starts_with("/api/") {
-        api(mut store,mut client,req)
     } else {
         response(mut client,"404 Not Found",r#"{"code":"not_found","message":"Not found"}"#,"")
     }
@@ -130,7 +141,9 @@ fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
             let error = std.json.encode(automedia.engine.Failed {code:"validate_failed",message:job.error.clone()})
             answer(mut c,"400 Bad Request",error,true)
         } else {
-            let data=if job.work.format=="validate" {
+            if job.work.format=="thumbnail" {send_thumbnail(mut c,job.work.output)?}
+            else {
+            let data=if job.work.format=="seam" {job.report.clone()} else if job.work.format=="validate" {
                 let ok=std.json.Cursor.new(job.report).bool_or("ok",false) ?? false
                 automedia.library.record(mut store,job.work.id,"validate","{\"ok\":$ok}") ?? ()
                 job.report.clone()
@@ -138,12 +151,13 @@ fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
                 automedia.library.record(mut store,job.work.id,"start_export","{\"jobId\":\"${job.id}\",\"format\":\"${job.work.format}\"}") ?? ()
                 let initial=job.clone()
                 initial.name=""
-                initial.state="queued"
+                initial.state=if job.state=="queued" {"queued"} else {"loading"}
                 initial.frame=0
                 initial.error=""
                 job_json(store.queue,initial)
             }
             answer(mut c,"200 OK",data,false)
+            }
         }
         c.waiting=""
         c.started=std.sys.Clock.now()
@@ -181,7 +195,7 @@ pub fn serve(library: str,port: u16,version: str,idle: u64,slots:u64,light:u64,w
     std.sys.Fs.lock(lock,.ExclusiveNonBlocking)?
     let store = automedia.library.open(root)?
     store.runtime = std.path.join(std.path.parent_in(std.path.host_flavor(),std.sys.Process.self_path()?) ?? ".","runtime")
-    let socket = std.sys.Net.listen(std.sys.SocketAddr.localhost(port),std.sys.ListenOptions {reuse_addr:false})?
+    let socket = std.sys.Net.listen(std.sys.SocketAddr.localhost(port),std.sys.ListenOptions {reuse_addr:!(std.os.target() is .Windows)})?
     defer std.sys.Net.close_quiet(move socket)
     std.sys.Net.set_nonblocking(socket,true)?
     let actual = std.sys.Net.local_port(socket)?
@@ -198,9 +212,14 @@ pub fn serve(library: str,port: u16,version: str,idle: u64,slots:u64,light:u64,w
     defer { Vec.drain_with(move clients) { move c => close(move c) } }
     let last = std.sys.Clock.now()
     let clock:u64=0
+    let known:u64=0
+    let watching=Watch {pending:[]}
+    let previews=std.sys.Fs.exists(store.runtime)?
     loop {
         if std.sys.Clock.now()-clock>=10000000 {
+            let before=active.len_linear()
             tick(mut store,mut active)
+            if before>0 {known=0}
             clock=std.sys.Clock.now()
             if active.len_linear()>0 { last=clock }
         }
@@ -216,6 +235,24 @@ pub fn serve(library: str,port: u16,version: str,idle: u64,slots:u64,light:u64,w
         }
         Vec.drain_with(move clients) { move c => close(move c) }
         clients = move next
+        // Replies have now been delivered to all waiters, including
+        // coalesced requests for the same thumbnail. Retain only user jobs.
+        if store.queue.items.len()>0 && store.queue.items.len()!=known {
+            let i:u64=0
+            while i<store.queue.items.len() {
+                let j=store.queue.items[i].clone()
+                let finished=j.state=="completed" || j.state=="failed" || j.state=="canceled"
+                if j.state=="rejected" || finished && (preview(j.work.format) || store.queue.items.len()>500) {
+                    let _=store.queue.items.remove(i) ?? {break}
+                } else {i+=1}
+            }
+            known=store.queue.items.len()
+        }
+        if previews {
+            let live=false
+            for i in 0..clients.len_linear() { if clients[i].stream {live=true; break} }
+            watch(mut watching,mut store,live,clock)
+        }
         if !store.events.is_empty() {
             for i in 0..clients.len_linear() {
                 if clients[i].stream {

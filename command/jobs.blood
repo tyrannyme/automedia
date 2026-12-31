@@ -2,6 +2,7 @@ namespace automedia.server
 
 struct Job {
     id: str
+    revision:str=""
     owner: str
     work: automedia.render.Work
     state: str = "waiting"
@@ -9,6 +10,7 @@ struct Job {
     destination: str = ""
     extra: str = ""
     report: str = ""
+    code:str="export_failed"
     error: str = ""
     frame: u64 = 0
     frames: u64
@@ -49,22 +51,28 @@ fn slug(name: str) -> str {
 fn job_json(queue: Queue,j: Job) -> str {
     let w = j.work.clone()
     let json = "{\"id\":\"${j.id}\",\"compositionId\":\"${w.id}\",\"format\":\"${w.format}\",\"phase\":\"${j.state}\"${j.extra}"
-    if j.frame>0 { json.push(",\"frame\":${j.frame},\"frames\":${j.frames}") }
-    if !j.name.is_empty() {
+    if j.frame>0 || (w.format=="gif" || w.format=="webp" || w.format=="mp4" || w.format=="webm") && !j.name.is_empty() && j.state!="loading" && j.state!="probing" { json.push(",\"frame\":${j.frame},\"frames\":${j.frames}") }
+    if !j.name.is_empty() && j.state!="loading" && j.state!="probing" {
         let path = std.path.normalize_in(std.path.host_flavor(),"${queue.library}/compositions/${w.id}/exports/${j.name}")
         json.push(",\"outputPath\":${std.json.encode(path)}")
     }
     if j.state=="completed" { json.push(",\"contentUrl\":\"${queue.base}/compositions/${w.id}/exports/${j.id}\"") }
-    if !j.error.is_empty() { json.push(",\"error\":{\"code\":\"export_failed\",\"message\":${std.json.encode(j.error)}}") }
+    if !j.error.is_empty() { json.push(",\"error\":{\"code\":\"${j.code}\",\"message\":${std.json.encode(j.error)}}") }
     "$json}"
 }
 
 fn visible(j: Job) -> bool {
-    j.work.format!="validate" && j.state!="waiting" && j.state!="checking" && j.state!="rejected"
+    !preview(j.work.format) && j.state!="waiting" && j.state!="checking" && j.state!="rejected"
 }
 
 fn changed(store: automedia.library.Store,mut events: Vec<str>,index: u64) {
     let j = store.queue.items[index].clone()
+    if j.work.format=="thumbnail" && j.work.output.ends_with("/thumbnail.png") {
+        if j.state=="completed" {events.push("{\"type\":\"thumbnail_ready\",\"compositionId\":\"${j.work.id}\"}")}
+        if j.state=="rejected" && j.error!="composition changed" {
+            events.push("{\"type\":\"thumbnail_error\",\"compositionId\":\"${j.work.id}\",\"payload\":{\"code\":\"internal\",\"message\":${std.json.encode(j.error)}}}")
+        }
+    }
     if visible(j) { events.push("{\"type\":\"export\",\"compositionId\":\"${j.work.id}\",\"payload\":${job_json(store.queue,j)}}") }
 }
 
@@ -82,11 +90,11 @@ pub fn jobs(queue: Queue,only: str) -> str {
 }
 
 fn schedule(mut q: Queue,req: std.json.Cursor,owner: str,checking: bool) -> str
-    needs { std.sys.Fs,std.sys.Random }
+    needs { std.sys.Clock,std.sys.Fs,std.sys.Random }
     fails { std.sys.IoError,std.json.Bad,std.Malformed,std.os.Errno,automedia.engine.Failed } {
     let id = req.field("compositionId")?.as_str()?
     let root = "${q.library}/compositions"
-    let doc = automedia.library.get(root,id)?
+    let doc = automedia.library.load_document(root,id)?
     let fmt = if checking { "validate" } else { req.field("format")?.as_str()? }
     let video = fmt=="mp4" || fmt=="webm"
     let audio = fmt=="mp3" || fmt=="wav" || fmt=="ogg"
@@ -134,13 +142,17 @@ fn schedule(mut q: Queue,req: std.json.Cursor,owner: str,checking: bool) -> str
 fn next(queue: Queue,check: bool) -> Option<u64> {
     let state = if check { "waiting" } else { "queued" }
     let previous = if check { queue.last_light.clone() } else { queue.last.clone() }
-    let first: Option<u64> = .None
+    // FIFO within an owner. Rotate through the distinct waiting owners
+    // in stable order, including when a client joins or drains its queue.
+    let first:Option<u64>=.None
+    let after:Option<u64>=.None
     for i in 0..queue.items.len() {
-        if queue.items[i].state!=state { continue }
-        if queue.items[i].owner!=previous { return .Some(i) }
-        if first.is_none() { first=.Some(i) }
+        if queue.items[i].state!=state {continue}
+        let owner=queue.items[i].owner.clone()
+        if first.is_none() || owner<queue.items[first ?? i].owner {first=.Some(i)}
+        if owner>previous && (after.is_none() || owner<queue.items[after ?? i].owner) {after=.Some(i)}
     }
-    first
+    if after.is_some() {after} else {first}
 }
 
 fn prepare(mut queue: Queue,index: u64,check: bool) -> Worker
@@ -150,7 +162,7 @@ fn prepare(mut queue: Queue,index: u64,check: bool) -> Worker
     let folder = work.scratch.clone()
     std.sys.Fs.make_dir_all(folder)?
     if std.sys.Fs.exists("$folder/reply")? { std.sys.Fs.remove("$folder/reply")? }
-    if check { work.format="validate"; queue.last_light=j.owner.clone() }
+    if check { if !preview(work.format) {work.format="validate"}; if work.format=="thumbnail" {work.output="$folder/frame.png"}; queue.last_light=j.owner.clone() }
     else {
         queue.last=j.owner.clone()
         let doc = automedia.library.get("${work.library}/compositions",work.id)?
@@ -163,7 +175,7 @@ fn prepare(mut queue: Queue,index: u64,check: bool) -> Worker
             let name = "$base$tail.${work.format}"
             let taken = false
             for other in queue.items {
-                if other.work.id==work.id && other.name==name && other.state=="capturing" { taken=true }
+                if other.work.id==work.id && other.name==name && (other.state=="loading" || other.state=="probing" || other.state=="capturing") { taken=true }
             }
             if !taken && !std.sys.Fs.exists("${work.library}/compositions/${work.id}/exports/$name")? {
                 queue.items[index].name=name
@@ -176,7 +188,7 @@ fn prepare(mut queue: Queue,index: u64,check: bool) -> Worker
     std.sys.arg(mut cmd,"--render-worker")
     std.sys.arg(mut cmd,std.json.encode(work))
     let child = std.sys.spawn_io(cmd,std.sys.SpawnOptions { stdin:.Null,stdout:.Null,stderr:.File {path:"$folder/log",append:false},..std.sys.SpawnOptions.piped() })?
-    queue.items[index].state = if check { "checking" } else { "capturing" }
+    queue.items[index].state = if check { "checking" } else { "loading" }
     Worker {id:j.id.clone(),child:move child}
 }
 
@@ -194,9 +206,26 @@ fn done(mut job: Job) needs { std.sys.Fs } {
     let reply = std.sys.Fs.read_text("${job.work.scratch}/reply") ?? "{\"error\":\"render worker stopped\"}"
     let parsed = std.json.Cursor.new(reply)
     let error = parsed.str_or("error","") ?? "invalid render reply"
-    if checking && job.work.format!="validate" && error.is_empty() && !(parsed.bool_or("ok",false) ?? false) {
+    job.code=parsed.str_or("code",job.code) ?? "export_failed"
+    if checking && !preview(job.work.format) && error.is_empty() && !(parsed.bool_or("ok",false) ?? false) {
         let issues = parsed.field("issues") ?? { job.state="rejected"; job.error="validation failed"; return }
-        error = try { issues.index(0)?.str_or("message","validation failed")? } catch { _ => "validation failed" }
+        let index:u64=0
+        loop {
+            let issue=issues.index(index) ?? {break}
+            if index>0 {error.push("; ")}
+            error.push(issue.str_or("message","validation failed") ?? "validation failed")
+            index+=1
+        }
+        if error.is_empty() {error="validation failed"}
+    }
+    if checking && job.work.format=="thumbnail" && error.is_empty() {
+        try {
+            let root="${job.work.library}/compositions"
+            if automedia.library.get(root,job.work.id)?.updatedAt==job.revision {
+                std.sys.Fs.make_dir_all(std.path.parent_in(std.path.host_flavor(),job.work.output) ?? root.clone())?
+                std.sys.Fs.rename("${job.work.scratch}/frame.png",job.work.output)?
+            } else {error="composition changed"}
+        } catch { _ => { error="thumbnail unavailable" } }
     }
     if checking { job.report=reply.clone() }
     else if error.is_empty() {
@@ -207,7 +236,7 @@ fn done(mut job: Job) needs { std.sys.Fs } {
     }
     job.error=error.clone()
     job.state = if !error.is_empty() { if checking { "rejected" } else { "failed" } }
-        else if checking && job.work.format!="validate" { "queued" } else { "completed" }
+        else if checking && !preview(job.work.format) { "queued" } else { "completed" }
     if job.state!="queued" { std.sys.Fs.remove_tree(job.work.scratch) ?? () }
 }
 
@@ -226,6 +255,10 @@ fn tick(mut store: automedia.library.Store,mut active: Vec<Worker>) needs { std.
             std.sys.Fs.remove_tree(folder) ?? ()
             continue
         }
+        if state=="loading" || state=="probing" {
+            store.queue.items[index].state=if state=="loading" {"probing"} else {"capturing"}
+            changed(store,mut events,index)
+        }
         if state=="capturing" {
             let progress = std.num.parse_u64(std.sys.Fs.read_text("$folder/progress") ?? "0") ?? 0
             if progress>store.queue.items[index].frame { store.queue.items[index].frame=progress; changed(store,mut events,index) }
@@ -233,6 +266,14 @@ fn tick(mut store: automedia.library.Store,mut active: Vec<Worker>) needs { std.
         if (w.child.try_wait() ?? .Some(.Code(1))).is_some() {
             let Worker {child,..} = move w
             let _ = std.sys.IoChild.close_exit(move child) ?? .Code(1)
+            if state!="checking" {
+                if store.queue.items[index].work.format!="png" {
+                    store.queue.items[index].state="encoding"
+                    changed(store,mut events,index)
+                }
+                store.queue.items[index].state="verifying"
+                changed(store,mut events,index)
+            }
             done(mut store.queue.items[index])
             changed(store,mut events,index)
         } else {
@@ -250,7 +291,7 @@ fn tick(mut store: automedia.library.Store,mut active: Vec<Worker>) needs { std.
                 let worker = prepare(mut store.queue,index,check)?
                 active.push_linear(move worker)
             } catch {
-                automedia.engine.Failed {message,..} => { store.queue.items[index].error=message }
+                automedia.engine.Failed {message,code} => { store.queue.items[index].error=message; store.queue.items[index].code=code }
                 _ => { store.queue.items[index].error="could not start render worker" }
             }
             if !store.queue.items[index].error.is_empty() { store.queue.items[index].state=if check { "rejected" } else { "failed" } }
@@ -262,7 +303,7 @@ fn tick(mut store: automedia.library.Store,mut active: Vec<Worker>) needs { std.
 
 pub fn busy(q:Queue,id:str) -> bool {
     for job in q.items {
-        if job.work.id==id && (job.state=="waiting" || job.state=="checking" || job.state=="queued" || job.state=="capturing") {return true}
+        if job.work.id==id && !preview(job.work.format) && job.state!="completed" && job.state!="failed" && job.state!="rejected" && job.state!="canceled" {return true}
     }
     false
 }

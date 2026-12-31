@@ -6,8 +6,9 @@
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
+#include <bcrypt.h>
 typedef struct {
-  HANDLE process, in, out;
+  HANDLE process, in, out, ready;
 } Pipe;
 #else
 #include <errno.h>
@@ -39,6 +40,50 @@ typedef struct {
   "--disable-background-timer-throttling --disable-renderer-backgrounding "    \
   "--disable-background-media-suspend --video-threads=1"
 
+uint64_t am_pipe_memory_gib(void) {
+#ifdef _WIN32
+  MEMORYSTATUSEX m = {sizeof m};
+  if (GlobalMemoryStatusEx(&m))
+    return m.ullTotalPhys >> 30;
+#else
+  long pages = sysconf(_SC_PHYS_PAGES), bytes = sysconf(_SC_PAGESIZE);
+  if (pages > 0 && bytes > 0)
+    return ((uint64_t)pages * bytes) >> 30;
+#endif
+  return 1;
+}
+
+#ifdef _WIN32
+// CreatePipe cannot wait for a reply with a deadline. Use an overlapped
+// read handle so every protocol round trip avoids a Windows timer tick.
+static int response_pipe(Pipe *p, HANDLE *output, SECURITY_ATTRIBUTES *sa) {
+  wchar_t name[96];
+  unsigned long long nonce[2];
+  if (BCryptGenRandom(NULL, (PUCHAR)nonce, sizeof nonce,
+                     BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
+    return 0;
+  swprintf(name, 96, L"\\\\.\\pipe\\automedia-%016llx%016llx",
+           nonce[0], nonce[1]);
+  p->ready = CreateEventW(NULL, TRUE, FALSE, NULL);
+  if (!p->ready)
+    return 0;
+  p->out = CreateNamedPipeW(name, PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED |
+                            FILE_FLAG_FIRST_PIPE_INSTANCE,
+                            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT |
+                            PIPE_REJECT_REMOTE_CLIENTS, 1, 0, 65536, 0, NULL);
+  if (p->out == INVALID_HANDLE_VALUE) {
+    p->out = NULL;
+    return 0;
+  }
+  *output = CreateFileW(name, GENERIC_WRITE, 0, sa, OPEN_EXISTING, 0, NULL);
+  if (*output == INVALID_HANDLE_VALUE) {
+    *output = NULL;
+    return 0;
+  }
+  return 1;
+}
+#endif
+
 Pipe *am_pipe_open(const char *path, size_t n) {
   if (!n || n > 32767 || memchr(path, 0, n))
     return NULL;
@@ -63,7 +108,7 @@ Pipe *am_pipe_open(const char *path, size_t n) {
            L"" FLAGS,
            app);
   if (!CreatePipe(&input, &p->in, &sa, 65536) ||
-      !CreatePipe(&p->out, &output, &sa, 65536) ||
+      !response_pipe(p, &output, &sa) ||
       !SetHandleInformation(p->in, HANDLE_FLAG_INHERIT, 0) ||
       !SetHandleInformation(p->out, HANDLE_FLAG_INHERIT, 0))
     goto fail;
@@ -104,6 +149,8 @@ fail:
     CloseHandle(p->in);
   if (p->out)
     CloseHandle(p->out);
+  if (p->ready)
+    CloseHandle(p->ready);
 #else
   char *app = strndup(path, n), flags[] = FLAGS, *args[64] = {app},
        *save = NULL;
@@ -161,15 +208,19 @@ int32_t am_pipe_write(Pipe *p, const char *data, size_t size) {
 
 uint64_t am_pipe_read(Pipe *p, char *data, size_t size, uint32_t wait_ms) {
 #ifdef _WIN32
-  DWORD available, got;
-  ULONGLONG end = GetTickCount64() + wait_ms;
-  while (PeekNamedPipe(p->out, NULL, 0, NULL, &available, NULL)) {
-    if (available)
-      return ReadFile(p->out, data, (DWORD)size, &got, NULL) ? got : 0;
-    if (GetTickCount64() >= end)
-      break;
-    Sleep(1);
+  DWORD got = 0;
+  OVERLAPPED read = {0};
+  read.hEvent = p->ready;
+  if (ReadFile(p->out, data, (DWORD)size, &got, &read))
+    return got;
+  if (GetLastError() != ERROR_IO_PENDING)
+    return 0;
+  if (WaitForSingleObject(p->ready, wait_ms) != WAIT_OBJECT_0) {
+    CancelIoEx(p->out, &read);
+    GetOverlappedResult(p->out, &read, &got, TRUE);
+    return 0;
   }
+  return GetOverlappedResult(p->out, &read, &got, FALSE) ? got : 0;
 #else
   struct pollfd fd = {p->out, POLLIN, 0};
   while (1) {
@@ -193,6 +244,7 @@ void am_pipe_close(Pipe *p) {
 #ifdef _WIN32
   CloseHandle(p->in);
   CloseHandle(p->out);
+  CloseHandle(p->ready);
   if (WaitForSingleObject(p->process, 1500) == WAIT_TIMEOUT)
     TerminateProcess(p->process, 1);
   CloseHandle(p->process);

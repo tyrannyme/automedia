@@ -1,0 +1,93 @@
+namespace automedia.server
+
+fn preview(format:str) -> bool {format=="validate" || format=="seam" || format=="thumbnail"}
+
+fn thumb(mut store:automedia.library.Store,id:str,query:str) -> (str,str)
+    needs {std.sys.Fs,std.sys.Random,std.sys.Clock}
+    fails {std.sys.IoError,std.json.Bad,std.Malformed,automedia.engine.Failed,std.os.Errno} {
+    let doc=automedia.library.load_document(store.root,id)?
+    if doc.width*doc.height>67108864 {fail automedia.engine.Failed {code:"invalid_input",message:"composition is too large to render a thumbnail safely"}}
+    let time=doc.durationSeconds/2.0
+    let scale=(320.0/doc.width.to_f64()).clamp(0.0,1.0).clamp(0.0,180.0/doc.height.to_f64())
+    let relative="$id/.automedia/thumbnail.png"
+    let h=64.0
+    let at:Option<f64>=.None
+    for pair in query.split("&") {
+        let parts=pair.split_once("=") ?? {continue}
+        if parts.before=="t" {
+            let value=std.num.parse_f64(parts.after) ?? -1.0
+            if !(value>=0.0) {fail automedia.engine.Failed {code:"invalid_input",message:"t must be a time in seconds"}}
+            at=.Some(value)
+        }
+        if parts.before=="h" {h=(std.num.parse_f64(parts.after) ?? 64.0).round().clamp(16.0,240.0)}
+    }
+    if at is .Some(t) {
+        let count=(doc.durationSeconds*doc.fps.to_f64()).round().clamp(1.0,864000.0)
+        let frame=(t*doc.fps.to_f64()).round().clamp(0.0,count-1.0).to_u64()
+        time=frame.to_f64()/doc.fps.to_f64()
+        scale=(h/doc.height.to_f64()).clamp(0.0,1.0)
+        let stamp=doc.updatedAt.replace("-","").replace(":","").replace(".","")
+        relative="$id/.automedia/frames/$stamp/${h.to_u64()}-$frame.png"
+    }
+    let path=automedia.library.safe(store.root,relative)?
+    if std.sys.Fs.exists(path)? && std.sys.Fs.stat(path)?.modified.ns>=std.sys.Fs.stat("${store.root}/$id/composition.json")?.modified.ns {
+        return ("",path)
+    }
+    for job in store.queue.items {
+        if job.work.output==path && job.revision==doc.updatedAt && (job.state=="waiting" || job.state=="checking") { return (job.id.clone(),path) }
+    }
+    let input="{\"compositionId\":\"$id\"}"
+    let token=schedule(mut store.queue,std.json.Cursor.new(input),"studio",true)?
+    let index=store.queue.items.len()-1
+    store.queue.items[index].work.format="thumbnail"
+    store.queue.items[index].work.time=time
+    store.queue.items[index].work.scale=scale
+    store.queue.items[index].work.output=path.clone()
+    store.queue.items[index].revision=doc.updatedAt.clone()
+    (token,path)
+}
+
+fn send_thumbnail(mut c:Client,path:str) needs {std.sys.Fs} fails {std.sys.IoError} {
+    let bytes=std.sys.Fs.read(path)?
+    c.output.push_str("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: image/png\r\nCache-Control: no-store\r\nContent-Length: ${bytes.len()}\r\n\r\n")
+    c.output.push_bytes(bytes)
+}
+
+// Backfill on the first live viewer, then debounce only edits to that
+// composition. Headless editing does not start a browser.
+struct Pending { id:str, due:u64 }
+struct Watch { live:bool=false, pending:Vec<Pending> }
+
+fn watch(mut w:Watch,mut store:automedia.library.Store,live:bool,now:u64)
+    needs {std.sys.Fs,std.sys.Random,std.sys.Clock} {
+    if !live {
+        w.pending.clear()
+        w.live=false
+        return
+    }
+    if !w.live {
+        w.live=true
+        for entry in std.sys.Fs.list(store.root) ?? [] {
+            if entry.kind is .Dir && automedia.library.valid(entry.name) {
+                w.pending.push(Pending {id:entry.name.clone(),due:now})
+            }
+        }
+    }
+    for raw in store.events {
+        let e=std.json.Cursor.new(raw)
+        let op=e.str_or("type","") ?? ""
+        let id=e.str_or("compositionId","") ?? ""
+        let edits:Vec<str>=["create_composition","replace_composition","update_settings","write_file","delete_file","put_track","delete_track","put_marker","delete_marker","put_control","delete_control"]
+        if id.is_empty() || !(op=="delete_composition" || edits.contains(op)) {continue}
+        for i in 0..w.pending.len() {
+            if w.pending[i].id==id {let _=w.pending.remove(i) ?? {break}; break}
+        }
+        if op!="delete_composition" {w.pending.push(Pending {id,due:now+500000000})}
+    }
+    if w.pending.is_empty() || w.pending[0].due>now {return}
+    for j in store.queue.items {
+        if j.work.format=="thumbnail" && (j.state=="waiting" || j.state=="checking") {return}
+    }
+    let item=w.pending.remove(0) ?? {return}
+    let _=thumb(mut store,item.id,"") ?? ("","")
+}

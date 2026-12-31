@@ -2,78 +2,142 @@
 // sources as the studio, keeping the native bundle free of server scripts.
 import { build } from "vite";
 import { builtinModules, createRequire } from "node:module";
-import { cp, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 const dest = path.resolve(process.argv[2] || "out/native");
 const runtime = path.join(dest, "runtime");
 const temp = await mkdtemp(path.join(tmpdir(), "stage-automedia-"));
-const defs = ["runtime","examples/index","store","music-template","export-music-audio","http-content"];
+const defs = [
+  "runtime",
+  "examples/index",
+  "store",
+  "music-template",
+  "export-music-audio",
+  "http-content",
+];
 try {
-  const entry = defs.map(name => 'export * from "./src/engine/' + name + '.ts";').join("\n");
+  const entry = defs.map((name) => 'export * from "./src/engine/' + name + '.ts";').join("\n");
   await build({
     configFile: false,
     logLevel: "error",
-    resolve: { conditions: ["node"], mainFields: ["module","jsnext:main","jsnext"], alias: { "@shared": path.resolve("src/shared") } },
-    plugins: [{ name: "page-sources", resolveId(id) { if (id === path.resolve("page-sources.ts")) return path.resolve("page-sources.ts"); },
-      load(id) { if (id === path.resolve("page-sources.ts")) return entry; } }],
+    resolve: {
+      conditions: ["node"],
+      mainFields: ["module", "jsnext:main", "jsnext"],
+      alias: { "@shared": path.resolve("src/shared") },
+    },
+    plugins: [
+      {
+        name: "page-sources",
+        resolveId(id) {
+          if (id === path.resolve("page-sources.ts")) return path.resolve("page-sources.ts");
+        },
+        load(id) {
+          if (id === path.resolve("page-sources.ts")) return entry;
+        },
+      },
+    ],
     build: {
-      outDir: "out/stage", lib: { entry:path.resolve("page-sources.ts"), fileName: () => "assets.cjs", formats: ["cjs"] },
-      rollupOptions: { external: [...builtinModules,/^node:/,"node-av","playwright",/^wasm-webp/] },
+      outDir: "out/stage",
+      lib: {
+        entry: path.resolve("page-sources.ts"),
+        fileName: () => "assets.cjs",
+        formats: ["cjs"],
+      },
+      rollupOptions: {
+        external: [...builtinModules, /^node:/, "node-av", "playwright", /^wasm-webp/],
+      },
     },
   });
   const api = createRequire(import.meta.url)(path.resolve("out/stage/assets.cjs"));
-  await mkdir(runtime,{recursive:true});
-  const save = (name,data) => writeFile(path.join(runtime,name),data);
-  await copyFile("cli/automedia.json",path.join(dest,"automedia.json"));
+  await mkdir(runtime, { recursive: true });
+  const save = (name, data) => writeFile(path.join(runtime, name), data);
+  const manifest = JSON.parse(await readFile("cli/automedia.json", "utf8"));
+  manifest.usage += `
+
+Authoring with MCP
+  Connect a client to automedia mcp over stdio. Call tools/list for schemas.
+  Start with create_composition and create_block, then list_files. To edit
+  a block, pass the etag from read_file as expectedEtag to write_file.
+  For music, use create_music_block and edit its pattern.js. Check the
+  project with validate. Use start_export and poll get_export with the
+  returned jobId until the export completes. MP4 needs an opaque background.`;
+  const create = manifest.tools.tools.find((t) => t.name === "create_composition");
+  create.description =
+    "Create a composition and its documents. Unless using an example, call create_block next for HTML, CSS and JavaScript files.";
+  await writeFile(path.join(dest, "automedia.json"), JSON.stringify(manifest));
   await save("catalog.json", JSON.stringify(api.runtimeCatalog));
-  await save("types.json", JSON.stringify({types:api.getRuntimeTypes()}));
+  await save("types.json", JSON.stringify({ types: api.getRuntimeTypes() }));
   await save("examples.json", JSON.stringify(api.listExamples()));
-  await save("head.html",'<script type="importmap">'+api.importMapJson()+'</script><style>'+api.baseStyleSource+'</style><script src="/runtime/assets/@tailwindcss/browser/dist/index.global.js"></script><script>'+api.controllerSource+'</script>');
-  await save("page.html",api.compositorHtml({width:"%WIDTH%",height:"%HEIGHT%",background:"%BACKGROUND%"},{tracks:[]}).replace('id="stack"></div>','id="stack">%LAYERS%</div>'));
-  const storeSource = await readFile("src/engine/store.ts","utf8");
+  await save(
+    "head.html",
+    '<script type="importmap">' +
+      api.importMapJson() +
+      "</script><style>" +
+      api.baseStyleSource +
+      '</style><script src="/runtime/assets/@tailwindcss/browser/dist/index.global.js"></script><script>' +
+      api.controllerSource +
+      "</script>",
+  );
+  await save(
+    "page.html",
+    api
+      .compositorHtml(
+        { width: "%WIDTH%", height: "%HEIGHT%", background: "%BACKGROUND%" },
+        { tracks: [] },
+      )
+      .replace('id="stack"></div>', 'id="stack">%LAYERS%</div>'),
+  );
+  const storeSource = await readFile("src/engine/store.ts", "utf8");
   const block = storeSource.match(/const defaultHtml = `([\s\S]*?)`;/);
   if (!block) throw Error("Missing block template");
-  await save("block.html",block[1]);
-  await save("music.html",api.musicRuntimeHtml("%TITLE%"));
-  await save("music.css",api.musicRuntimeCss);
-  await save("music.js",api.musicRuntimeJs);
-  await save("pattern.js",api.defaultMusicPattern);
-  await save("offline.js",api.musicRenderSource("%DURATION%","%GAIN%",48000));
-  for (const [name,root] of Object.entries(api.runtimeAssetRoots())) {
-    const target = path.join(runtime,"assets",name);
-    const folders = name==="three" ? ["build","examples/jsm"] : ["dist"];
-    for (const folder of folders) await cp(path.join(root,folder), path.join(target,folder),{
-      recursive:true,filter: file => !/\.(map|d\.ts)$/.test(file)
-    });
+  await save("block.html", block[1]);
+  await save("music.html", api.musicRuntimeHtml("%TITLE%"));
+  await save("music.css", api.musicRuntimeCss);
+  await save("music.js", api.musicRuntimeJs);
+  await save("pattern.js", api.defaultMusicPattern);
+  await save("offline.js", api.musicRenderSource("%DURATION%", "%GAIN%", 48000));
+  for (const [name, root] of Object.entries(api.runtimeAssetRoots())) {
+    const target = path.join(runtime, "assets", name);
+    const folders = name === "three" ? ["build", "examples/jsm"] : ["dist"];
+    for (const folder of folders)
+      await cp(path.join(root, folder), path.join(target, folder), {
+        recursive: true,
+        filter: (file) => !/\.(map|d\.ts)$/.test(file),
+      });
     for (const notice of await readdir(root)) {
-      if (/^(licen[cs]e|copying|notice)/i.test(notice)) await cp(path.join(root,notice),path.join(target,notice),{recursive:true});
+      if (/^(licen[cs]e|copying|notice)/i.test(notice))
+        await cp(path.join(root, notice), path.join(target, notice), { recursive: true });
     }
   }
   const store = new api.CompositionStore(temp);
-  for (const {id} of api.listExamples()) {
-    const doc = await api.writeExample(store,id);
+  for (const { id } of api.listExamples()) {
+    const doc = await api.writeExample(store, id);
     const root = store.compositionDir(doc.id);
-    const target = path.join(runtime,"examples",id);
-    await mkdir(target,{recursive:true});
+    const target = path.join(runtime, "examples", id);
+    await mkdir(target, { recursive: true });
     // Replace the example's random local IDs in names and documents.
     const media = await store.getMedia(doc.id);
-    const ids = new Map([[doc.id,"example"]]);
-    for (const [i,track] of media.tracks.entries()) {
-      if (/^t[0-9a-f]{12}$/.test(track.id)) ids.set(track.id,"t"+i);
-      if (["block","music"].includes(track.kind)) ids.set(track.asset,"clip"+i);
+    const ids = new Map([[doc.id, "example"]]);
+    for (const [i, track] of media.tracks.entries()) {
+      if (/^t[0-9a-f]{12}$/.test(track.id)) ids.set(track.id, "t" + i);
+      if (["block", "music"].includes(track.kind)) ids.set(track.asset, "clip" + i);
     }
-    const clean = s => { for (const [from,to] of ids) s=s.replaceAll(from,to); return s; };
+    const clean = (s) => {
+      for (const [from, to] of ids) s = s.replaceAll(from, to);
+      return s;
+    };
     for (const rel of await store.listFiles(doc.id)) {
-      const file = path.join(target,clean(rel));
-      await mkdir(path.dirname(file),{recursive:true});
-      const data = await readFile(path.join(root,rel));
-      if (rel==="composition.json") {
-        const {version,id,name,createdAt,updatedAt,...settings} = doc;
-        await writeFile(file,JSON.stringify({name,...settings}));
-      } else await writeFile(file,/\.(json|js|html|css)$/.test(rel)?clean(data.toString()):data);
+      const file = path.join(target, clean(rel));
+      await mkdir(path.dirname(file), { recursive: true });
+      const data = await readFile(path.join(root, rel));
+      if (rel === "composition.json") {
+        const { version, id, name, createdAt, updatedAt, ...settings } = doc;
+        await writeFile(file, JSON.stringify({ name, ...settings }));
+      } else
+        await writeFile(file, /\.(json|js|html|css)$/.test(rel) ? clean(data.toString()) : data);
     }
   }
 } finally {
-  await rm(temp,{recursive:true,force:true});
+  await rm(temp, { recursive: true, force: true });
 }

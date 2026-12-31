@@ -1,14 +1,13 @@
-/// The `automedia` command. An agent runs one `automedia mcp` for as long as it lives, so this stays small. The engine
-/// that does the work is a Node program they all share.
+/// The shipping relay and the self-contained native engine share one command parser.
 namespace automedia
 
 pub fn main() -> u8 {
-    provide { auto.formats.Reader,std.sys.Host, std.sys.ProcSys, std.tasks.PoolTasks } {
+    provide { std.os.Libc,auto.formats.Reader,std.sys.Host, std.sys.ProcSys, std.tasks.PoolTasks } {
         entry(std.os.args(),false)
     }
 }
 
-pub fn entry(args:Vec<str>,native:bool) -> u8 needs {auto.formats.Reader, std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+pub fn entry(args:Vec<str>,native:bool) -> u8 needs {std.os.Libc,auto.formats.Reader, std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
         try { run(args,native)? } catch {
             automedia.options.Wrong { message } => complain(message)
             automedia.engine.Failed { message, .. } => complain(message)
@@ -23,7 +22,7 @@ fn complain(message: str) -> u8 needs { std.sys.Stdio } {
     1
 }
 
-fn run(args: Vec<str>,native:bool) -> u8 needs {auto.formats.Reader, std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks }
+fn run(args: Vec<str>,native:bool) -> u8 needs {std.os.Libc,auto.formats.Reader, std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks }
     fails { automedia.options.Wrong, automedia.engine.Failed, std.sys.IoError, std.os.Errno, std.json.Bad, std.Malformed } {
     let options = automedia.options.parse(args)?
     // The engine and what it knows about itself are installed beside the command.
@@ -59,10 +58,11 @@ fn run(args: Vec<str>,native:bool) -> u8 needs {auto.formats.Reader, std.sys.Net
         "daemon" => {
             if !native { return run_node(node,bundle,args)? }
             let lib=automedia.options.absolute(library ?? automedia.options.default_library(),cwd)
-            let idle=std.num.parse_f64(options.values.get("--idle-minutes") ?? "10") ?? 10.0
-            let slots=std.num.parse_u64(options.values.get("--export-slots") ?? "1") ?? 1
-            let light=std.num.parse_u64(options.values.get("--render-slots") ?? "2") ?? 2
-            let width=std.num.parse_u64(std.sys.Env.var("AUTOMEDIA_FARM_WORKERS") ?? "4") ?? 4
+            let idle=std.num.parse_f64(options.values.get("--idle-minutes") ?? "30") ?? 30.0
+            let cpus=std.os.cpu_count()
+            let slots=std.num.parse_u64(options.values.get("--export-slots") ?? "${if cpus<6 {1} else {cpus/6}}") ?? 1
+            let light=std.num.parse_u64(options.values.get("--render-slots") ?? "${(cpus/4).to_f64().clamp(2.0,6.0).to_u64()}") ?? 2
+            let width=std.num.parse_u64(std.sys.Env.var("AUTOMEDIA_FARM_WORKERS") ?? "${cpus/2}") ?? 4
             automedia.server.serve(lib,port,version,(idle*60000000000.0).to_u64(),slots,light,width)?
             0
         }
@@ -123,7 +123,7 @@ fn run_node(node: str, bundle: str, args: Vec<str>) -> u8 needs { std.sys.Env, s
 namespace automedia.native
 
 pub fn main() -> u8 {
-    provide { auto.formats.Reader,std.sys.Host,std.sys.ProcSys,std.tasks.PoolTasks,automedia.devtools.Pipe } {
+    provide { std.os.Libc,auto.formats.Reader,std.sys.Host,std.sys.ProcSys,std.tasks.PoolTasks,automedia.devtools.Pipe } {
         let args=std.os.args()
         if args.len()==2 && args[0]=="--render-worker" { return automedia.render.worker(args[1]) }
         automedia.entry(args,true)

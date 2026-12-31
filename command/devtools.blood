@@ -3,6 +3,7 @@ namespace automedia.devtools
 @repr(transparent) pub struct Handle { priv raw: u64 }
 
 pub shareable extern service Pipe {
+    fn memory_gib() -> u64 = "am_pipe_memory_gib"
     fn open(path: [u8]) -> Option<Handle> = "am_pipe_open"
     fn write(h: Handle, data: [u8]) -> i32 = "am_pipe_write"
     fn read(h: Handle, mut data: [u8], timeout: u32) -> u64 = "am_pipe_read"
@@ -13,6 +14,7 @@ pub struct Error { message: str }
 pub struct Page {
     pipe: Handle
     session: str = ""
+    scale: f64=1.0
     sequence: u64 = 0
     tail: std.bytes.Bytes
     scratch: std.bytes.Bytes
@@ -107,12 +109,14 @@ pub fn navigate(mut page: Page, url: str, width: u64, height: u64, alpha: bool)
     needs { Pipe, std.sys.Clock } fails { Error, std.json.Bad } {
     let context = field(call(mut page,"Target.createBrowserContext","{}")?,"browserContextId")?
     let size = "\"width\":$width,\"height\":$height"
-    let target = field(call(mut page,"Target.createTarget","{$size,\"browserContextId\":\"$context\",\"url\":\"about:blank\",\"enableBeginFrameControl\":true}")?,"targetId")?
+    let physical="\"width\":${(width.to_f64()*page.scale).round().clamp(1.0,16384.0).to_u64()},\"height\":${(height.to_f64()*page.scale).round().clamp(1.0,16384.0).to_u64()}"
+    let target = field(call(mut page,"Target.createTarget","{$physical,\"browserContextId\":\"$context\",\"url\":\"about:blank\",\"enableBeginFrameControl\":true}")?,"targetId")?
     let session = field(call(mut page,"Target.attachToTarget","{\"targetId\":\"$target\",\"flatten\":true}")?,"sessionId")?
     page.session = ",\"sessionId\":\"$session\""
     call(mut page,"Page.enable","{}")?
     call(mut page,"HeadlessExperimental.enable","{}")?
-    call(mut page,"Emulation.setDeviceMetricsOverride","{$size,\"mobile\":false,\"deviceScaleFactor\":1}")?
+    let viewport=if page.scale==1.0 {""} else {",\"viewport\":{\"x\":0,\"y\":0,$size,\"scale\":${page.scale}}"}
+    call(mut page,"Emulation.setDeviceMetricsOverride","{$size,\"mobile\":false,\"deviceScaleFactor\":1$viewport}")?
     if alpha { call(mut page,"Emulation.setDefaultBackgroundColorOverride",r#"{"color":{"r":0,"g":0,"b":0,"a":0}}"#)? }
     call(mut page,"Page.addScriptToEvaluateOnNewDocument","{\"source\":${std.json.encode(WATCH)}}")?
     let nav = call(mut page,"Page.navigate","{\"url\":${std.json.encode(url)}}")?

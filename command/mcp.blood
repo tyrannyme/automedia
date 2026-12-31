@@ -47,6 +47,7 @@ fn answer(mut c:Client,status:str,data:str,failed:bool) {
     }
     let result=if failed { data.clone() } else { tool_result(c.tool,data) ?? data.clone() }
     let readable=if failed { result.clone() } else { std.json.format_pretty(result) ?? result.clone() }
+    if result.starts_with("[") {result="{\"result\":$result}"}
     let extra=if failed { "\"isError\":true," } else { "" }
     event_reply(mut c,"result","{${extra}\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(readable)}}],\"structuredContent\":$result}")
 }

@@ -50,6 +50,10 @@ fn content(store: automedia.library.Store,mut client: Client,req: Request)
                 body = automedia.library.content(store,id,path)?
             } else {
                 file = automedia.library.safe(store.root,"$id/${automedia.library.normalized(path)?}")?
+                if parts[3]=="render" && path.starts_with("assets/") {
+                    let cached=automedia.render.proxy(store.queue.library,file)?
+                    if std.sys.Fs.exists(cached)? {file=cached; path="proxy.mp4"}
+                }
             }
         } else if parts.len()==5 && parts[3]=="exports" {
             let index = automedia.library.safe(store.root,"$id/exports/.exports.json")?

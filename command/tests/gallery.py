@@ -5,7 +5,7 @@ import psutil
 
 def fixture(folder, name):
     source = Path("site/gallery") / ("opener" if name.startswith("opener") else name)
-    meta = json.loads((source / "meta.json").read_text())
+    meta = json.loads((source / "meta.json").read_text(encoding="utf8"))
     settings = meta["settings"]
     if name == "opener1080":
         settings.update(width=1920,height=1080,fps=60)
@@ -20,8 +20,8 @@ def fixture(folder, name):
     for target,face in [("poppins","poppins-latin-400"),("poppins-500","poppins-latin-500"),
                         ("dm-mono","dm-mono-latin-400"),("nunito","nunito-latin-600")]:
         shutil.copyfile(f"src/renderer/fonts/{face}-normal.woff2",block/f"fonts/{target}.woff2")
-    html = Path("src/engine/examples/common.ts").read_text().split("=> "+chr(96)+"<!doctype")[1].split(chr(96))[0]
-    (block/"index.html").write_text(("<!doctype"+html).replace("${title}",meta["name"]).replace("${body}",(source/"body.html").read_text()))
+    html = Path("src/engine/examples/common.ts").read_text(encoding="utf8").split("=> "+chr(96)+"<!doctype")[1].split(chr(96))[0]
+    (block/"index.html").write_text(("<!doctype"+html).replace("${title}",meta["name"]).replace("${body}",(source/"body.html").read_text(encoding="utf8")),encoding="utf8")
     for f in ["script.js","style.css"]:
         shutil.copyfile(source/f,block/f)
     if name in ("opener1080","opener4k"):

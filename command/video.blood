@@ -1,0 +1,85 @@
+namespace automedia.render
+
+// Keep proxies outside editable documents. Any change to the file's
+// location, byte count, or write time gets a new cache entry.
+pub fn proxy(library:str,path:str) -> str needs {std.sys.Fs} fails {std.sys.IoError} {
+    let st=std.sys.Fs.stat(path)?
+    let key=std.enc.hex_32(std.crypto.sha256("$path\x00${st.len}\x00${st.modified.ns}"))
+    "$library/cache/seek-proxies/$key.mp4"
+}
+
+fn needs_proxy(ff:str,path:str) -> bool needs {std.sys.Process} fails {std.sys.IoError} {
+    // Inspect a bounded prefix without decoding. A late change in GOP
+    // length means slower seeking, but never changes the original asset.
+    let cmd=std.sys.command(ff)
+    for a in ["-nostdin","-hide_banner","-dump","-protocol_whitelist","file","-i",path.clone(),"-map","0:v:0","-frames:v","600","-c:v","copy","-f","null","-"] {std.sys.arg(mut cmd,a)}
+    cmd.timeout_ns=30000000000
+    let output=std.sys.Process.run_status(cmd)?
+    if !(output.status is .Code(0)) {return false}
+    let text=output.stderr.clone()
+    if std.text.ascii_lower_str(text).contains("alpha_mode") {return false}
+    let video=""
+    let current=false
+    let gap:u64=0
+    for raw in text.lines() {
+        let line=raw.trim().clone()
+        if video.is_empty() && line.starts_with("Stream #0:") && line.contains(": Video: ") {
+            if !(line.contains("yuv420p(") || line.contains("yuv420p,") || line.contains("yuvj420p(") || line.contains("yuvj420p,")) {return false}
+            if !(line.contains("Video: h264") || line.contains("Video: hevc") || line.contains("Video: vp8") || line.contains("Video: vp9")) {return false}
+            let end:u64=10
+            while end<line.len() && line.byte(end)>='0' && line.byte(end)<='9' {end+=1}
+            video="stream #${line[10..end]}:"
+        }
+        if line.starts_with("stream #") {current=line==video}
+        if !current {continue}
+        if line=="keyframe=1" {gap=0}
+        if line=="keyframe=0" {gap+=1; if gap>=10 {return true}}
+    }
+    false
+}
+
+fn prepare_videos(work:Work,ff:str) needs {std.sys.Fs,std.sys.Process} fails {std.sys.IoError,automedia.engine.Failed} {
+    let dir=automedia.library.safe("${work.library}/compositions","${work.id}/assets")?
+    if !std.sys.Fs.exists(dir)? {return}
+    for f in std.sys.Fs.list(dir)? {
+        if !(f.kind is .File) {continue}
+        let parts=f.name.rsplit_once(".") ?? {continue}
+        let extensions:Vec<str>=["mp4","m4v","mov","mkv","webm"]
+        if !extensions.contains(std.text.ascii_lower_str(parts.after)) {continue}
+        let source=automedia.library.safe(dir,f.name)?
+        let dest=proxy(work.library,source)?
+        if std.sys.Fs.exists(dest)? || !needs_proxy(ff,source)? {continue}
+        std.sys.Fs.make_dir_all("${work.library}/cache/seek-proxies")?
+        let tmp="${work.scratch}/proxy.mp4"
+        let cmd=std.sys.command(ff)
+        for a in ["-nostdin","-hide_banner","-y","-v","error","-protocol_whitelist","file","-threads","2","-i",source.clone(),"-map","0:v:0","-an","-c:v","libx264","-threads","4","-preset","ultrafast","-crf","16","-g","10","-bf","0","-fps_mode","passthrough","-video_track_timescale","1000000","-movflags","+faststart",tmp.clone()] {std.sys.arg(mut cmd,a)}
+        let result=std.sys.Process.run_status(cmd)?
+        if result.status is .Code(0) && !std.sys.Fs.exists(dest)? && dest==proxy(work.library,source)? {
+            std.sys.Fs.rename(tmp,dest)?
+        }
+    }
+}
+
+fn verify(ff:str,job:automedia.encode.Job,doc:automedia.library.Composition)
+    needs {std.sys.Process,std.sys.Fs} fails {std.sys.IoError,automedia.engine.Failed} {
+    if std.sys.Fs.stat(job.output)?.len==0 {fail automedia.engine.Failed {code:"verify_failed",message:"export output was not created"}}
+    if job.format=="gif" || job.format=="webp" {return}
+    let cmd=std.sys.command(ff)
+    for a in ["-nostdin","-hide_banner","-protocol_whitelist","file","-i",job.output.clone()] {std.sys.arg(mut cmd,a)}
+    let data=std.sys.Process.run_status(cmd)?.stderr
+    let video=job.format=="mp4" || job.format=="webm"
+    let codec=match job.format {"mp4"=>"aac","webm"=>"opus","wav"=>"pcm_s16le","mp3"=>"mp3",_=>"vorbis"}
+    let length=0.0
+    let good_picture=false
+    let good_audio=false
+    for raw in data.lines() {
+        let line=raw.trim().clone()
+        if line.starts_with("Duration: ") {length=automedia.library.clock_time(line[10..line.len()].clone().split(",")[0])}
+        if !line.starts_with("Stream #") {continue}
+        if line.contains("Audio: $codec") {good_audio=true}
+        if line.contains("Video: ${if job.format=="mp4" {"h264"} else {"vp9"}}") && line.contains(" ${doc.width}x${doc.height}") && line.contains(" ${doc.fps} fps") {good_picture=true}
+    }
+    if (length-doc.durationSeconds).abs()>0.15 {fail automedia.engine.Failed {code:"verify_failed",message:"export duration does not match the composition"}}
+    if video!=good_picture {fail automedia.engine.Failed {code:"verify_failed",message:"export video does not match the composition"}}
+    if good_audio!=!job.audio.is_empty() {fail automedia.engine.Failed {code:"verify_failed",message:"export audio does not match the composition"}}
+}

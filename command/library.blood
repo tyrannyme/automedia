@@ -183,7 +183,7 @@ pub fn run(mut store: Store, name: str, input: str) -> str
         let ids: Vec<str> = if only.is_empty() { order(root)?.ids } else { [only.clone()] }
         let rows: Vec<str> = []
         for id in ids {
-            let doc = try { get(root,id)? } catch { _ => { if only.is_empty() { continue }; fail automedia.engine.Failed { code:"not_found",message:"composition $id does not exist" } } }
+            let doc = try { load_document(root,id)? } catch { _ => { if only.is_empty() { continue }; fail automedia.engine.Failed { code:"not_found",message:"composition $id does not exist" } } }
             let claim = std.json.encode(lease(store,id))
             if name=="listCompositions" {
                 let row = std.json.encode(doc)
@@ -198,7 +198,7 @@ pub fn run(mut store: Store, name: str, input: str) -> str
         return if name=="listCompositions" { result } else { "{\"exports\":${automedia.server.jobs(store.queue,req.str_or("compositionId","")?)},\"compositions\":$result}" }
     }
     let id = req.field("compositionId")?.as_str()?
-    let doc = get(root,id)?
+    let doc = load_document(root,id)?
     match name {
         "listExports" | "newestExport" | "copyExport" => exports(store,id,name,req)?
         "deleteComposition" => delete_project(mut store,doc)?
@@ -284,4 +284,42 @@ pub fn run(mut store: Store, name: str, input: str) -> str
         }
         _ => fail automedia.engine.Failed { code:"not_found",message:"unknown operation $name" }
     }
+}
+
+// Only the library's writer can migrate a legacy page. Workers call get()
+// after scheduling so they cannot start an edit in the middle of a render.
+pub fn load_document(root:str,id:str) -> Composition needs {std.sys.Fs,std.sys.Clock,std.sys.Random}
+    fails {std.sys.IoError,automedia.engine.Failed,std.json.Bad,std.Malformed,std.os.Errno} {
+    if !valid(id) {fail invalid("invalid composition id")}
+    let path=safe(root,"$id/composition.json")?
+    if !std.sys.Fs.exists(path)? {fail automedia.engine.Failed {code:"not_found",message:"composition $id does not exist"}}
+    let doc=std.json.decode<Composition>(std.sys.Fs.read_text(path)?)?
+    if doc.id!=id || (doc.version!=2 && doc.version!=3) {fail invalid("invalid composition")}
+    settings(mut doc,std.json.Cursor.new("{}"))?
+    if doc.version==3 {return doc}
+    let edit=begin(root)?
+    if std.sys.Fs.exists(safe(root,"$id/index.html")?)? {
+        let block="b${std.enc.hex_str(std.sys.Random.bytes(6)?)}"
+        for file in ["index.html","style.css","script.js"] {
+            let source=safe(root,"$id/$file")?
+            if !std.sys.Fs.exists(source)? {continue}
+            stage(mut edit,"$id/blocks/$block/$file",std.sys.Fs.read(source)?)?
+            edit.changes.push(Change {path:"$id/$file",kind:"delete"})
+        }
+        let timeline=media(root,id)?
+        let present=false
+        for item in timeline.tracks {if string(item,"kind")=="block" {present=true}}
+        if !present {
+            if timeline.tracks.len()>=64 {fail bad("too many tracks")}
+            let track="t${std.enc.hex_str(std.sys.Random.bytes(6)?)}"
+            let raw="{\"id\":\"$track\",\"kind\":\"block\",\"asset\":\"$block\",\"name\":${std.json.encode(doc.name)},\"start\":0,\"duration\":${doc.durationSeconds},\"trimStart\":0,\"rate\":1,\"volume\":1,\"mute\":true,\"lane\":0}"
+            timeline.tracks.insert(0,std.json.decode<std.json.Value>(raw)?) ?? {fail bad("invalid tracks")}
+            stage(mut edit,"$id/media.json","${std.json.encode_pretty(timeline)}\n")?
+        }
+    }
+    doc.version=3
+    doc.updatedAt=now()
+    stage(mut edit,"$id/composition.json","${std.json.encode_pretty(doc)}\n")?
+    commit(edit)?
+    doc
 }

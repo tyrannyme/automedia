@@ -31,6 +31,7 @@ def export(port,folder,id,fmt,**opts):
 def run(root,out,selected):
     from PIL import Image,ImageChops,ImageStat
     with daemon(False,root/"original") as original,daemon(True,root/"native") as new:
+        failures=[]
         for name in selected:
             try:
                 doc=api(original,"createComposition",example=name)
@@ -47,12 +48,27 @@ def run(root,out,selected):
                         if name in ("strudel-music","media-pair"):
                             export(port,out/(label+"-"+name),id,"wav")
                 print(name,*validation,end=" ",flush=True)
+                assert validation[0]==validation[1] and validation[0][0]==(name!="broken-script"),validation
                 if all(r[0] for r in validation):
                     imgs=[Image.open(out/(label+"-"+name+".png")).convert("RGBA") for label in ["node","native"]]
                     error=ImageStat.Stat(ImageChops.difference(*imgs))
                     print("max",max(x[1] for x in error.extrema),"rmse",round(max(error.rms),3),flush=True)
+                    assert not any(x[1] for x in error.extrema),error.extrema
+                    if name in ("strudel-music","media-pair"):
+                        import wave, array
+                        def samples(label):
+                            with wave.open(str(out/(label+"-"+name+".wav"))) as w:
+                                return array.array("h",w.readframes(w.getnframes()))
+                        x,y=samples("node"),samples("native")
+                        assert len(x)==len(y)
+                        peak=max(abs(a-b) for a,b in zip(x,y))
+                        print("WAV",len(x),"samples, peak difference",peak,flush=True)
+                        assert peak<=1
                 else: print(flush=True)
-            except Exception as e: print(name,"ERROR",str(e)[:300],flush=True)
+            except Exception as e:
+                failures.append(name)
+                print(name,"ERROR",str(e)[:300],flush=True)
+        assert not failures,failures
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()

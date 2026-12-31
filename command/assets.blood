@@ -59,7 +59,7 @@ fn audio_duration(path:str,ext:str) -> f64 needs {auto.formats.Reader,std.sys.Fs
     }
 }
 
-fn clock_time(label:str) -> f64 {
+pub fn clock_time(label:str) -> f64 {
     let pieces=label.trim().split(":")
     if pieces.len()!=3 {return 0.0}
     (std.num.parse_f64(pieces[0]) ?? 0.0)*3600.0+(std.num.parse_f64(pieces[1]) ?? 0.0)*60.0+(std.num.parse_f64(pieces[2]) ?? 0.0)
