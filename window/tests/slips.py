@@ -10,7 +10,7 @@ APART = 1.5     # seconds in which the engine must have noticed a file that was 
 
 def ends(folder, w):
     code = w.wait(40)
-    assert code == 0, (code, [l for l in (folder / "screen.log").read_text().splitlines() if l.startswith(("Step", "waited"))])
+    assert code == 0, (code, [l for f in folder.glob("*.log") for l in f.read_text(errors="replace").splitlines() if l.startswith(("Step", "waited"))])
 
 
 def play(folder, library, name, steps, opened="loop"):
@@ -56,7 +56,8 @@ def disk(folder, library):
     (kept / "in the way").touch()
     w = job.window(folder, library, "disk", ["key S", "type Make it warmer", "wait 6500", "see Your words are still here", "tap Try saving again", "wait 600", "see Your words are still here",
         "shot " + str(folder / "said.png"), "wait 9000", "wait 4000", "gone Your words are still here", "see Make it warmer"])
-    job.until((folder / "said.png").exists)
+    job.until(lambda: (folder / "said.png").exists() or w.poll() is not None, 40)
+    assert w.poll() is None, (folder / "disk.log").read_text()
     (kept / "in the way").unlink()
     kept.rmdir()
     ends(folder, w)

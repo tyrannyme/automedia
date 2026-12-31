@@ -245,16 +245,28 @@ fn Auto.maker(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, o: Open,
         .Ready => text = "Make the $kind"
         .Begins { .. } => text = "Starting…"
         .Runs { job } => { share = .Some(if job.frame > 0 { job.share() } else { 0.0 }); kind = called(job.format); text = if job.phase == "queued" { if job.goes_on { "Goes on in a moment" } else { "Waits for its turn" } } else if job.frame > 0 && job.frames > 0 { "Making the $kind, ${job.frame*100/job.frames} %" } else { "Making the $kind…" }; act = ("Stop",STOP) }
-        .Done { job } => { text = file_of(job.path); sign = auto.look.icon.CHECK; act = ("Show it",SHOW_LAST); if job.saved != "" { why = "The copy is “${file_of(job.saved)}”, because the other name was taken." } }
+        .Done { job } => { text = file_of(job.path); sign = auto.look.icon.CHECK; act = ("Show it",SHOW_LAST); if job.saved != "" { why = "The copy is “${file_of(job.saved)}”, because the other name was taken." }; if job.silent { why = "Nothing can be heard in it. Look at how loud its layers are." } }
         .Failed { job } => { text = "It didn’t work"; act = ("Try again",MAKE); why = plain_line(job.error) }
     }
-    let idle = now is .Ready; let off = idle && (t.format == "" || no_way(o,t.format) != ""); let names: Vec<str> = ["Make the $kind","Goes on in a moment","Waits for its turn","Making the $kind, 100 %"]
+    let idle = now is .Ready; let off = idle && (t.format == "" || no_way(o,t.format) != ""); if idle && !off { why = ends_at(o,t.format) }; let names: Vec<str> = ["Make the $kind","Goes on in a moment","Waits for its turn","Making the $kind, 100 %"]
     let room: f32 = 0.0; for n in names { room = std.num.max<f32>(room,v.measure_text(n,auto.look.font(auto.look.type.STRONG))) }; if now is .Done { .. } { text = auto.look.ends(mut v,text,auto.look.type.STRONG,room) }
     v.row("b",ui.Box { h: .Fixed(34.0), align: .Center, gap: 6.0, pad: ui.Insets { left: 10.0 } }) { mut v =>
         auto.look.button(mut v,k,"make",text,idle,auto.look.Does { what: if idle { .Run { id: MAKE } } else { .Base { act: .Nothing } }, off },names,sign,auto.look.size.BUTTON,false,share)
         if act.1 != 0 { auto.look.button(mut v,k,"act",act.0,false,auto.look.Does { what: .Run { id: act.1 } },["Stop","Show it","Try again"]) }
     }
     if why != "" { v.col("why",ui.Box { h: .Hug, pad: ui.Insets { left: 10.0, right: 10.0, bottom: 4.0 } }) { mut v => let _ = auto.look.lines(mut v,"t",why,auto.look.type.NOTE,auto.look.color.soft(),w-20.0,5) } }
+}
+/// Where it will end, when that is far from where its last layer does. "" when nobody would be surprised.
+fn ends_at(o: Open, format: str) -> str {
+    let sound = format == "mp3" || format == "wav" || format == "ogg"; if format == "png" || (format == "webp" && o.still()) { return "" }; let end: f64 = 0.0; let last = ""
+    for l in o.layers { let heard = l.kind == "music" || l.kind == "audio"; if (heard && l.mute) || (sound && !heard && (l.kind != "video" || l.mute)) { continue }; if l.start+l.long > end { end = l.start+l.long; last = l.name.clone() } }
+    if end > 0.0 && o.seconds-end > 1.0 { return "It lasts ${length_of(o.seconds)}. After ${length_of(end)} there is nothing more to ${if sound { "hear" } else { "see or hear" }}." }
+    if end-o.seconds > 1.0 { "It lasts ${length_of(o.seconds)}. “$last” would go on until ${length_of(end)}." } else { "" }
+}
+/// After saving as one file: what is in it, and what stays here. Short, because it stands beside the play button.
+fn receipt(v: std.json.Value) -> str {
+    let out = part(v,"leftOut"); let l: Vec<str> = []; for (key,what) in [("remarks","remark"),("exports","export")] { let n = whole(out,key); if n > 0 { l.push("$n $what${if n == 1 { "" } else { "s" }}") } }
+    "Saved with ${if whole(v,"files") == 1 { "its 1 file" } else { "its ${whole(v,"files")} files" }}${if l.is_empty() { "" } else { ", without ${std.text.join(l," and ")}" }}."
 }
 fn Job.over(j: Job) -> bool { j.phase == "completed" || j.phase == "failed" || j.phase == "canceled" }
 fn Job.share(j: Job) -> f32 { if j.frames > 0 { std.num.clamp(j.frame.to_f32()/j.frames.to_f32(),0.01,1.0) } else { 0.01 } }
@@ -267,7 +279,7 @@ fn Job.says(j: Job) -> str {
 fn Auto.running(t: Auto) -> Option<Job> { let one: Option<Job> = .None; for j in t.jobs { if !j.over() && (one is .None || t.is_open(j.about)) { one = .Some(j.clone()) } }; one }
 fn job_in(v: std.json.Value) -> Job {
     let e = part(v,"error")
-    Job { id: if part(v,"jobId") is .Str { .. } { words_of(v,"jobId") } else { words_of(v,"id") }, about: words_of(v,"compositionId"), resumed: whole(v,"resumedFrom"), goes_on: automedia.library.flag(v,"goesOn"), over: automedia.library.flag(v,"startedOver"), format: words_of(v,"format"), phase: words_of(v,"phase"), frame: std.num.max<u64>(whole(v,"frame"),whole(v,"resumedFrom")), frames: whole(v,"frames"), path: words_of(v,"outputPath"), saved: words_of(v,"savedAs"), error: if e is .Object { .. } { words_of(e,"message") } else { words_of(v,"error") } }
+    Job { id: if part(v,"jobId") is .Str { .. } { words_of(v,"jobId") } else { words_of(v,"id") }, about: words_of(v,"compositionId"), resumed: whole(v,"resumedFrom"), goes_on: automedia.library.flag(v,"goesOn"), over: automedia.library.flag(v,"startedOver"), format: words_of(v,"format"), phase: words_of(v,"phase"), frame: std.num.max<u64>(whole(v,"frame"),whole(v,"resumedFrom")), frames: whole(v,"frames"), path: words_of(v,"outputPath"), saved: words_of(v,"savedAs"), silent: automedia.library.flag(part(part(v,"checked"),"sound"),"silent"), error: if e is .Object { .. } { words_of(e,"message") } else { words_of(v,"error") } }
 }
 /// Word from an export.
 fn Auto.exports(mut t: Auto, mut k: auto.look.Look, id: str, v: std.json.Value) {
@@ -280,7 +292,7 @@ fn Auto.exports(mut t: Auto, mut k: auto.look.Look, id: str, v: std.json.Value) 
     let seen = t.is_open(id) && !t.wall && t.panel == EXPORT && t.job == j.id
     if j.over() && !was { t.ready_file = if j.phase == "completed" { j.path.clone() } else { t.ready_file.clone() }; if seen { t.asks_made(id); return } }
     if !j.over() || was { return }; let of = if t.is_open(id) { "" } else { " of “${t.name_of(id)}”" }
-    match j.phase { "completed" => { k.keep("The ${called(j.format)}$of is ready.${if j.saved != "" { " The copy is “${file_of(j.saved)}”, because the other name was taken." } else { "" }}","Play it",PLAY_LAST) }, "failed" => k.keep("The ${called(j.format)}$of could not be made: ${first_line(plain_line(j.error))}"), _ => k.tell("Stopped. No file was made.","",0) }
+    match j.phase { "completed" => { k.keep("The ${called(j.format)}$of is ready${if j.silent { ", but nothing can be heard in it" } else { "" }}.${if j.saved != "" { " The copy is “${file_of(j.saved)}”, because the other name was taken." } else { "" }}","Play it",PLAY_LAST) }, "failed" => k.keep("The ${called(j.format)}$of could not be made: ${first_line(plain_line(j.error))}"), _ => k.tell("Stopped. No file was made.","",0) }
     if t.is_open(id) { t.asks_made(id) }
 }
 
@@ -289,6 +301,17 @@ test "what a composition can't become, it says why" {
     let o = Open { id: "a", w: 641, h: 480, count: 30, seconds: 1.0, ground: "transparent" }; assert no_way(o,"mp4") == "Its size must be even: 642 × 480"; assert no_way(o,"wav") == "It has no sound"; assert best(o) == "gif"
     o.w = 640; assert no_way(o,"mp4") == "Can’t be see-through"; assert best(o) == "webm"; o.count = 1; assert best(o) == "png"; assert ways_of(o).1.len() == 0
     o.count = 90; o.kind = "image"; assert best(o) == "png" && no_way(o,"webp") == "" && ways_of(o).1.contains("webm")
+}
+test "an end that would surprise is said before the export" {
+    let o = Open { id: "a", w: 640, h: 480, count: 300, seconds: 10.0, layers: [Layer { id: "t", kind: "block", name: "Title", start: 0.0, long: 3.0, mute: true }] }
+    assert ends_at(o,"mp4") == "It lasts 0:10. After 3 s there is nothing more to see or hear."; assert ends_at(o,"png") == ""; assert ends_at(o,"mp3") == ""
+    o.layers.push(Layer { id: "s", kind: "music", name: "Waves", start: 0.0, long: 9.5 }); assert ends_at(o,"mp4") == "" && ends_at(o,"mp3") == ""; o.layers[1].long = 13.0; assert ends_at(o,"mp4") == "It lasts 0:10. “Waves” would go on until 0:13."
+    o.layers[1].mute = true; assert ends_at(o,"mp4") != ""
+}
+test "a receipt for what was saved" {
+    let v = std.json.Value.parse("{\"files\":4,\"leftOut\":{\"exports\":2,\"remarks\":1}}") ?? .Null
+    assert receipt(v) == "Saved with its 4 files, without 1 remark and 2 exports."
+    assert receipt(std.json.Value.parse("{\"files\":1}") ?? .Null) == "Saved with its 1 file."
 }
 test "the same thing many times is one line" {
     let l: Vec<std.json.Value> = []; for p in ["a.js","b.js","c.js"] { l.push(std.json.Value.parse("{\"operation\":\"write_file\",\"at\":\"t\",\"detail\":{\"path\":\"blocks/$p\"}}") ?? .Null) }

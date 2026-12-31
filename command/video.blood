@@ -59,27 +59,3 @@ fn prepare_videos(work:Work,ff:str) needs {std.sys.Fs,std.sys.Process} fails {st
         }
     }
 }
-
-fn verify(ff:str,job:automedia.encode.Job,doc:automedia.library.Composition)
-    needs {std.sys.Process,std.sys.Fs} fails {std.sys.IoError,automedia.engine.Failed} {
-    if std.sys.Fs.stat(job.output)?.len==0 {fail automedia.engine.Failed {code:"verify_failed",message:"export output was not created"}}
-    if job.format=="gif" || job.format=="webp" {return}
-    let cmd=std.sys.command(ff)
-    for a in ["-nostdin","-hide_banner","-protocol_whitelist","file","-i",job.output.clone()] {std.sys.arg(mut cmd,a)}
-    let data=std.sys.Process.run_status(cmd)?.stderr
-    let video=job.format=="mp4" || job.format=="webm"
-    let codec=match job.format {"mp4"=>"aac","webm"=>"opus","wav"=>"pcm_s16le","mp3"=>"mp3",_=>"vorbis"}
-    let length=0.0
-    let good_picture=false
-    let good_audio=false
-    for raw in data.lines() {
-        let line=raw.trim().clone()
-        if line.starts_with("Duration: ") {length=automedia.library.clock_time(line[10..line.len()].clone().split(",")[0])}
-        if !line.starts_with("Stream #") {continue}
-        if line.contains("Audio: $codec") {good_audio=true}
-        if line.contains("Video: ${if job.format=="mp4" {"h264"} else {"vp9"}}") && line.contains(" ${doc.width}x${doc.height}") && line.contains(" ${doc.fps} fps") {good_picture=true}
-    }
-    if (length-doc.durationSeconds).abs()>0.15 {fail automedia.engine.Failed {code:"verify_failed",message:"export duration does not match the composition"}}
-    if video!=good_picture {fail automedia.engine.Failed {code:"verify_failed",message:"export video does not match the composition"}}
-    if good_audio!=!job.audio.is_empty() {fail automedia.engine.Failed {code:"verify_failed",message:"export audio does not match the composition"}}
-}

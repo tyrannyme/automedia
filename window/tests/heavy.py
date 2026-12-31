@@ -14,20 +14,17 @@ def png(path, w, h):
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(row * h)) + part(b"IEND", b""))
 
 
-def browsers(id):
+def browsers(script):
     """The hidden browsers of the window that plays this script."""
+    all = {n: (up, line) for n, up, line in job.processes()}
     l = []
-    for p in Path("/proc").iterdir():
-        try:
-            line = (p / "cmdline").read_bytes() if p.name.isdigit() else b""
-            if b"--remote-debugging-pipe" in line and b"--type=" not in line:
-                up = p
-                while up.name not in ("0", "1"):
-                    up = Path("/proc") / next(x for x in (up / "status").read_text().splitlines() if x.startswith("PPid")).split()[1]
-                    if str(id).encode() in (up / "cmdline").read_bytes():
-                        l.append(int(p.name)); break
-        except (OSError, StopIteration):
-            continue
+    for n, (up, line) in all.items():
+        if "--remote-debugging-pipe" in line and "--type=" not in line:
+            while up in all and up > 1:
+                if str(script) in all[up][1]:
+                    l.append(n)
+                    break
+                up = all[up][0]
     return l
 
 
@@ -54,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix="automedia-heavy-", dir=os.environ.get("
             while w.poll() is None and time.time() < began + 40:
                 seen = max(seen, len(browsers(folder / (kind + ".txt"))))
                 time.sleep(.3)
-            job_log = [l for l in (folder / "screen.log").read_text().splitlines() if l.startswith(("Step", "waited", "picture"))]
+            job_log = [l for l in (folder / (f"{kind}.log" if job.WINDOWS else "screen.log")).read_text().splitlines() if l.startswith(("Step", "waited", "picture"))]
             assert w.wait(5) == 0, job_log
             assert not job_log, job_log
             assert not browsers(folder / (kind + ".txt")), "a hidden browser is left"

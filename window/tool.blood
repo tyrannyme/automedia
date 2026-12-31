@@ -32,7 +32,7 @@ struct From { wall: bool, at: auto.wall.At, looked: str }
 /// What is being said, about the picture that was up: at a spot when one was clicked, from 0 to 1. `about` is the remark it goes on with.
 struct Saying { text: auto.look.Text, at: Option<(f32,f32)> = .None, time: f64 = 0.0, to: f64 = 0.0, about: str = "" }
 /// An export that runs, or how it ended.
-struct Job { id: str, about: str, format: str, phase: str, frame: u64 = 0, frames: u64 = 0, path: str = "", saved: str = "", error: str = "", resumed: u64 = 0, goes_on: bool = false, over: bool = false }
+struct Job { id: str, about: str, format: str, phase: str, frame: u64 = 0, frames: u64 = 0, path: str = "", saved: str = "", error: str = "", silent: bool = false, resumed: u64 = 0, goes_on: bool = false, over: bool = false }
 /// Files on their way into a composition, one after the other: each begins where the one before ends. Undo takes back all.
 struct Coming { id: str, files: Vec<str>, group: u64, at: f64, lane: Option<u64> = .None, all: u64, done: u64 = 0, bad: bool = false }
 /// A file that was made before.
@@ -356,7 +356,7 @@ fn Auto.answered(mut t: Auto, mut k: auto.look.Look, tag: For, value: std.json.V
         .Browser => t.fetches(mut k,value)
         .File { id, name, at } => { let a = words_of(value,"asset"); if is_still(a) { t.adds(mut k,id,a,name,.Null); return }; t.call(.Probed { id: id.clone(), asset: a.clone(), name, at },"probeMedia","{\"compositionId\":${quoted(id)},\"asset\":${quoted(a)}}") }
         .Probed { id, asset, name, at: _ } => t.adds(mut k,id,asset,name,value)
-        .Saved { path } => { k.tell("Saved as ${file_of(path)}.","Show it",SHOW_NEWS); t.news = .Some(("",path)) }
+        .Saved { path } => { k.tell(receipt(value),"Show it",SHOW_NEWS); t.news = .Some(("",path)) }
         .Nothing => ()
     }
 }

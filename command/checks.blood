@@ -1,0 +1,81 @@
+namespace automedia.render
+
+/// The loudest sample of raw 16 bit sound, from 0 to 1, and how many there are for each ear.
+fn loudest(path:str) -> (f64,u64) needs {std.sys.Fs} fails {std.sys.IoError} {
+    let size=std.sys.Fs.stat(path)?.len
+    let fd=std.sys.Fs.open(path,.Read)?
+    defer std.sys.Fs.close(move fd) ?? ()
+    let most:u64=0
+    let at:u64=0
+    while at+2<=size {
+        let part=std.sys.Fs.read_exact_at(fd,at,std.num.min<u64>(size-at,1048576))?
+        let i:u64=0
+        while i+2<=part.len() {
+            let v=std.bytes.load_u16_le(part,i).to_u64()
+            let high=if v>=32768 {65536-v} else {v}
+            if high>most {most=high}
+            i+=2
+        }
+        at+=part.len()
+    }
+    (most.to_f64()/32768.0,size/4)
+}
+
+fn tenth(v:f64) -> f64 { (v*10.0).round()/10.0 }
+
+/// Reads a finished file back, whole, and says what was found in it. One that isn't what was asked for is refused. One
+/// that is silent although something was to be heard is delivered, and says so: that can be meant.
+/// `peak` is how loud the mix was that went in. A GIF's and a WebP's pictures are counted in the file, not decoded: `held` says
+/// how many there are and for how long, or 0 when that isn't known.
+fn verify(ff:str,work:Work,job:automedia.encode.Job,doc:automedia.library.Composition,peak:f64,held:(u64,f64)) -> str
+    needs {std.sys.Process,std.sys.Fs} fails {std.sys.IoError,automedia.engine.Failed} {
+    if std.sys.Fs.stat(job.output)?.len==0 {fail automedia.engine.Failed {code:"verify_failed",message:"export output was not created"}}
+    let video=job.format=="mp4" || job.format=="webm"
+    let images=video || job.format=="gif" || job.format=="webp"
+    let sounds=!job.audio.is_empty()
+    let expected=(doc.durationSeconds*doc.fps.to_f64()).round().clamp(1.0,864000.0).to_u64()
+    let (found,length)=held
+    let raw="${work.scratch}/heard.raw"
+    if found==0 {
+        let cmd=std.sys.command(ff)
+        for a in ["-nostdin","-hide_banner","-xerror","-protocol_whitelist","file","-threads","6","-i",job.output.clone()] {std.sys.arg(mut cmd,a)}
+        if images { for a in ["-map","0:v:0","-fps_mode","passthrough","-f","null","-"] {std.sys.arg(mut cmd,a)} }
+        if sounds { for a in ["-y","-map","0:a:0","-ar","48000","-ac","2","-c:a","pcm_s16le","-f","s16le",raw.clone()] {std.sys.arg(mut cmd,a)} }
+        let read=std.sys.Process.run_status(cmd)?
+        if !(read.status is .Code(0)) {fail automedia.engine.Failed {code:"verify_failed",message:"the finished file can't be read to its end"}}
+        let codec=match job.format {"mp4"=>"aac","webm"=>"opus","wav"=>"pcm_s16le","mp3"=>"mp3",_=>"vorbis"}
+        let good_picture=false
+        let good_audio=false
+        for one in read.stderr.lines() {
+            let line=one.trim().clone()
+            if line.starts_with("Output #") {break}
+            if line.starts_with("Duration: ") {length=automedia.library.clock_time(line[10..line.len()].clone().split(",")[0])}
+            if !line.starts_with("Stream #") {continue}
+            if line.contains("Audio: $codec") {good_audio=true}
+            if line.contains("Video: ${if job.format=="mp4" {"h264"} else {"vp9"}}") && line.contains(" ${doc.width}x${doc.height}") && line.contains(" ${doc.fps} fps") {good_picture=true}
+        }
+        if (length-doc.durationSeconds).abs()>0.15 {fail automedia.engine.Failed {code:"verify_failed",message:"export duration does not match the composition"}}
+        if video!=good_picture {fail automedia.engine.Failed {code:"verify_failed",message:"export video does not match the composition"}}
+        if good_audio!=sounds {fail automedia.engine.Failed {code:"verify_failed",message:"export audio does not match the composition"}}
+        if images {
+            let last=read.stderr.rfind("frame=") ?? {fail automedia.engine.Failed {code:"verify_failed",message:"the finished file holds no pictures"}}
+            let digits=read.stderr[last+6..read.stderr.len()].trim().split(" ")[0].clone()
+            found=std.num.parse_u64(digits) ?? 0
+        }
+    }
+    if images && found!=expected {fail automedia.engine.Failed {code:"verify_failed",message:"the finished file holds $found pictures and should hold $expected"}}
+    let facts:Vec<str>=[]
+    if images {facts.push("\"frames\":{\"expected\":$expected,\"found\":$found}")}
+    if length>0.0 {facts.push("\"seconds\":{\"expected\":${doc.durationSeconds},\"found\":$length}")}
+    if sounds {
+        let (heard,samples)=loudest(raw)?
+        std.sys.Fs.remove(raw) ?? ()
+        // a little less than the smallest step of 16 bits, which the encoders may round away
+        if heard<0.0001 && peak>0.001 {fail automedia.engine.Failed {code:"verify_failed",message:"the finished file is silent and should not be"}}
+        let silent=heard<0.0001
+        let loud=if silent {""} else {",\"loudestDb\":${tenth(20.0*heard.log10())}"}
+        facts.push("\"sound\":{\"expected\":true,\"silent\":$silent,\"seconds\":${tenth(samples.to_f64()/48000.0)}$loud}")
+        if silent {facts.push("\"warning\":\"It has tracks for sound, but nothing in them can be heard. Check their volume and what they play.\"")}
+    } else if video {facts.push("\"sound\":{\"expected\":false}")}
+    "{${std.text.join(facts,",")}}"
+}

@@ -213,7 +213,8 @@ fn render(work: Work) -> str
     if work.single {doc.durationSeconds=1.0/doc.fps.to_f64()}
     let ff = if std.os.target() is .Windows { "${work.here}/ffmpeg.exe" } else { "${work.here}/ffmpeg" }
     let audioOnly=work.format=="wav" || work.format=="mp3" || work.format=="ogg"
-    let audio=if audioOnly || work.format=="mp4" || work.format=="webm" { mix(work,browser,ff,doc,media)? } else { "" }
+    let nothing:(str,f64)=("",0.0)
+    let (audio,peak)=if audioOnly || work.format=="mp4" || work.format=="webm" { mix(work,browser,ff,doc,media)? } else { nothing }
     let job = automedia.encode.Job {
         format:work.format.clone(),output:work.output.clone(),width:doc.width,height:doc.height,fps:doc.fps,
         audio,quality:work.quality,alpha:doc.background=="transparent"
@@ -227,9 +228,8 @@ fn render(work: Work) -> str
     let child = std.sys.spawn_io(cmd,std.sys.SpawnOptions.piped())?
     if audioOnly { automedia.encode.finish(move child)? }
     else { farm(move child,browser,visual,doc)? }
-    if job.format=="webp" { automedia.encode.finish_webp(job)? }
-    verify(ff,job,doc)?
-    "{}"
+    let held:(u64,f64)=if job.format=="webp" { (automedia.encode.finish_webp(job)?,0.0) } else if job.format=="gif" { automedia.encode.gif_pictures(job.output)? } else { (0,0.0) }
+    verify(ff,work,job,doc,peak,held)?
 }
 
 pub fn worker(config: str) -> u8

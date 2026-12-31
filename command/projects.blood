@@ -33,15 +33,22 @@ fn snapshot(store:Store,doc:Composition,req:std.json.Cursor) -> str needs {std.s
     let names:Vec<str>=[]
     files(folder,"",mut names,0)?
     if std.sys.Fs.exists(safe(folder,".automedia/thumbnail.png")?)? { names.push(".automedia/thumbnail.png") }
+    let many:u64=0
+    let exports:u64=0
     for path in names {
+        if path.starts_with("exports/") && !path.starts_with("exports/.") { exports+=1 }
         if !allowed(path) || path=="automedia.json" { continue }
+        if !path.starts_with(".") { many+=1 }
         let data=std.sys.Fs.read(safe(folder,path)?)?
         let method:zip.Method=if path.ends_with(".js") || path.ends_with(".css") || path.ends_with(".html") || path.ends_with(".json") { .Deflated } else { .Stored }
         zipfile.put(path,data,method)?
     }
     std.sys.Fs.make_dir_all(std.path.parent_in(std.path.host_flavor(),out) ?? ".")?
     std.sys.Fs.write_atomic(out,zipfile.to_bytes())?
-    "{\"path\":${std.json.encode(out)}}"
+    // what whoever opens it won't find in it
+    let remarks:u64=0
+    if std.sys.Fs.exists(safe(folder,".remarks")?)? { for f in std.sys.Fs.list("$folder/.remarks")? { if f.name.ends_with(".json") { remarks+=1 } } }
+    "{\"path\":${std.json.encode(out)},\"files\":$many,\"bytes\":${std.sys.Fs.stat(out)?.len},\"leftOut\":{\"exports\":$exports,\"remarks\":$remarks}}"
 }
 
 fn trash(mut edit:Edit,id:str) -> str needs {std.sys.Clock,std.sys.Random}

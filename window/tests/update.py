@@ -33,7 +33,7 @@ def until(what, seconds=15):
 def kept(library):
     """What a person has: everything in the compositions but the small pictures, which are drawn again."""
     return {p.relative_to(library).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((library / "compositions").rglob("*"))
-            if p.is_file() and "/.automedia/" not in p.as_posix() and p.name != ".lock" and "/exports/" not in p.as_posix() and p.name != ".agent-activity.jsonl"}
+            if p.is_file() and "/.automedia/" not in p.as_posix() and p.name not in (".lock", ".projects.json") and "/exports/" not in p.as_posix() and p.name != ".agent-activity.jsonl"}
 
 
 class Page:
@@ -83,7 +83,13 @@ def seen(folder, library, app, name, version):
     def its_engine():
         h = health()
         return h if h and h["version"] == version and h["library"] == str(library) else None
-    h = until(its_engine)
+    try:
+        h = until(its_engine)
+    except AssertionError:
+        shot(folder, name + "-missing")
+        print("the window:", app.poll(), "the engine:", health())
+        print("\n".join(l for l in subprocess.run(["ps", "-eo", "pid,ppid,etimes,args"], capture_output=True, text=True).stdout.splitlines() if str(folder) in l or "trialmedia" in l.lower()))
+        raise
     time.sleep(2.5)
     shot(folder, name)
     assert app.poll() is None, "the window is gone"

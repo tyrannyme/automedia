@@ -61,10 +61,13 @@ fn slug(name: str) -> str {
     if result.is_empty() { "export" } else { result }
 }
 
+/// Nothing more happens to it.
+fn over(j: Job) -> bool { j.state=="completed" || j.state=="failed" || j.state=="rejected" || j.state=="canceled" }
+
 fn job_json(queue: Queue,j: Job) -> str {
     let w = j.work.clone()
     let state = if j.state=="waiting" || j.state=="checking" { "queued" } else { j.state.clone() }
-    let json = "{\"id\":\"${j.id}\",\"compositionId\":\"${w.id}\",\"format\":\"${w.format}\",\"phase\":\"$state\"${j.extra}"
+    let json = "{\"id\":\"${j.id}\",\"compositionId\":\"${w.id}\",\"format\":\"${w.format}\",\"phase\":\"$state\",\"terminal\":${over(j)}${j.extra}"
     if j.again { json.push(",\"goesOn\":true") }
     if j.resumed>0 { json.push(",\"resumedFrom\":${j.resumed}") }
     if j.over { json.push(",\"startedOver\":true") }
@@ -74,6 +77,7 @@ fn job_json(queue: Queue,j: Job) -> str {
         let path = std.path.normalize_in(std.path.host_flavor(),"${queue.library}/compositions/${w.id}/exports/${j.name}")
         json.push(",\"outputPath\":${std.json.encode(path)}")
     }
+    if j.state=="completed" && j.report.len()>2 { json.push(",\"checked\":${j.report}") }
     if j.state=="completed" { json.push(",\"contentUrl\":\"${queue.base}/compositions/${w.id}/exports/${j.id}\"") }
     if !j.error.is_empty() { json.push(",\"error\":{\"code\":\"${j.code}\",\"message\":${std.json.encode(j.error)}}") }
     "$json}"
@@ -107,6 +111,17 @@ pub fn jobs(queue: Queue,only: str) -> str {
         if visible(j) && (only.is_empty() || j.work.id==only) { entries.push(job_json(queue,j)) }
     }
     "[${std.text.join(entries,",")}]"
+}
+
+/// When the last thing ends that can be seen or heard, or only heard.
+fn last_end(tracks: Vec<std.json.Value>,sound: bool) -> f64 {
+    let end = 0.0
+    for t in tracks {
+        let kind = automedia.library.string(t,"kind")
+        let heard = (kind=="music" || kind=="video" || kind=="audio") && !automedia.library.flag(t,"mute")
+        if heard || !sound && kind!="music" && kind!="audio" { end = std.num.max<f64>(end,automedia.library.num(t,"start")+automedia.library.num(t,"duration")) }
+    }
+    (end*1000.0).round()/1000.0
 }
 
 fn schedule(mut q: Queue,req: std.json.Cursor,owner: str,checking: bool) -> str
@@ -151,6 +166,15 @@ fn schedule(mut q: Queue,req: std.json.Cursor,owner: str,checking: bool) -> str
             if (kind=="music" || kind=="video" || kind=="audio") && !automedia.library.flag(t,"mute") { sound=true }
         }
         if !sound { fail automedia.engine.Failed {code:"invalid_export",message:"audio export needs an unmuted audio, video, or music track"} }
+    }
+    if !checking && fmt!="png" && !single {
+        let end = last_end(automedia.library.media(root,id)?.tracks,audio)
+        let what = if audio { "heard" } else { "seen or heard" }
+        let note = if end<=0.0 { "" }
+            else if doc.durationSeconds-end>1.0 { "It ends at ${doc.durationSeconds} s, and nothing is $what after $end s." }
+            else if end-doc.durationSeconds>1.0 { "It ends at ${doc.durationSeconds} s. A track that would go on until $end s is cut off there." }
+            else { "" }
+        if note!="" { extra.push(",\"note\":${std.json.encode(note)}") }
     }
     let token = "j${std.enc.hex_str(std.sys.Random.bytes(6)?)}"
     let scratch = "${q.library}/cache/work/$token"
@@ -272,8 +296,8 @@ fn done(mut job: Job) needs { std.sys.Fs } {
             if automedia.library.get(root,job.work.id)?.updatedAt==job.revision {automedia.library.keep_guess(root,job.work.id,std.json.decode<automedia.library.Guess>(reply)?)?} else {error="composition changed"}
         } catch { _ => { error="could not say what it is" } }
     }
-    if checking { job.report=reply.clone() }
-    else if error.is_empty() {
+    if checking || error.is_empty() { job.report=reply.clone() }
+    if !checking && error.is_empty() {
         try { publish(mut job)? } catch {
             std.sys.IoError {kind,path} => { error="$path: ${kind.message()}" }
             _ => { error="could not publish export" }
@@ -377,9 +401,15 @@ fn tick(mut store: automedia.library.Store,mut active: Vec<Worker>) needs { std.
     for event in move events { store.events.push(move event) }
 }
 
+/// Whether a worker only draws for the wall. What an agent waits for is work.
+fn previews_of(q:Queue,id:str) -> bool {
+    for j in q.items { if j.id==id {return j.work.format=="thumbnail" || j.work.format=="kind"} }
+    false
+}
+
 pub fn busy(q:Queue,id:str) -> bool {
     for job in q.items {
-        if job.work.id==id && !preview(job.work.format) && job.state!="completed" && job.state!="failed" && job.state!="rejected" && job.state!="canceled" {return true}
+        if job.work.id==id && !preview(job.work.format) && !over(job) {return true}
     }
     false
 }

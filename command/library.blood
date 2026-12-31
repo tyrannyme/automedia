@@ -79,6 +79,35 @@ fn order(root: str) -> Order needs { std.sys.Fs } fails { std.sys.IoError, autom
     result
 }
 
+/// One composition as the list has it.
+fn listed(store: Store,doc: Composition,homes: Projects) -> str needs { std.sys.Fs,std.sys.Clock } {
+    let row = homed(told(store.root,doc),homes,doc.id)
+    "${row[0..row.len()-1]},\"lease\":${std.json.encode(lease(store,doc.id))}}"
+}
+
+/// A page of the list, how many there are in all, and what to ask for next while there is more.
+fn page_of(store: Store,ids: Vec<str>,req: std.json.Cursor) -> str
+    needs { std.sys.Fs,std.sys.Clock,std.sys.Random } fails { std.sys.IoError,automedia.engine.Failed,std.json.Bad } {
+    let limit = req.opt_f64("limit")? ?? 50.0
+    if limit<1.0 || limit>500.0 || limit!=limit.floor() { fail invalid("limit is a whole number from 1 to 500") }
+    let after = req.opt_str("after")? ?? ""
+    let i: u64 = 0
+    if after!="" {
+        while i<ids.len() && ids[i]!=after { i+=1 }
+        if i==ids.len() { fail automedia.engine.Failed { code:"not_found",message:"composition $after is gone. Start the list again without after." } }
+        i+=1
+    }
+    let homes = projects_of(store)
+    let rows: Vec<str> = []
+    let last = ""
+    while i<ids.len() && rows.len()<limit.to_u64() {
+        let id = ids[i].clone(); i+=1
+        rows.push(listed(store,load_document(store.root,id) ?? { continue },homes)); last = id
+    }
+    let next = if i<ids.len() { ",\"next\":\"$last\"" } else { "" }
+    "{\"result\":[${std.text.join(rows,",")}],\"total\":${ids.len()}$next}"
+}
+
 fn lease(store: Store,id: str) -> Option<Lease> needs { std.sys.Clock } {
     if store.claims.get_view(id) is .Some(item) && item.until > now() { return .Some(item.to_owned()) }
     .None
@@ -198,13 +227,15 @@ pub fn run(mut store: Store, name: str, input: str) -> str
         let only = req.str_or("compositionId","")?
         let ids: Vec<str> = if only.is_empty() { order(root)?.ids } else { [only.clone()] }
         let rows: Vec<str> = []
+        // a page of them: as many as asked for, after the one the page before ended with
+        let paged = name=="listCompositions" && (req.opt_f64("limit")?.is_some() || req.opt_str("after")?.is_some())
+        if paged { return page_of(store,ids,req)? }
         let homes = projects_of(store)
         for id in ids {
             let doc = try { load_document(root,id)? } catch { _ => { if only.is_empty() { continue }; fail automedia.engine.Failed { code:"not_found",message:"composition $id does not exist" } } }
             let claim = std.json.encode(lease(store,id))
             if name=="listCompositions" {
-                let row = homed(told(root,doc),homes,id)
-                rows.push("${row[0..row.len()-1]},\"lease\":$claim}")
+                rows.push(listed(store,doc,homes))
             } else {
                 let log = activity(root,id)?
                 let open:u64=0

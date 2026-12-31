@@ -2,8 +2,8 @@ namespace automedia.encode
 
 // The WebP muxer blends frames over their predecessors. Our screenshots
 // replace the entire canvas, including where the previous frame was opaque.
-// Patch only headers on the private output before the export is published.
-pub fn finish_webp(job: Job) needs { std.sys.Fs } fails { Error, std.sys.IoError } {
+// Patch only headers on the private output before the export is published. Gives how many pictures there are.
+pub fn finish_webp(job: Job) -> u64 needs { std.sys.Fs } fails { Error, std.sys.IoError } {
     let fd = std.sys.Fs.open(job.output,.ReadWriteNoFollow)?
     defer std.sys.Fs.close(move fd) ?? ()
     let length = std.sys.Fs.size(fd)?
@@ -33,4 +33,6 @@ pub fn finish_webp(job: Job) needs { std.sys.Fs } fails { Error, std.sys.IoError
         offset += 8+size+size%2
     }
     if offset!=length { fail Error { message: "invalid WebP chunk length" } }
+    // one picture alone is no animation
+    std.num.max<u64>(frame,1)
 }

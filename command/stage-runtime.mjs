@@ -63,7 +63,7 @@ Authoring with MCP
   To edit a block, pass the etag from read_file as expectedEtag to write_file.
   For music, use create_music_block and edit its pattern.js. Check the
   project with validate. Use start_export and poll get_export with the
-  returned jobId until the export completes. MP4 needs an opaque background.`;
+  returned jobId until terminal is true. MP4 needs an opaque background.`;
   const create = manifest.tools.tools.find((t) => t.name === "create_composition");
   create.description =
     "Create a composition and its documents. Say in kind what it is meant to be, and in project what it belongs to. Unless using an example, call create_block next for HTML, CSS and JavaScript files.";
@@ -84,6 +84,24 @@ Authoring with MCP
   settings.description =
     "Update composition name, kind, size, fps, or background. Duration follows the last clip out point.";
   settings.inputSchema.properties.kind = kind;
+  const list = manifest.tools.tools.find((t) => t.name === "list_compositions");
+  list.description =
+    "List compositions in sidebar order. Each row includes a lease when another agent claimed it. A large library is a long list: pass limit for a page of it, with total and next, and next as after for the page that follows.";
+  list.inputSchema.properties = {
+    limit: {
+      type: "integer",
+      minimum: 1,
+      maximum: 500,
+      description: "How many of them. Without it, all.",
+    },
+    after: {
+      type: "string",
+      pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      description: "The next of the page before.",
+    },
+  };
+  manifest.tools.tools.find((t) => t.name === "get_export").description =
+    "Poll an export job until terminal is true: then nothing more happens to it. While a GIF, WebP, MP4, or WebM job is capturing, frame counts the frames captured of frames. A completed job includes contentUrl, path when start_export was given one, and in checked what was found when the finished file was read back: frames expected and found, seconds, and whether its sound can be heard. Read warning there.";
   manifest.tools.tools.push(
     ...JSON.parse(await readFile("command/project-tools.json", "utf8")),
     ...JSON.parse(await readFile("command/remark-tools.json", "utf8")),

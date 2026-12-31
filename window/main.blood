@@ -165,7 +165,7 @@ fn Live.send(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channel
         .Reveal { path } => { let _ = chores.send(.Reveal { path }) }
         .Thumb { n, path, side } => { l.thumbs += 1; let _ = chores.send(.Thumb { n, path, side }) }
         .Forget { n } => if w.app.tool.large.remove(n) is .Some(old) { if !old.is.is_none() { w.app.tool.hangs(); w.sh.release_image(old.is); w.changed() } }
-        .Choose { save, name, pick } => if !l.off && l.choosing is .None { if auto.desktop.choose(save,name) { l.choosing = .Some(pick) } else { w.app.look.tell("The desktop could not ask for a file. Drop it on the window instead.","",0) } }
+        .Choose { save, name, pick } => if l.choosing is .None { if auto.desktop.choose(save,name) { l.choosing = .Some(pick) } else { w.app.look.tell("The desktop could not ask for a file. Drop it on the window instead.","",0) } }
         .Send { said } => if w.app.tool.open is .Some(o) {
             let i = w.app.tool.at(); let n = o.said.len()+1; let film = l.film; let data: Option<Vec<u8>> = reel.with { mut r => if r.turn == film && i < r.count() { r.kept[i].clone() } else { .None } }
             l.waits += 1
@@ -380,7 +380,6 @@ fn plain_line(s: str) -> str {
 fn window_id(library: str, port: u16) -> str { let h: u64 = 14695981039346656037; for c in std.bytes.of_str(library) { h = (h^c.to_u64()).wrapping_mul(1099511628211) }; "automedia.$port.$h" }
 /// Files that were dropped on the window, or chosen, or given to a second start.
 fn Live.files(mut l: Live, mut w: auto.look.Opened<Auto>) needs { auto.desktop.Desktop } {
-    if l.off { return }
     if l.file != "" && w.app.tool.ready && !w.app.tool.asking { let path = l.file.clone(); l.file = ""; w.app.tool.brings(mut w.app.look,path); w.changed() }
     if auto.desktop.next_open(mut l.path) is .Some(path) { let _ = auto.desktop.raise(w.sh); if path != "" { w.app.tool.brings(mut w.app.look,path) }; w.changed() }
     let all = auto.desktop.receive_many(w.sh); if all.len() > 0 { w.app.tool.brings_all(mut w.app.look,all); w.changed() }

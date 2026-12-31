@@ -60,6 +60,16 @@ with tempfile.TemporaryDirectory() as folder:
             assert len(json.loads(run("list_projects", "--json"))["projects"]) == 2
             assert json.loads(run("set_project", "--input", json.dumps({"compositionIds": both["compositionIds"][:1], "project": None}), "--json")) == {"project": None, "moved": 1}
             assert "project" not in json.loads(run("show", "--input", data, "--json"))
+            # a long list comes in pages, with nothing left out or twice
+            ids = [c["compositionId"] for c in json.loads(run("list", "--json"))["result"]]
+            seen, more = [], {}
+            while more is not None:
+                page = json.loads(run("list", "--input", json.dumps({"limit": 2, **more}), "--json"))
+                assert page["total"] == len(ids) == 5 and len(page["result"]) <= 2 and all(c in page["result"][0] for c in ("name", "lease")), page
+                seen += [c["compositionId"] for c in page["result"]]
+                more = {"after": page["next"]} if "next" in page else None
+            assert seen == ids
+            assert "again" in run("list", "--input", '{"limit":2,"after":"missing"}', status=1) and "500" in run("list", "--input", '{"limit":0}', status=1)
             with subprocess.Popen(command + ["mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as relay:
                 def ask(method, params):
                     print(json.dumps(dict(jsonrpc="2.0", method=method, id=1, params=params)), file=relay.stdin, flush=True)

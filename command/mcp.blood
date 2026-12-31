@@ -17,7 +17,12 @@ fn renamed_list(data:str,key:str) -> str fails { std.json.Bad } {
 
 fn tool_result(name:str,data:str) -> str fails {std.json.Bad} {
     match name {
-        "listCompositions" | "reorderCompositions" => renamed_list(data,"compositionId")?
+        "listCompositions" | "reorderCompositions" => {
+            if data.starts_with("[") { return renamed_list(data,"compositionId")? }
+            let page=std.json.decode<Map<str,std.json.Value>>(data)?
+            page.insert("result",std.json.Value.parse(renamed_list(std.json.encode(page.get_cloned("result") ?? .Null),"compositionId")?)?)
+            std.json.encode(page)
+        }
         "getComposition" | "createComposition" | "updateSettings" => renamed(data,"compositionId")?
         "startExport" | "getExport" | "cancelExport" => renamed(data,"jobId")?
         "getActivity" => "{\"entries\":$data}"

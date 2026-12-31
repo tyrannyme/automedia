@@ -1,0 +1,48 @@
+namespace automedia.encode
+
+/// How many pictures a GIF holds, and how long they are shown in seconds. It goes from block to block to the end of the
+/// file: one that breaks off is refused.
+pub fn gif_pictures(path:str) -> (u64,f64) needs { std.sys.Fs } fails { Error, std.sys.IoError } {
+    let fd = std.sys.Fs.open(path,.Read)?
+    defer std.sys.Fs.close(move fd) ?? ()
+    let size = std.sys.Fs.size(fd)?
+    let part: Vec<u8> = []
+    let from: u64 = 0
+    let at: u64 = 13
+    let count: u64 = 0
+    let time: u64 = 0
+    let blocks = false                   // in a chain of data, each piece with its length before it
+    let first = true
+    while at<size {
+        // sixteen bytes are enough for every head
+        if first || at<from || at+16>from+part.len() && from+part.len()<size {
+            from=if first {0} else {at}
+            part=std.sys.Fs.read_exact_at(fd,from,std.num.min<u64>(size-from,1048576))?
+            if first {
+                first=false
+                if part.len()<14 || !std.bytes.starts_with(part,"GIF89a") { fail Error { message: "invalid GIF header" } }
+                if part[10]>=128 { at+=3<<((part[10]&7).to_u64()+1) }
+                continue
+            }
+        }
+        let i=at-from
+        let left=part.len()-i
+        let head=part[i]
+        if blocks {
+            at+=1+head.to_u64()
+            if head==0 {blocks=false}
+            continue
+        }
+        if head==59 { return (count,time.to_f64()/100.0) }
+        if head==33 && left>=8 {
+            if part[i+1]==249 { time+=part[i+4].to_u64()+256*part[i+5].to_u64() }
+            at+=2
+        } else if head==44 && left>=10 {
+            count+=1
+            let local=part[i+9]
+            at+=11+(if local>=128 { 3<<((local&7).to_u64()+1) } else { 0 })
+        } else { break }
+        blocks=true
+    }
+    fail Error { message: "the GIF breaks off" }
+}

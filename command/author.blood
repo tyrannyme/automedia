@@ -13,7 +13,7 @@ write_file with compositionId, path, encoding "utf8", expectedEtag from read_fil
 validate {"compositionId":"C"} then remark_wait {"compositionId":"C","holder":"editor","waitSeconds":0}.
 Edit and validate. Both remark_show and remark_answer need remark and the same holder. Add text to answer.
 start_export {"compositionId":"C","format":"mp4","path":"dawn.mp4"} gives jobId.
-get_export {"jobId":"JOB"} reports phase, frame and frames. Stop polling when phase is completed, failed, rejected or canceled.
+get_export {"jobId":"JOB"} reports phase, frame and frames. Stop polling when terminal is true. checked says what was found in the finished file.
 guide list shows topics. guide operations lists every name."##
 
 fn book() -> auto.command.Book {
@@ -24,8 +24,8 @@ fn book() -> auto.command.Book {
         auto.command.Topic { name:"projects", about:"Keep work together", body:"A composition is in one project or none. Give project, a name, to create_composition. list_projects has the names. set_project takes compositionIds and project, null for none, and makes a project of a new name. rename_project takes project and name. What the person placed or named stays. Ask them first, then send asked true." }
         auto.command.Topic { name:"remarks", about:"Read, change and answer", body:"remark_list takes nothing. Use remark_wait with compositionId, holder and waitSeconds to take a remark. Use its id as remark. remark_show only looks, unless you add take. Both remark_show and remark_answer require holder, and nobody answers what another holder has. Check the edit before answering with text. Only the person approves." }
         auto.command.Topic { name:"edit", about:"Change one file", body:"list_files with compositionId gives paths. read_file takes compositionId and path. write_file also takes content, encoding and expectedEtag. If the file changed, read it again before editing. Run validate with compositionId." }
-        auto.command.Topic { name:"export", about:"Write a film", body:"start_export takes compositionId, format and optional path. For mp4 use an opaque background. Save jobId and use get_export with jobId. Stop when phase is completed, failed, rejected or canceled. Check the final path." }
-        auto.command.Topic { name:"status", about:"Resume a job", body:"workspace_status lists active work. get_export takes jobId. automedia status reports the engine. Use remark_list for what the person said." }
+        auto.command.Topic { name:"export", about:"Write a film", body:"start_export takes compositionId, format and optional path. For mp4 use an opaque background. Save jobId and use get_export with jobId. Stop when terminal is true. phase then says completed, failed or canceled. checked has the frames expected and found, the seconds, and whether the sound can be heard. If it has a warning, look at that before you hand it over." }
+        auto.command.Topic { name:"status", about:"Resume a job", body:"workspace_status lists active work. get_export takes jobId. automedia status reports the engine. list_compositions takes limit and after, for a library too long to read at once. Use remark_list for what the person said." }
         auto.command.Topic { name:"operations", about:"All operation names", body:"" }
     ] }
 }

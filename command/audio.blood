@@ -94,7 +94,7 @@ fn resample(input:[u8]) -> Vec<f32> fails {automedia.devtools.Error} {
     fail automedia.devtools.Error {message:"decoded audio has no stereo samples"}
 }
 
-fn mix(work:Work,browser:str,ff:str,doc:automedia.library.Composition,media:automedia.library.Media) -> str
+fn mix(work:Work,browser:str,ff:str,doc:automedia.library.Composition,media:automedia.library.Media) -> (str,f64)
     needs {std.sys.Fs,std.sys.Clock,std.sys.Process,automedia.devtools.Pipe}
     fails {std.sys.IoError,automedia.devtools.Error,automedia.engine.Failed,std.json.Bad,std.Malformed} {
     let clips:Vec<std.json.Value>=[]
@@ -104,7 +104,7 @@ fn mix(work:Work,browser:str,ff:str,doc:automedia.library.Composition,media:auto
             clips.push(t.clone())
         }
     }
-    if clips.is_empty() { return "" }
+    if clips.is_empty() { return ("",0.0) }
     let total=samples(doc.durationSeconds)
     let pcm=Vec.filled<f32>(total*2,0.0)
     for clip in clips {
@@ -145,8 +145,9 @@ fn mix(work:Work,browser:str,ff:str,doc:automedia.library.Composition,media:auto
     for v in [16u32,131075,48000,384000,2097160] { bytes.push_u32_le(v) }
     bytes.push_str("data")
     bytes.push_u32_le((pcm.len()*4).to_u32())
-    for v in pcm { bytes.push_u32_le(v.to_bits()) }
+    let peak=0.0
+    for v in pcm { bytes.push_u32_le(v.to_bits()); if v.to_f64().abs()>peak {peak=v.to_f64().abs()} }
     let path="${work.scratch}/mix.wav"
     std.sys.Fs.write_atomic(path,bytes.view_of())?
-    path
+    (path,peak)
 }

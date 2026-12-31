@@ -4,6 +4,8 @@ import http.client, json, os, shutil, socket, subprocess, sys, tempfile, threadi
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+WINDOWS = os.name == "nt"      # there window/tests/on_windows.py starts these, on a desktop nobody sees
+QUIET = dict(creationflags=0x08000000) if WINDOWS else {}
 with socket.create_server(("127.0.0.1", 0)) as free:
     PORT = free.getsockname()[1]
 
@@ -40,30 +42,42 @@ def until(what, seconds=20):
 
 def window(folder, library, name, steps, env={}, opened="loop"):
     script = folder / (name + ".txt")
-    script.write_text("\n".join(["size 1280 800", "wait 200", *steps]) + "\n")
+    script.write_text("\n".join(["size 1280 800", "wait 200", *steps]) + "\n", encoding="utf-8")
     env = dict(os.environ, AUTOMEDIA_TEST_LIBRARY=str(library), AUTOMEDIA_TEST_PORT=str(PORT), KWIN_LOG=str(folder / "screen.log"), **env)
     said = (folder / (name + ".log")).open("w")
+    if WINDOWS:
+        return subprocess.Popen([ROOT / "out/native/automedia-window.exe", "--library", library, "--port", str(PORT), "--mute", "--open", opened, "--script", script], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=said, **QUIET)
     return subprocess.Popen([ROOT / "kit/tools/hidden", ROOT / "window/start", "--open", opened, "--script", str(script)], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=said, start_new_session=True)
+
+
+def processes():
+    """All that runs now: number, the number of what started it, and its command line."""
+    if WINDOWS:
+        ask = "Get-CimInstance Win32_Process | Select ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress"
+        l = json.loads(subprocess.run(["powershell", "-NoProfile", "-Command", ask], capture_output=True, **QUIET).stdout.decode(errors="replace"))
+        return [(p["ProcessId"], p["ParentProcessId"], p["CommandLine"] or "") for p in l]
+    l = []
+    for p in Path("/proc").iterdir():
+        try:
+            if p.name.isdigit():
+                up = next(x for x in (p / "status").read_text().splitlines() if x.startswith("PPid"))
+                l.append((int(p.name), int(up.split()[1]), (p / "cmdline").read_bytes().decode(errors="replace").replace("\0", " ")))
+        except (OSError, StopIteration):
+            continue
+    return l
 
 
 def windows(script):
     """The windows that play this script now, by their numbers."""
-    l = []
-    for p in Path("/proc").iterdir():
-        try:
-            line = (p / "cmdline").read_bytes() if p.name.isdigit() else b""
-        except OSError:
-            continue
-        if str(script).encode() in line and b"automedia-window\0" in line:
-            l.append(int(p.name))
-    return l
+    program = "automedia-window.exe" if WINDOWS else "automedia-window "
+    return [n for n, _, line in processes() if str(script) in line and program in line]
 
 
 def started(folder):
     library = folder / "library"
-    subprocess.run([sys.executable, ROOT / "window/tests/library.py", library], check=True)
+    subprocess.run([sys.executable, ROOT / "window/tests/library.py", library], check=True, **QUIET)
     os.environ["AUTO_PROJECTS_FILE"] = str(folder / "projects.json")      # the names of whoever runs this stay out of it
-    engine = subprocess.Popen([ROOT / "out/native/automedia", "daemon", "--library", library, "--port", str(PORT)], stderr=subprocess.DEVNULL)
+    engine = subprocess.Popen([ROOT / "out/native/automedia", "daemon", "--library", library, "--port", str(PORT)], stderr=subprocess.DEVNULL, **QUIET)
 
     def engine_is_up():
         try:

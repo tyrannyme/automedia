@@ -159,6 +159,9 @@ def inside(how):
     # the window goes, and Automedia with it
     space["u"].PostMessageW(w, 0x10, 0, 0)
     until(lambda: not window_of(space, "window.exe"))
+    t = time.time()
+    until(lambda: "window.exe" not in subprocess.run(["tasklist", "/fi", "imagename eq window.exe", "/nh"], capture_output=True, text=True, **QUIET).stdout, 60)
+    print(f"its program ended {time.time() - t:.1f} s after the window")
     print(subprocess.run([root / f"{command}.com", "stop", "--port", str(PORT)], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL, **QUIET).stdout.strip())
     subprocess.run([next(root.glob("Uninstall*.exe")), "/S"], timeout=60, **QUIET)
     until(lambda: not (root / f"{command}.exe").exists(), 30)
