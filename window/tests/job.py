@@ -132,6 +132,10 @@ def job(folder, pictures):
         w = window(folder, library, "wall", ["key Backspace", "wait 400", shot("7-wall"), "click 230 430", "wait 1500", shot("8-another")])
         assert w.wait(30) == 0, (folder / "wall.log").read_text()
         assert json.loads(kept.read_text())["open"] != "loop", kept.read_text()
+        # and the wall gets its pictures, all but the broken one's
+        def covers():
+            return len(list(library.glob("compositions/*/.automedia/thumbnail.png"))) >= 6
+        until(covers)
         assert [r["text"] for r in api("windowOpen", compositionId="loop")["remarks"]][-1] == "And the boat too"
     finally:
         engine.terminate()

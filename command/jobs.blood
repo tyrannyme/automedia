@@ -223,7 +223,7 @@ fn prepare(mut queue: Queue,index: u64,check: bool) -> Worker
     }
     let child = employs(work)?
     queue.items[index].work.scratch=folder.clone()
-    queue.items[index].work.output=work.output.clone()
+    if !check { queue.items[index].work.output=work.output.clone() }      // a picture for the wall is put where it belongs when it is done
     queue.items[index].state = if check { "checking" } else { "loading" }
     Worker {id:j.id.clone(),child:move child}
 }
