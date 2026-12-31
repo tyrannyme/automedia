@@ -10,7 +10,7 @@ put_track {"compositionId":"C","track":TRACK} with the returned track's duration
 read_file {"compositionId":"C","path":"blocks/ASSET/index.html"} using the track's asset.
 write_file with compositionId, path, encoding "utf8", expectedEtag from read_file and content.
 validate {"compositionId":"C"} then remark_wait {"compositionId":"C","holder":"editor","waitSeconds":0}.
-Edit, validate again and remark_answer with remark, holder and text.
+Edit and validate. Both remark_show and remark_answer need remark and the same holder. Add text to answer.
 start_export {"compositionId":"C","format":"mp4","path":"dawn.mp4"} gives jobId.
 get_export {"jobId":"JOB"} reports phase, frame and frames. Stop on completed, failed, rejected or canceled.
 guide list shows topics. guide operations lists every name."##
