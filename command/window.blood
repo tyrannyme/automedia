@@ -161,7 +161,21 @@ fn edited(mut store: Store, move doc: Composition, changes: Vec<ByHand>, say: st
     if touched.1 { stage(mut edit,"${doc.id}/controls.json","${std.json.encode_pretty(knobs)}\n")? }
     publish(mut store,edit,doc,"change_by_hand","{\"say\":${std.json.encode(say)}}")?
 }
-fn same(have: std.json.Value, c: ByHand) fails { automedia.engine.Failed } { if have != c.from && have != c.to { fail conflict("Someone changed this since. Look again.") } }
+/// The same value, however its numbers are written: 3 is 3.0.
+fn alike(a: std.json.Value, b: std.json.Value) -> bool {
+    match (a.clone(),b.clone()) {
+        (.Number { value: x },.Number { value: y }) => a == b || number_of(a) == number_of(b) && number_of(a) is .Some(_)
+        (.List { items: x },.List { items: y }) => { if x.len() != y.len() { return false }; for i in 0..x.len() { if !alike(x[i],y[i]) { return false } }; true }
+        (.Object { keys: p, values: x },.Object { keys: q, values: y }) => { if p.len() != q.len() { return false }; for i in 0..p.len() { if p[i] != q[i] || !alike(x[i],y[i]) { return false } }; true }
+        _ => a == b
+    }
+}
+fn number_of(v: std.json.Value) -> Option<f64> { try { .Some(std.json.decode<f64>(v.encode())?) } catch { _ => .None } }
+fn json_of(s: str) -> std.json.Value { std.json.Value.parse(s) ?? .Null }
+test "a value is the same however its numbers are written" {
+    assert alike(json_of("3"),json_of("3.0")); assert !alike(json_of("3"),json_of("3.1")); assert alike(json_of("{\"a\":[1,2.50]}"),json_of("{\"a\":[1.0,2.5]}")); assert !alike(json_of("{\"a\":1}"),json_of("{\"b\":1}")); assert !alike(json_of("1"),json_of("\"1\"")); assert alike(json_of("null"),std.json.Value.Null)
+}
+fn same(have: std.json.Value, c: ByHand) fails { automedia.engine.Failed } { if !alike(have,c.from) && !alike(have,c.to) { fail conflict("Someone changed this since. Look again.") } }
 fn put(mut l: Vec<std.json.Value>, c: ByHand, most: u64) fails { automedia.engine.Failed } {
     for i in 0..l.len() { if string(l[i],"id") == c.id { same(l[i],c)?; if c.to is .Null { let _ = l.remove(i) ?? .Null } else { l[i] = c.to.clone() }; return } }
     same(.Null,c)?; if c.to is .Null { return }; if l.len() >= most { fail wrong("there is no room for more") }; l.push(c.to.clone())

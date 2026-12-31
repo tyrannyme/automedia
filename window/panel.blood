@@ -215,7 +215,7 @@ fn Job.says(j: Job) -> str {
 fn Auto.running(t: Auto) -> Option<Job> { let one: Option<Job> = .None; for j in t.jobs { if !j.over() && (one is .None || t.is_open(j.about)) { one = .Some(j.clone()) } }; one }
 fn job_in(v: std.json.Value) -> Job {
     let e = part(v,"error")
-    Job { id: if part(v,"jobId") is .Str { .. } { words_of(v,"jobId") } else { words_of(v,"id") }, about: words_of(v,"compositionId"), resumed: whole(v,"resumedFrom"), goes_on: automedia.library.flag(v,"goesOn"), over: automedia.library.flag(v,"startedOver"), format: words_of(v,"format"), phase: words_of(v,"phase"), frame: std.num.max<u64>(whole(v,"frame"),whole(v,"resumedFrom")), frames: whole(v,"frames"), path: words_of(v,"outputPath"), error: if e is .Object { .. } { words_of(e,"message") } else { words_of(v,"error") } }
+    Job { id: if part(v,"jobId") is .Str { .. } { words_of(v,"jobId") } else { words_of(v,"id") }, about: words_of(v,"compositionId"), resumed: whole(v,"resumedFrom"), goes_on: automedia.library.flag(v,"goesOn"), over: automedia.library.flag(v,"startedOver"), format: words_of(v,"format"), phase: words_of(v,"phase"), frame: std.num.max<u64>(whole(v,"frame"),whole(v,"resumedFrom")), frames: whole(v,"frames"), path: words_of(v,"outputPath"), saved: words_of(v,"savedAs"), error: if e is .Object { .. } { words_of(e,"message") } else { words_of(v,"error") } }
 }
 /// Word from an export.
 fn Auto.exports(mut t: Auto, mut k: auto.look.Look, id: str, v: std.json.Value) {
@@ -224,7 +224,7 @@ fn Auto.exports(mut t: Auto, mut k: auto.look.Look, id: str, v: std.json.Value) 
     for i in 0..t.jobs.len() { if t.jobs[i].id == j.id { new = false; was = t.jobs[i].over(); if j.format == "" { j.format = t.jobs[i].format.clone() }; if !was { t.jobs[i] = j.clone() } } }
     if new { t.jobs.push(j.clone()); if t.jobs.len() > 60 { t.jobs = t.jobs.slice(30,t.jobs.len()) }; if !j.over() { k.settled() } }
     if !j.over() || was { return }; let of = if t.is_open(id) { "" } else { " of “${t.name_of(id)}”" }
-    match j.phase { "completed" => k.keep("The ${called(j.format)}$of is ready.","Play it",PLAY_LAST), "failed" => k.keep("The ${called(j.format)}$of could not be made: ${first_line(j.error)}"), _ => k.tell("Stopped. No file was made.","",0) }
+    match j.phase { "completed" => { t.ready_file = j.path.clone(); k.keep("The ${called(j.format)}$of is ready.${if j.saved != "" { " The copy is “${file_of(j.saved)}”, because the other name was taken." } else { "" }}","Play it",PLAY_LAST) }, "failed" => k.keep("The ${called(j.format)}$of could not be made: ${first_line(j.error)}"), _ => k.tell("Stopped. No file was made.","",0) }
     if t.is_open(id) { t.asks_made(id) }
 }
 

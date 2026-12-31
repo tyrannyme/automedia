@@ -132,6 +132,7 @@ fn Auto.answers(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, room: 
 /// The words at the left: what just happened, what goes on, or what to do. With a word to press and what it runs; and whether it is news.
 fn Auto.line(t: Auto, k: auto.look.Look) -> (str,str,u32,bool) {
     let .Some(o) = t.open else { return ("","",0,false) }
+    if t.over is .Some(n) { return ("Let go to add ${if n > 1 { "these $n files, one after the other" } else { "it" }}${if o.still() { "" } else { " at the needle" }}","",0,true) }
     if k.news() is .Some(n) { return (n.text.clone(),n.word.clone(),0,true) }
     if t.running() is .Some(j) { return ("${if j.about != o.id { "${t.name_of(j.about)}: " } else { "" }}${j.says()}","Stop",STOP,true) }
     if t.trouble is .Some(_) || t.saying is .Some(_) { return ("","",0,false) }

@@ -79,6 +79,8 @@ fn Auto.stage(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32, 
             v.col("wait",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => auto.look.words(mut v,"t",if some && o.empty() { "Nothing is in it yet" } else if some && t.browser is .Some(_) { t.fetching() } else if some { "Drawing the first picture…" } else { "Opening…" },auto.look.type.HINT,auto.look.color.soft()) }
         } else if !shows && t.browser is .Some(_) { v.col("wait",ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 90.0 } }) { mut v => auto.look.words(mut v,"t",t.fetching(),auto.look.type.HINT,auto.look.color.soft()) } }
         if some { auto.look.touched(mut v,k,STAGE) }
+        // files are held over it
+        if some && t.over is .Some(_) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(4.0,4.0,w-8.0,h-8.0), fill: ui.Color.clear(), radius: 6.0, border_w: 2.0, border_color: auto.look.color.text() }) }
         if !some { return }
         t.tools_of(k,mut v,o,w)
         if t.saying is .Some(s) { t.asks(k,mut v,s,(x,y,a,b),w,h) }

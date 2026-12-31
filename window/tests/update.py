@@ -1,6 +1,7 @@
 """From one Automedia to the next, as it happens to a person, on a hidden screen with copies of everything:
   update.py old OLD.AppImage NEW [LIBRARY [PICTURES]]   a real 0.8.0 updates itself to the one in the folder NEW
   update.py next FIRST NEXT [LIBRARY [PICTURES]]        the AppImage in FIRST updates itself to the one in NEXT
+  update.py busy FIRST NEXT ["" [PICTURES]]             the same while a film is made: it waits for that, and goes on by itself
 The folders are what window/package makes. OLD.AppImage is 0.8.0 with http://127.0.0.1:39750/ in its app-update.yml. FIRST and
 NEXT are trials, made with --test-feed http://127.0.0.1:39750/feed. LIBRARY is copied first, and has to be the same after."""
 import base64, functools, hashlib, http.server, json, os, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, urllib.request
@@ -32,7 +33,7 @@ def until(what, seconds=15):
 def kept(library):
     """What a person has: everything in the compositions but the small pictures, which are drawn again."""
     return {p.relative_to(library).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((library / "compositions").rglob("*"))
-            if p.is_file() and "/.automedia/" not in p.as_posix() and p.name != ".lock"}
+            if p.is_file() and "/.automedia/" not in p.as_posix() and p.name != ".lock" and "/exports/" not in p.as_posix() and p.name != ".agent-activity.jsonl"}
 
 
 class Page:
@@ -115,7 +116,13 @@ def from_old(folder, library):
     return app, found["version"]
 
 
-def from_first(folder, library):
+def ask(op, **input):
+    r = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/api/{op}", json.dumps(input).encode(), {"content-type": "application/json"}), timeout=5))
+    assert r["ok"], r
+    return r["data"]
+
+
+def from_first(folder, library, busy=False):
     log = (folder / "app.log").open("w")
     image = next(folder.glob("*.AppImage"))
     before = image.stat().st_ino
@@ -127,8 +134,28 @@ def from_first(folder, library):
     act(DOWN, "k37", UP, "w500", *k(22, 25, 32, 30, 20, 18), "w300", "k28", "w700")
     shot(folder, "2-asks")
     act("k28", "w1500")
+    if busy:
+        id = ask("startExport", compositionId="paper-boat", format="mp4")["id"]
+        act("w600")
     shot(folder, "3-here")
     act("k28", "w200")
+    if busy:
+        seen, last = 0, {}
+        while True:
+            try:
+                now = ask("getExport", jobId=id)
+            except OSError:                              # its engine is gone already
+                break
+            if now["phase"] in ("completed", "failed"):
+                break
+            assert app.poll() is None and image.stat().st_ino == before, "it did not wait"
+            seen, last = seen + 1, now
+            if seen == 5:
+                shot(folder, "3-waits")
+            time.sleep(0.05)
+        films = list((library / "compositions/paper-boat/exports").glob("*.mp4"))
+        assert seen > 5 and len(films) == 1 and films[0].stat().st_size > 100000, (seen, last, films)
+        print(f"it waited for the film: looked at {seen} times, the last time at picture {last.get('frame')} of {last.get('frames')}")
     until(lambda: image.stat().st_ino != before)
     version = json.loads(next((folder / "feed").rglob("latest-linux.yml")).read_text())["version"]
     assert version != first
@@ -138,7 +165,7 @@ def from_first(folder, library):
 def inside(how, folder, library):
     app = None
     try:
-        app, version = (from_old if how == "old" else from_first)(folder, library)
+        app, version = from_old(folder, library) if how == "old" else from_first(folder, library, how == "busy")
         h = seen(folder, library, app, "4-new", version)
         print("now", version, "with its engine", h["bundle"])
         # the window goes, and the engine stays with all its files
@@ -177,10 +204,13 @@ def main():
             subprocess.run(["cp", "-a", "--reflink=auto", given, library], check=True)
         else:
             subprocess.run([sys.executable, ROOT / "window/tests/library.py", library], check=True)
+        if how == "busy":
+            about = library / "compositions/paper-boat/composition.json"
+            about.write_text(json.dumps(dict(json.loads(about.read_text()), width=1920, height=1080, fps=45, durationSeconds=16)))
         had = kept(library)
         feed = folder / "feed"
         at = feed
-        if how == "next":
+        if how != "old":
             facts = json.loads((new / "latest-linux.yml").read_text())
             at = feed / "feed/latest/download"
             (feed / f"feed/download/v{facts['version']}").mkdir(parents=True)

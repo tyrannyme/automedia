@@ -58,7 +58,7 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
             if live.off { live.settle(mut w,calls,came,tunes,seen,chores,paint,unpack,reel) }
             if !w.next() { break }
             live.round(mut w,calls,came,tunes,seen,chores,paint,unpack,reel); if live.fetches(mut w) is .Some(path) { program.with { mut p => p = path.clone() } }
-            if renewal.step(mut w) { break }
+            if renewal.step(mut w,live.waits == 0) { break }
             w.show()
             if live.put is .Some(i) { live.put = .None; if live.times != "" { live.log.push("$i ${std.sys.Clock.now()}") } }
             if live.done { break }
@@ -129,6 +129,8 @@ struct Live {
     playing: bool = false
     pcm: Vec<i16> = []
     sounds: bool = false                 // the sound device sets the time
+    deaf: bool = false                   // it doesn't answer: the window's clock does
+    deaf_said: bool = false
     pcm_at: u64 = 0                      // the sample it began at
     starved: u64 = 0                     // since when the picture that is due isn't there
     asked: str = ""
@@ -224,14 +226,16 @@ fn Live.clock(mut l: Live, mut w: auto.look.Opened<Auto>, reel: std.sync.Mutex<R
     if o.still() || w.app.tool.trouble is .Some(_) { w.app.tool.tape.playing = false; w.changed(); return }
     if !l.playing || now-l.still < RESTS {
         // it begins when some lie ready, so that the first second doesn't stutter; nobody waits long for that
-        l.quiet(); l.playing = false; if l.holds == 0 || l.still == now { l.holds = now }; if now-l.still < RESTS && l.still != 0 && l.shows > 0 { w.app.look.again(2); return }
+        l.quiet(); l.deaf = false; l.playing = false; if l.holds == 0 || l.still == now { l.holds = now }; if now-l.still < RESTS && l.still != 0 && l.shows > 0 { w.app.look.again(2); return }
         let at = w.app.tool.at(); let film = l.film; let lies = w.app.tool.turn == l.turn && reel.with { mut r => r.turn == film && r.at == at && r.lead(LEAD) == LEAD && r.ready.len()*r.apart >= 2 }
         if !lies && now-l.holds < PATIENT { if now-l.holds > 400000000 && !w.app.tool.late { w.app.tool.late = true; w.changed() }; w.app.look.again(2); return }
         l.holds = 0; w.app.tool.late = false; w.changed(); l.playing = true; l.from = now; l.at = w.app.tool.tape.now; l.starts(w.app.tool.tape.now,w.app.tool.loud)
     }
-    if w.app.tool.loud != (l.sounds || l.mute || l.pcm.len() == 0) && !w.app.tool.loud { l.quiet(); l.from = now; l.at = w.app.tool.tape.now } else if w.app.tool.loud && !l.sounds && !l.mute && l.pcm.len() > 0 { l.from = now; l.at = w.app.tool.tape.now; l.starts(l.at,true) }
+    if w.app.tool.hears { w.app.tool.hears = false; l.deaf = false; l.deaf_said = false }
+    if w.app.tool.loud != (l.sounds || l.mute || l.pcm.len() == 0) && !w.app.tool.loud { l.quiet(); l.from = now; l.at = w.app.tool.tape.now } else if w.app.tool.loud && !l.sounds && !l.mute && !l.deaf && l.pcm.len() > 0 { l.from = now; l.at = w.app.tool.tape.now; l.starts(l.at,true) }
     let t = l.at+(now-l.from).to_f64()/1000000000.0
-    if l.sounds { let c = auto.audio.Device.clock(); if c != std.u64.MAX && auto.audio.Device.ended() == 0 { t = (l.pcm_at+c).to_f64()/48000.0 } }
+    if l.sounds { let c = auto.audio.Device.clock(); if auto.audio.Device.ended() == 0 { if c != std.u64.MAX { t = (l.pcm_at+c).to_f64()/48000.0 } else { t = w.app.tool.tape.now; l.quiet(); l.deaf = true; l.from = now; l.at = t } } }
+    if l.deaf && !l.deaf_said { l.deaf_said = true; w.app.look.keep("The sound can’t be heard: nothing here plays it.","Try again",HEAR); w.changed() }
     if t >= o.seconds {
         if w.app.tool.tape.loops { t = std.num.max<f64>(0.0,t-o.seconds); if t >= o.seconds { t = 0.0 }; l.from = now; l.at = t; l.starts(t,w.app.tool.loud) }
         else { t = (o.count-1).to_f64()/o.fps.to_f64()+0.0001; w.app.tool.tape.playing = false; l.playing = false; l.quiet(); w.changed() }
@@ -241,7 +245,7 @@ fn Live.clock(mut l: Live, mut w: auto.look.Opened<Auto>, reel: std.sync.Mutex<R
 fn Live.starts(mut l: Live, t: f64, loud: bool) needs { auto.audio.Device } {
     l.quiet(); if l.mute || !loud || l.pcm.len() == 0 { return }
     let n = std.num.min<u64>((t*48000.0).to_u64(),l.pcm.len()/2); l.pcm_at = n
-    l.sounds = auto.audio.play_once(l.pcm[0..l.pcm.len()],2,n,48000,true); if l.sounds { l.pcm_at = 0 }
+    l.sounds = auto.audio.play_once(l.pcm[0..l.pcm.len()],2,n,48000,true); if l.sounds { l.pcm_at = 0 } else { l.deaf = true }
 }
 
 /// Puts up the picture that is due, and says what comes next.
@@ -328,7 +332,8 @@ fn Live.files(mut l: Live, mut w: auto.look.Opened<Auto>) needs { auto.desktop.D
     if l.off { return }
     if l.file != "" && w.app.tool.ready && !w.app.tool.asking { let path = l.file.clone(); l.file = ""; w.app.tool.brings(mut w.app.look,path); w.changed() }
     if auto.desktop.next_open(mut l.path) is .Some(path) { let _ = auto.desktop.raise(w.sh); if path != "" { w.app.tool.brings(mut w.app.look,path) }; w.changed() }
-    if auto.desktop.receive(w.sh,mut l.path) is .Some(path) { w.app.tool.brings(mut w.app.look,path); w.changed() }
+    let all = auto.desktop.receive_many(w.sh); if all.len() > 0 { w.app.tool.brings_all(mut w.app.look,all); w.changed() }
+    let over: Option<u64> = if auto.desktop.file_over(w.sh) { .Some(std.num.max<i32>(0,auto.desktop.files_over(w.sh)).to_u64()) } else { .None }; if over != w.app.tool.over { w.app.tool.over = over; w.changed() }
     if l.choosing is .Some(pick) {
         match auto.desktop.poll(mut l.path) {
             .Waiting => { w.app.look.again(100); return }

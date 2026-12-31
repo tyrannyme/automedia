@@ -2,7 +2,7 @@
 // person says so.
 namespace automedia.window
 
-const UPDATES: u32 = 120; const UPDATE: u32 = 121; const LATER: u32 = 122
+const UPDATES: u32 = 120; const UPDATE: u32 = 121; const LATER: u32 = 122; const STAY: u32 = 123
 const HOUR: u64 = 3600000000000
 
 struct Newer {
@@ -13,9 +13,11 @@ struct Newer {
     open: bool = false
     later: str = ""                      // the version that was put off
     goes: bool = false                   // the person said yes to what the box asks
+    waits: bool = false                  // it restarts by itself, as soon as nothing is being made
+    why: str = ""                        // what it waits for: "the MP4 is done"
 }
 fn Newer.says(n: Newer) -> str {
-    match n.state { .None => "", .Available => "Automedia ${n.version} is out", .Downloading => "Getting it, ${n.progress}%", .Ready => "Automedia ${n.version} is here", .Failed => "The update didn’t come through" }
+    match n.state { .None => "", .Available => "Automedia ${n.version} is out", .Downloading => "Getting it, ${n.progress}%", .Ready => if n.waits && n.why != "" { "Restarts when ${n.why}" } else { "Automedia ${n.version} is here" }, .Failed => "The update didn’t come through" }
 }
 /// What the bar says. A version that was put off isn't brought up again.
 fn Newer.calls(n: Newer) -> str { if n.open || n.state is .Available && n.later == n.version { "" } else { n.says() } }
@@ -23,40 +25,51 @@ fn Auto.ask_newer(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
     let n = t.newer; if !n.open || n.state is .None { return }
     let text = match n.state {
         .Downloading => "Getting it, ${n.progress}%"
-        .Ready => "It is here. Automedia closes and comes back as the new one, with everything as you left it."
+        .Ready => if n.why != "" { "It is here. Automedia restarts by itself when ${n.why}, and comes back with everything as you left it." } else { "It is here. Automedia closes and comes back as the new one, with everything as you left it." }
         .Failed => "It didn’t come through. Everything is as it was."
         _ => if n.notes.trim() == "" { "A new version is out." } else { n.notes.clone() }
     }
     auto.look.dialog(mut v,k,"Automedia ${n.version}",LATER) { mut v =>
         let _ = auto.look.lines(mut v,"a",text,auto.look.type.BODY,auto.look.color.text(),auto.look.size.DIALOG-32.0,12)
-        let on = (match n.state { .Downloading => "Stop", .Ready => "Restart", .Failed => "Try again", _ => "Update" },auto.look.does(k,UPDATE))
-        auto.look.dialog_foot(mut v,k,if n.state is .Downloading { [on,("Go on working",auto.look.does(k,LATER))] } else { [("Later",auto.look.does(k,LATER)),on] })
+        let on = (match n.state { .Downloading => "Stop", .Ready => if n.why != "" { "Restart then" } else { "Restart" }, .Failed => "Try again", _ => "Update" },auto.look.does(k,UPDATE))
+        auto.look.dialog_foot(mut v,k,if n.waits { [("Don’t restart",auto.look.does(k,STAY)),("Go on working",auto.look.does(k,LATER))] } else if n.state is .Downloading { [on,("Go on working",auto.look.does(k,LATER))] } else { [("Later",auto.look.does(k,LATER)),on] })
     }
 }
 fn Auto.runs_newer(mut t: Auto, mut k: auto.look.Look, id: u32) -> bool {
     match id {
         UPDATES => { t.newer.open = true; k.hush() }
         LATER => { t.newer.open = false; t.newer.later = t.newer.version.clone() }
-        UPDATE => if t.newer.state is .Ready && t.running() is .Some(_) { t.newer.open = false; k.tell("A file is still being made. Restart when it is done.","",0) } else { t.newer.goes = true }
+        UPDATE => if t.newer.state is .Ready { t.newer.waits = true; if t.newer.why != "" { t.newer.open = false; k.tell("Automedia restarts when ${t.newer.why}.","",0) } } else { t.newer.goes = true }
+        STAY => { t.newer.waits = false; t.newer.open = false; k.tell("It stays as it is. The new one goes in when you close Automedia.","",0) }
         _ => return false
     }
     true
 }
 
+/// What a restart has to wait for. "" when nothing is being made, said or changed. An engine that is gone makes nothing.
+fn Auto.unfinished(t: Auto) -> str {
+    let gone = if t.trouble is .Some(q) { q.what != .Page } else { false }; if !gone { if t.running() is .Some(j) { return "the ${called(j.format)} is done" } }
+    if t.saying is .Some(s) { if !s.text.is_empty() { return "your words are sent" } }
+    if t.naming is .Some(_) || t.draft is .Some(_) || t.held() || t.sending is .Some(_) || t.coming is .Some(_) || t.out > 0 || t.calls.len() > 0 || t.wants.len() > 0 { return "this is done" }
+    ""
+}
+
 /// It looks when the window opens and every hour. A copy that wasn't installed never looks.
 struct Renewal { u: auto.update.Updates = auto.update.Updates {}, asked: u64 = 0, again: bool = false }
-/// Asks, fetches and stops as the person says. True when the window closes, to come back as the new one.
-fn Renewal.step(mut r: Renewal, mut w: auto.look.Opened<Auto>) -> bool needs { auto.update.Transfer } {
+/// Asks, fetches and stops as the person says. True when the window closes, to come back as the new one: nothing is being
+/// made then, no hand is on anything, and the engine has answered everything.
+fn Renewal.step(mut r: Renewal, mut w: auto.look.Opened<Auto>, quiet: bool) -> bool needs { auto.update.Transfer } {
     if r.u.installed == "" { return false }
     let now = std.perf.now_ns(); if r.asked == 0 || now > r.asked+HOUR { r.asked = now }; r.u.tick(now); let n = w.app.tool.newer.clone()
     if n.goes {
         w.app.tool.newer.goes = false
-        match r.u.status { .Downloading => r.u.cancel(), .Ready => { r.again = true; return true }, _ => { let _ = r.u.download() } }
+        match r.u.status { .Downloading => r.u.cancel(), _ => { let _ = r.u.download() } }
     }
-    n.goes = false; n.state = r.u.status.clone(); n.version = r.u.version.clone(); n.notes = r.u.notes.clone(); n.progress = r.u.progress
-    if n.says() != w.app.tool.newer.says() { w.app.tool.newer = n; w.changed() }
+    n.goes = false; n.why = w.app.tool.unfinished(); n.state = r.u.status.clone(); n.version = r.u.version.clone(); n.notes = r.u.notes.clone(); n.progress = r.u.progress
+    if n.waits { if !(n.state is .Ready) { n.waits = false } else if n.why == "" && quiet && !w.app.look.held { r.again = true; return true } }
+    if n.says() != w.app.tool.newer.says() || n.waits != w.app.tool.newer.waits || n.open && n.why != w.app.tool.newer.why { w.app.tool.newer = n.clone(); w.changed() } else { w.app.tool.newer.why = n.why.clone() }
     // while nothing comes the window sleeps until the next hour
-    w.app.look.again(if r.u.status is .Downloading { 200 } else if now < r.asked+25000000000 { 500 } else { (r.asked+HOUR-now)/1000000+20 })
+    w.app.look.again(if r.u.status is .Downloading || n.waits { 200 } else if now < r.asked+25000000000 { 500 } else { (r.asked+HOUR-now)/1000000+20 })
     false
 }
 /// Puts the new one in the place of this one, when it is here. This one's engine ends first if it has nothing to do: the
@@ -71,8 +84,9 @@ fn Renewal.swaps(mut r: Renewal, place: Place, given: bool) needs { std.sys.Net,
         std.sys.Clock.sleep(std.time.millis(50))
     }
     if r.u.apply(if given { "$port\n${place.target.library}" } else { "" },r.again) || !r.again { return }
-    // it could not be put in place: this one comes back, and says so
-    let cmd = std.sys.command(if place.install.starts != "" { place.install.starts.clone() } else { std.sys.Process.self_path() ?? "" }); std.sys.arg(mut cmd,"--as-it-was")
+    // it could not be put in place: this one comes back, and says so. Where the new one is in place already, that one opens
+    let there = !(r.u.issue is .None)
+    let cmd = std.sys.command(if place.install.starts != "" { place.install.starts.clone() } else { std.sys.Process.self_path() ?? "" }); if !there { std.sys.arg(mut cmd,"--as-it-was") }
     if given { for a in ["--library",place.target.library.clone(),"--port","$port"] { std.sys.arg(mut cmd,a) } }
     try { match std.sys.spawn_io(cmd,std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, detached: true, ..std.sys.SpawnOptions.piped() })?.detach() { .Ok(_) => (), .Err(e) => { let std.sys.IoDetachError { child, .. } = move e; child.abort() } } } catch { _ => () }
 }
