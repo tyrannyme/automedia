@@ -1,0 +1,268 @@
+namespace automedia.server
+
+struct Job {
+    id: str
+    owner: str
+    work: automedia.render.Work
+    state: str = "waiting"
+    name: str = ""
+    destination: str = ""
+    extra: str = ""
+    report: str = ""
+    error: str = ""
+    frame: u64 = 0
+    frames: u64
+}
+
+linear struct Worker { id: str, child: std.sys.IoChild }
+fn terminate(move w: Worker) needs { std.sys.Process } { let Worker {child,..} = move w; std.sys.IoChild.abort(move child) }
+
+pub struct Queue {
+    items: Vec<Job>
+    library: str
+    here: str
+    base: str
+    slots: u64
+    light: u64
+    width: u64
+    last: str = ""
+    last_light: str = ""
+}
+
+fn slug(name: str) -> str {
+    let text = std.text.ascii_lower_str(name)
+    let result = ""
+    let space = false
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c>='a' && c<='z' || c>='0' && c<='9' {
+            if space && !result.is_empty() { result.push("-") }
+            if result.len()>=60 { break }
+            result.push(text[i..i+1].clone())
+            space=false
+        } else { space=true }
+        if result.len()>=60 { break }
+    }
+    if result.is_empty() { "export" } else { result }
+}
+
+fn job_json(queue: Queue,j: Job) -> str {
+    let w = j.work.clone()
+    let json = "{\"id\":\"${j.id}\",\"compositionId\":\"${w.id}\",\"format\":\"${w.format}\",\"phase\":\"${j.state}\"${j.extra}"
+    if j.frame>0 { json.push(",\"frame\":${j.frame},\"frames\":${j.frames}") }
+    if !j.name.is_empty() {
+        let path = std.path.join_in(std.path.host_flavor(),queue.library,"compositions/${w.id}/exports/${j.name}")
+        json.push(",\"outputPath\":${std.json.encode(path)}")
+    }
+    if j.state=="completed" { json.push(",\"contentUrl\":\"${queue.base}/compositions/${w.id}/exports/${j.id}\"") }
+    if !j.error.is_empty() { json.push(",\"error\":{\"code\":\"export_failed\",\"message\":${std.json.encode(j.error)}}") }
+    "$json}"
+}
+
+fn visible(j: Job) -> bool {
+    j.work.format!="validate" && j.state!="waiting" && j.state!="checking" && j.state!="rejected"
+}
+
+fn changed(store: automedia.library.Store,mut events: Vec<str>,index: u64) {
+    let j = store.queue.items[index].clone()
+    if visible(j) { events.push("{\"type\":\"export\",\"compositionId\":\"${j.work.id}\",\"payload\":${job_json(store.queue,j)}}") }
+}
+
+fn lookup(queue: Queue,id: str) -> u64 fails { automedia.engine.Failed } {
+    for i in 0..queue.items.len() { if queue.items[i].id==id { return i } }
+    fail automedia.engine.Failed {code:"not_found", message:"export $id does not exist"}
+}
+
+pub fn jobs(queue: Queue,only: str) -> str {
+    let entries: Vec<str> = []
+    for j in queue.items {
+        if visible(j) && (only.is_empty() || j.work.id==only) { entries.push(job_json(queue,j)) }
+    }
+    "[${std.text.join(entries,",")}]"
+}
+
+fn schedule(mut q: Queue,req: std.json.Cursor,owner: str,checking: bool) -> str
+    needs { std.sys.Fs,std.sys.Random }
+    fails { std.sys.IoError,std.json.Bad,std.Malformed,std.os.Errno,automedia.engine.Failed } {
+    let id = req.field("compositionId")?.as_str()?
+    let root = "${q.library}/compositions"
+    let doc = automedia.library.get(root,id)?
+    let fmt = if checking { "validate" } else { req.field("format")?.as_str()? }
+    let video = fmt=="mp4" || fmt=="webm"
+    let audio = fmt=="mp3" || fmt=="wav" || fmt=="ogg"
+    if !checking && !video && !audio && fmt!="png" && fmt!="gif" && fmt!="webp" {
+        fail automedia.engine.Failed {code:"invalid_export",message:"unknown format"}
+    }
+    if video && (doc.width%2!=0 || doc.height%2!=0) { fail automedia.engine.Failed {code:"odd_dimensions",message:"MP4 and WebM need even width and height"} }
+    let extra = ""
+    let quality = req.u64_or("quality",if fmt=="webp" {75} else {80})?
+    if req.opt_u64("quality")?.is_some() {
+        if fmt=="png" || fmt=="gif" || fmt=="wav" { fail automedia.engine.Failed {code:"invalid_export",message:"$fmt does not take a quality number"} }
+        if quality==0 || quality>100 { fail automedia.engine.Failed {code:"invalid_export",message:"invalid quality"} }
+        extra.push(",\"quality\":$quality")
+    }
+    let time = req.f64_or("timeSeconds",0.0)?
+    if req.opt_f64("timeSeconds")?.is_some() {
+        if fmt!="png" { fail automedia.engine.Failed {code:"invalid_export",message:"timeSeconds is PNG-only"} }
+        if time<0.0 || time>3600.0 { fail automedia.engine.Failed {code:"invalid_export",message:"invalid time"} }
+        extra.push(",\"timeSeconds\":$time")
+    }
+    let destination = req.str_or("path","")?
+    if !destination.is_empty() {
+        if !std.path.is_abs_in(std.path.host_flavor(),destination) { fail automedia.engine.Failed {code:"invalid_export",message:"path must be absolute"} }
+        extra.push(",\"path\":${std.json.encode(destination)}")
+    }
+    if audio {
+        let sound = false
+        for t in automedia.library.media(root,id)?.tracks {
+            let kind = automedia.library.string(t,"kind")
+            if (kind=="music" || kind=="video" || kind=="audio") && !automedia.library.flag(t,"mute") { sound=true }
+        }
+        if !sound { fail automedia.engine.Failed {code:"invalid_export",message:"audio export needs an unmuted audio, video, or music track"} }
+    }
+    let token = "j${std.enc.hex_str(std.sys.Random.bytes(6)?)}"
+    let scratch = "${q.library}/cache/work/$token"
+    let work = automedia.render.Work {
+        library:q.library.clone(),here:q.here.clone(),url:"${q.base}/compositions/$id/content/index.html",
+        id,format:fmt.clone(),quality,time,scratch:scratch.clone(),output:"$scratch/export.$fmt",workers:if video { q.width } else { 1 }
+    }
+    let frames = (doc.durationSeconds*doc.fps.to_f64()).round().clamp(1.0,864000.0).to_u64()
+    q.items.push(Job {id:token.clone(),owner:owner.clone(),work,frames,extra,destination})
+    token
+}
+
+fn next(queue: Queue,check: bool) -> Option<u64> {
+    let state = if check { "waiting" } else { "queued" }
+    let previous = if check { queue.last_light.clone() } else { queue.last.clone() }
+    let first: Option<u64> = .None
+    for i in 0..queue.items.len() {
+        if queue.items[i].state!=state { continue }
+        if queue.items[i].owner!=previous { return .Some(i) }
+        if first.is_none() { first=.Some(i) }
+    }
+    first
+}
+
+fn prepare(mut queue: Queue,index: u64,check: bool) -> Worker
+    needs { std.sys.Fs,std.sys.Process } fails { std.sys.IoError,automedia.engine.Failed,std.Malformed,std.json.Bad } {
+    let j = queue.items[index].clone()
+    let work = j.work.clone()
+    let folder = work.scratch.clone()
+    std.sys.Fs.make_dir_all(folder)?
+    if std.sys.Fs.exists("$folder/reply")? { std.sys.Fs.remove("$folder/reply")? }
+    if check { work.format="validate"; queue.last_light=j.owner.clone() }
+    else {
+        queue.last=j.owner.clone()
+        let doc = automedia.library.get("${work.library}/compositions",work.id)?
+        if doc.background=="transparent" && work.format=="mp4" { fail automedia.engine.Failed {code:"opaque_background_required",message:"MP4 requires an opaque background. Export WebM to keep transparency."} }
+        let suffix = if work.format=="png" { "-f${(work.time*doc.fps.to_f64()).round().to_u64()}" } else { "" }
+        let base = "${slug(doc.name)}$suffix"
+        let copy: u64 = 1
+        loop {
+            let tail = if copy==1 { "" } else { "-$copy" }
+            let name = "$base$tail.${work.format}"
+            let taken = false
+            for other in queue.items {
+                if other.work.id==work.id && other.name==name && other.state=="capturing" { taken=true }
+            }
+            if !taken && !std.sys.Fs.exists("${work.library}/compositions/${work.id}/exports/$name")? {
+                queue.items[index].name=name
+                break
+            }
+            copy+=1
+        }
+    }
+    let cmd = std.sys.command(std.sys.Process.self_path()?)
+    std.sys.arg(mut cmd,"--render-worker")
+    std.sys.arg(mut cmd,std.json.encode(work))
+    let child = std.sys.spawn_io(cmd,std.sys.SpawnOptions { stdin:.Null,stdout:.Null,stderr:.File {path:"$folder/log",append:false},..std.sys.SpawnOptions.piped() })?
+    queue.items[index].state = if check { "checking" } else { "capturing" }
+    Worker {id:j.id.clone(),child:move child}
+}
+
+fn publish(j: Job) needs { std.sys.Fs } fails { std.sys.IoError,std.Malformed,automedia.engine.Failed } {
+    let root = "${j.work.library}/compositions"
+    let dir = automedia.library.safe(root,"${j.work.id}/exports")?
+    std.sys.Fs.make_dir_all(dir)?
+    let index = "$dir/.exports.json"
+    let entries = std.json.decode<Map<str,str>>(std.sys.Fs.read_text(index) ?? "{}") ?? Map.new<str,str>()
+    entries.insert(j.name.clone(),j.id.clone())
+    let path = "$dir/${j.name}"
+    std.sys.Fs.rename(j.work.output,path)?
+    std.sys.Fs.write_atomic(index,std.json.encode_pretty(entries))?
+    if !j.destination.is_empty() {
+        std.sys.Fs.make_dir_all(std.path.parent_in(std.path.host_flavor(),j.destination) ?? ".")?
+        let _ = std.sys.Fs.copy_file(path,j.destination)?
+    }
+}
+
+fn done(mut job: Job) needs { std.sys.Fs } {
+    let checking = job.state=="checking"
+    let reply = std.sys.Fs.read_text("${job.work.scratch}/reply") ?? "{\"error\":\"render worker stopped\"}"
+    let parsed = std.json.Cursor.new(reply)
+    let error = parsed.str_or("error","") ?? "invalid render reply"
+    if checking && job.work.format!="validate" && error.is_empty() && !(parsed.bool_or("ok",false) ?? false) {
+        let issues = parsed.field("issues") ?? { job.state="rejected"; job.error="validation failed"; return }
+        error = try { issues.index(0)?.str_or("message","validation failed")? } catch { _ => "validation failed" }
+    }
+    if checking { job.report=reply.clone() }
+    else if error.is_empty() {
+        try { publish(job)? } catch {
+            std.sys.IoError {kind,path} => { error="$path: ${kind.message()}" }
+            _ => { error="could not publish export" }
+        }
+    }
+    job.error=error.clone()
+    job.state = if !error.is_empty() { if checking { "rejected" } else { "failed" } }
+        else if checking && job.work.format!="validate" { "queued" } else { "completed" }
+    if job.state!="queued" { std.sys.Fs.remove_tree(job.work.scratch) ?? () }
+}
+
+fn tick(mut store: automedia.library.Store,mut active: Vec<Worker>) needs { std.sys.Fs,std.sys.Process } {
+    let remaining = Vec.new_linear<Worker>()
+    let light:u64=0
+    let heavy:u64=0
+    let events:Vec<str>=[]
+    while active.len_linear()>0 {
+        let w = active.pop_linear() ?? { break }
+        let index = lookup(store.queue,w.id) ?? { terminate(move w); continue }
+        let state = store.queue.items[index].state.clone()
+        let folder = store.queue.items[index].work.scratch.clone()
+        if state=="canceled" {
+            terminate(move w)
+            std.sys.Fs.remove_tree(folder) ?? ()
+            continue
+        }
+        if state=="capturing" {
+            let progress = std.num.parse_u64(std.sys.Fs.read_text("$folder/progress") ?? "0") ?? 0
+            if progress>store.queue.items[index].frame { store.queue.items[index].frame=progress; changed(store,mut events,index) }
+        }
+        if (w.child.try_wait() ?? .Some(.Code(1))).is_some() {
+            let Worker {child,..} = move w
+            let _ = std.sys.IoChild.close_exit(move child) ?? .Code(1)
+            done(mut store.queue.items[index])
+            changed(store,mut events,index)
+        } else {
+            if state=="checking" { light+=1 } else { heavy+=1 }
+            remaining.push_linear(move w)
+        }
+    }
+    while remaining.len_linear()>0 { active.push_linear(remaining.pop_linear() ?? { break }) }
+    Vec.drain_with(move remaining) { move w => terminate(move w) }
+    for check in [true,false] {
+        let slots = if check { store.queue.light-light } else { store.queue.slots-heavy }
+        for _ in 0..slots {
+            let .Some(index) = next(store.queue,check) else { break }
+            try {
+                let worker = prepare(mut store.queue,index,check)?
+                active.push_linear(move worker)
+            } catch {
+                automedia.engine.Failed {message,..} => { store.queue.items[index].error=message }
+                _ => { store.queue.items[index].error="could not start render worker" }
+            }
+            if !store.queue.items[index].error.is_empty() { store.queue.items[index].state=if check { "rejected" } else { "failed" } }
+            changed(store,mut events,index)
+        }
+    }
+    for event in move events { store.events.push(move event) }
+}

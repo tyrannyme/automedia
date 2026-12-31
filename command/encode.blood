@@ -50,14 +50,14 @@ pub fn command(executable: str, job: Job) -> std.sys.Command fails { Error } {
         let pix = if job.alpha { "yuva420p" } else { "yuv420p" }
         let filter = if job.alpha { "scale=out_color_matrix=bt709:out_range=tv,format=yuva420p" }
                      else { "colorspace=ispace=bt470bg:irange=pc:iprimaries=bt709:itrc=bt709:space=bt709:range=tv:primaries=bt709:trc=bt709:format=yuv420p" }
-        args(mut cmd,["-map","0:v:0","-vf",filter,"-pix_fmt",pix,"-color_range","tv","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709","-g","${2*job.fps}","-threads","4"])
+        args(mut cmd,["-map","0:v:0","-vf",filter,"-pix_fmt",pix,"-color_range","tv","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709","-g","${2*job.fps}","-threads","6"])
         if !job.audio.is_empty() { args(mut cmd,["-map","1:a:0"]) }
     }
     match job.format {
         "mp4" => {
             // Keep the software path even when hardware encoding is available.
-            let crf = if q<=80 { 38-((q-1)*24+39)/79 } else { 14-((q-80)*6+9)/20 }
-            args(mut cmd,["-c:v","libx264","-preset","veryfast","-x264-params","aq-mode=0","-profile:v","high","-crf","$crf","-bf","2","-movflags","+faststart","-c:a","aac","-b:a","192k"])
+            let crf = if q<=80 { 38-((q-1)*26+39)/79 } else { 12-((q-80)*4+9)/20 }
+            args(mut cmd,["-c:v","libx264","-preset","veryfast","-x264-params","aq-mode=3:aq-strength=0.25:chroma-qp-offset=-3","-profile:v","high","-crf","$crf","-bf","2","-movflags","+faststart","-c:a","aac","-b:a","192k"])
             level(mut cmd,job)
         }
         "webm" => {

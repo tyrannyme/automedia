@@ -1,0 +1,124 @@
+namespace automedia.library
+
+@derive(std.Json)
+pub struct Media { tracks: Vec<std.json.Value>, markers: Vec<std.json.Value> }
+
+@derive(std.Json)
+struct Controls { controls: Vec<std.json.Value> }
+
+pub fn media(root: str,id: str) -> Media needs { std.sys.Fs }
+    fails { std.sys.IoError,automedia.engine.Failed,std.json.Bad,std.Malformed } {
+    std.json.decode<Media>(std.sys.Fs.read_text(safe(root,"$id/media.json")?)?)?
+}
+
+fn controls(root: str,id: str) -> Controls needs { std.sys.Fs }
+    fails { std.sys.IoError,automedia.engine.Failed,std.json.Bad,std.Malformed } {
+    std.json.decode<Controls>(std.sys.Fs.read_text(safe(root,"$id/controls.json")?)?)?
+}
+
+pub fn string(item: std.json.Value,key: str) -> str { (item.get(key) ?? .Null).as_str() ?? "" }
+pub fn num(item: std.json.Value,key: str) -> f64 { (item.get(key) ?? .Null).as_f64() ?? 0.0 }
+pub fn flag(item: std.json.Value,key: str) -> bool { (item.get(key) ?? .Null).as_bool() ?? false }
+
+fn escape(text: str) -> str {
+    text.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;")
+}
+
+fn layers(doc: Composition,tracks: Vec<std.json.Value>) -> str {
+    let sorted = tracks.clone()
+    sorted.sort_by { a,b =>
+        let diff = num(a,"lane")-num(b,"lane")
+        let delta = if diff==0.0 { num(a,"start")-num(b,"start") } else { diff }
+        if delta<0.0 { .Less } else if delta>0.0 { .Greater } else { .Equal }
+    }
+    let html = ""
+    let size = "width=\"${doc.width}\" height=\"${doc.height}\""
+    for track in sorted {
+        let kind = string(track,"kind")
+        let id = escape(string(track,"id"))
+        let asset = string(track,"asset")
+        let src = ""
+        std.enc.push_percent(mut src,asset,.Component)
+        if kind=="audio" { continue }
+        let mute = if flag(track,"mute") { " muted" } else { "" }
+        if kind=="image" {
+            html.push("<img class=\"image-layer\" data-track=\"$id\" data-asset=\"$src\" src=\"assets/$src\" $size alt=\"\" />")
+        } else if kind=="video" {
+            html.push("<video class=\"video-layer\" data-track=\"$id\" data-automedia-media-id=\"$id\" data-asset=\"$src\" src=\"assets/$src\" $size playsinline$mute></video>")
+        } else if kind=="music" || kind=="block" {
+            let folder = if kind=="music" { "music" } else { "blocks" }
+            html.push("<iframe class=\"$kind-frame\" data-track=\"$id\" data-$kind=\"${escape(asset)}\" src=\"$folder/$src/index.html\" $size sandbox=\"allow-scripts allow-same-origin\"></iframe>")
+        }
+    }
+    html
+}
+
+fn inject(store: Store,doc: Composition,tracks: Vec<std.json.Value>,original: str) -> str
+    needs { std.sys.Fs } fails { std.sys.IoError,std.Malformed,std.json.Bad,automedia.engine.Failed } {
+    let knobs = controls(store.root,doc.id)?.controls
+    let data = "{\"compositionId\":\"${doc.id}\",\"tracks\":${std.json.encode(tracks)},\"controls\":${std.json.encode(knobs)}}"
+    let head = std.sys.Fs.read_text("${store.runtime}/head.html")?
+    head.push("<script type=\"application/json\" id=\"automedia-documents\">${data.replace("<","\\u003c")}</script>")
+    let html = if original.contains("</head>") {
+        let p = original.find("</head>") ?? 0
+        "${original[0..p]}$head${original[p..original.len()]}"
+    } else { "<head>$head</head>$original" }
+    let attrs = "data-automedia-width=\"${doc.width}\" data-automedia-height=\"${doc.height}\" data-automedia-fps=\"${doc.fps}\" data-automedia-duration=\"${doc.durationSeconds}\" data-automedia-background=\"${escape(doc.background)}\" data-automedia-id=\"${doc.id}\""
+    let start = html.find("<html") ?? { return "<html $attrs>$html</html>" }
+    let end = std.text.find_byte_in(html,start,html.len(),'>')
+    "${html[0..end]} $attrs${html[end..html.len()]}"
+}
+
+pub fn content(store: Store,id: str,path: str) -> Vec<u8> needs { std.sys.Fs }
+    fails { std.sys.IoError,std.Malformed,std.json.Bad,automedia.engine.Failed } {
+    let doc = get(store.root,id)?
+    let tracks = media(store.root,id)?.tracks
+    let rt = store.runtime.clone()
+    if path=="" || path=="index.html" {
+        let template = std.sys.Fs.read_text("$rt/page.html")?
+        let page = template.replace("%WIDTH%","${doc.width}").replace("%HEIGHT%","${doc.height}").replace("%BACKGROUND%",doc.background).replace("%LAYERS%",layers(doc,tracks))
+        return std.bytes.of_str(inject(store,doc,tracks,page)?)
+    }
+    let rel = normalized(path)?
+    let parts = rel.split("/")
+    if parts.len()==3 && parts[0]=="music" {
+        for track in tracks {
+            if string(track,"kind")!="music" || parts[1]!=string(track,"asset") { continue }
+            if parts[2]=="style.css" { return std.sys.Fs.read("$rt/music.css")? }
+            if parts[2]=="script.js" { return std.sys.Fs.read("$rt/music.js")? }
+            if parts[2]=="index.html" {
+                let title = escape(string(track,"name"))
+                let html = std.sys.Fs.read_text("$rt/music.html")?.replace("%TITLE%",title)
+                return std.bytes.of_str(inject(store,doc,tracks,html)?)
+            }
+        }
+    }
+    let file = safe(store.root,"$id/$rel")?
+    if rel.ends_with(".html") { return std.bytes.of_str(inject(store,doc,tracks,std.sys.Fs.read_text(file)?)?) }
+    std.sys.Fs.read(file)?
+}
+
+fn files(root: str,relative: str,mut result: Vec<str>,depth: u64) needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed } {
+    if depth>64 { fail invalid("too many folders") }
+    for entry in std.sys.Fs.list("$root/$relative")? {
+        if entry.name.starts_with(".") { continue }
+        let path = "$relative${entry.name}"
+        if entry.kind is .Dir { files(root,"$path/",mut result,depth+1)? }
+        if entry.kind is .File { result.push(path) }
+    }
+}
+
+fn settings(mut doc: Composition,req: std.json.Cursor) fails { std.json.Bad,automedia.engine.Failed } {
+    doc.name = req.str_or("name",doc.name)?
+    doc.width = req.u64_or("width",doc.width)?
+    doc.height = req.u64_or("height",doc.height)?
+    doc.fps = req.u64_or("fps",doc.fps)?
+    doc.durationSeconds = req.f64_or("durationSeconds",doc.durationSeconds)?
+    doc.background = req.str_or("background",doc.background)?
+    let bg = doc.background.clone()
+    if doc.name.is_empty() || doc.width<1 || doc.width>16384 || doc.height<1 || doc.height>16384 ||
+        doc.fps<1 || doc.fps>240 || doc.durationSeconds<=0.0 || doc.durationSeconds>3600.0 ||
+        !(bg=="transparent" || (bg.len()==7 || bg.len()==9) && bg.starts_with("#") && (try std.enc.hex_decode_vec(bg[1..bg.len()].clone())).is_ok()) {
+        fail automedia.engine.Failed {code:"invalid_input",message:"invalid composition settings"}
+    }
+}

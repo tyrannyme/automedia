@@ -159,8 +159,9 @@ fn launch(target: Target, install: Install) needs { std.sys.Fs, std.sys.Process 
         std.sys.Fs.make_dir_all(target.library)?
         let log = std.path.join(target.library, "engine.log")
         let small = try { std.sys.Fs.stat(log)?.len <= 5242880 } catch { std.sys.IoError { .. } => true }
-        let cmd = std.sys.command(install.node)
-        for a in [install.bundle.clone(), "--library", target.library.clone(), "--port", "${target.port}"] { std.sys.arg(mut cmd, a) }
+        let cmd = std.sys.command(if install.node.is_empty() { install.bundle.clone() } else { install.node.clone() })
+        let entry = if install.node.is_empty() { "daemon" } else { install.bundle.clone() }
+        for a in [entry, "--library", target.library.clone(), "--port", "${target.port}"] { std.sys.arg(mut cmd, a) }
         let options = std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: log, append: small }, stderr: .MergeStdout, detached: true, ..std.sys.SpawnOptions.piped() }
         match std.sys.spawn_io(cmd, options)?.detach() {
             .Ok(_) => ()

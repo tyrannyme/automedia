@@ -11,7 +11,7 @@ fn invalid(message: str) -> automedia.engine.Failed {
     automedia.engine.Failed { code: "invalid_path", message: message.clone() }
 }
 
-fn safe(root: str, relative: str) -> str needs { std.sys.Fs } fails { automedia.engine.Failed, std.sys.IoError } {
+pub fn safe(root: str, relative: str) -> str needs { std.sys.Fs } fails { automedia.engine.Failed, std.sys.IoError } {
     let path = root.clone()
     for word in relative.split("/") {
         if word.is_empty() || word=="." || word==".." || word.contains("\\") || word.contains(":") || word.contains("\x00") || word.ends_with(".") || word.ends_with(" ") {

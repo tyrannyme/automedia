@@ -31,7 +31,7 @@ CodecContext.prototype.open2 = async function(codec, ...rest) {
 for (const mode of ["default", "software"]) {
   Codec.findEncoderByName = (name) => mode === "software" && name === "h264_nvenc" ? null : lookup(name);
   const converter = await openFrameConverter();
-  const encoder = await openFrameEncoder("mp4", 80, +width, +height, 30);
+  const encoder = await openFrameEncoder("mp4", Number(process.env.COMPARE_QUALITY ?? 80), +width, +height, 30);
   console.log(mode, actual);
   const bytes = [];
   try {

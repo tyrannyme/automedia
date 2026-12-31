@@ -1,0 +1,180 @@
+namespace automedia.render
+
+@derive(std.Json)
+pub struct Work {
+    library: str
+    here: str
+    url: str
+    id: str
+    scratch: str
+    format: str
+    output: str
+    quality: u64
+    time: f64
+    workers: u64
+}
+
+struct Frame {
+    bytes: Vec<u8>
+    error: str = ""
+}
+
+fn launch(browser: str, url: str, doc: automedia.library.Composition) -> automedia.devtools.Page
+    needs { automedia.devtools.Pipe,std.sys.Clock } fails { automedia.devtools.Error,std.json.Bad } {
+    let .Some(pipe) = automedia.devtools.Pipe.open(browser) else { fail automedia.devtools.Error {message:"Could not launch Chromium headless shell: $browser"} }
+    errdefer automedia.devtools.Pipe.close(pipe)
+    let page = automedia.devtools.Page.new(pipe)
+    automedia.devtools.navigate(mut page,url,doc.width,doc.height,doc.background=="transparent")?
+    page
+}
+
+fn validate(mut page: automedia.devtools.Page,doc: automedia.library.Composition,media: automedia.library.Media) -> str
+    needs { automedia.devtools.Pipe,std.sys.Clock } fails { automedia.devtools.Error,std.json.Bad } {
+    let times: Vec<f64> = [0.0]
+    for t in media.tracks {
+        let k = automedia.library.string(t,"kind")
+        let start = automedia.library.num(t,"start")
+        if (k=="block" || k=="music") && start>0.0 && start<doc.durationSeconds && !times.contains(start) { times.push(start) }
+    }
+    times.sort_by { a,b => if a<b { .Less } else if a>b { .Greater } else { .Equal } }
+    let issues: Vec<str> = []
+    for time in times {
+        let frame = (time*doc.fps.to_f64()).round().to_u64()
+        try {
+            let _ = automedia.devtools.evaluate(mut page,"automedia.seek($time,$frame)",true)?
+        } catch {
+            automedia.devtools.Error {message} => issues.push("{\"code\":\"script_error\",\"message\":${std.json.encode(message)}}")
+            _ => ?
+        }
+    }
+    let diag = automedia.devtools.evaluate(mut page,"new Promise(resolve=>setTimeout(()=>resolve({...automedia.getDiagnostics(),...automedia.getMediaDiagnostics()}),250))",true)?
+    let errors = std.json.Cursor.new(diag).field("scriptErrors")?.decode<Vec<str>>()?
+    for message in errors {
+        let issue = "{\"code\":\"script_error\",\"message\":${std.json.encode(message)}}"
+        if !issues.contains(issue) { issues.push(issue) }
+    }
+    "{\"ok\":${issues.is_empty()},\"issues\":[${std.text.join(issues,",")}],\"diagnostics\":$diag}"
+}
+
+fn draw(mut slot: Option<automedia.devtools.Page>,browser: str,work: Work,doc: automedia.library.Composition,index: u64,png: bool) -> Frame
+    needs { automedia.devtools.Pipe,std.sys.Clock } {
+    try {
+        if slot.is_none() { slot = .Some(launch(browser,work.url,doc)?) }
+        if slot.take() is .Some(page) {
+            let result = try { Frame {bytes:automedia.devtools.capture(mut page,"$index/${doc.fps}",index,png)?} } catch { automedia.devtools.Error {message} => Frame {bytes:[],error:message}, _ => Frame {bytes:[],error:"invalid frame reply"} }
+            slot = .Some(move page)
+            return result
+        }
+        slot = .None
+        Frame { bytes:[],error:"page unavailable" }
+    } catch {
+        automedia.devtools.Error {message} => Frame { bytes:[],error:message }
+        _ => Frame { bytes:[],error:"invalid frame reply" }
+    }
+}
+
+// Each browser claims the next available frame. A ring bounded by the
+// number of workers caps memory even if the earliest frame stalls.
+linear struct Writer {
+    child:std.sys.IoChild
+    pending:Vec<Option<Vec<u8>>>
+    claimed:u64=0
+    next:u64=0
+    last:u64=0
+    error:str=""
+}
+
+fn flush(mut w:Writer,index:u64,move bytes:Vec<u8>,work:Work,total:u64)
+    needs {std.sys.Process,std.sys.Fs,std.sys.Clock} fails {std.sys.IoError} {
+    let size=w.pending.len()
+    w.pending[index%size]=.Some(move bytes)
+    loop {
+        let .Some(frame)=w.pending[w.next%size].take() else { break }
+        w.child.write_all(frame)?
+        w.next+=1
+    }
+    let clock=std.sys.Clock.now()
+    if clock-w.last>250000000 || w.next==total {
+        std.sys.Fs.write_atomic("${work.scratch}/progress","${w.next}")?
+        w.last=clock
+    }
+}
+
+fn farm(move child: std.sys.IoChild,browser: str,work: Work,doc: automedia.library.Composition)
+    needs { std.tasks.Tasks,automedia.devtools.Pipe,std.sys.Clock,std.sys.Fs,std.sys.Process }
+    fails { std.sys.IoError,automedia.devtools.Error,automedia.encode.Error } {
+    let png = doc.background=="transparent" || work.format=="gif" || work.format=="webp"
+    let count = (doc.durationSeconds*doc.fps.to_f64()).round().clamp(1.0,864000.0).to_u64()
+    let width = work.workers.to_f64().clamp(1.0,16.0).clamp(1.0,count.to_f64()).to_u64()
+    let writer=std.sync.Mutex.new(Writer {child:move child,pending:Vec.filled<Option<Vec<u8>>>(width*4,.None)})
+    std.tasks.parallel_for(width) { _ =>
+        let page:Option<automedia.devtools.Page>=.None
+        defer { if page is .Some(p) { automedia.devtools.Pipe.close(p.pipe) } }
+        loop {
+            let index=writer.with { mut w =>
+                if w.claimed>=count || !w.error.is_empty() { count }
+                else if w.claimed>=w.next+w.pending.len() { count+1 }
+                else { w.claimed+=1; w.claimed-1 }
+            }
+            if index==count { break }
+            if index>count { std.sys.Clock.sleep(std.time.millis(1)); continue }
+            let result=draw(mut page,browser,work,doc,index,png)
+            writer.with { mut w =>
+                if w.error.is_empty() {
+                    if result.error.is_empty() {
+                        try { flush(mut w,index,result.bytes.clone(),work,count)? } catch {
+                            std.sys.IoError {kind,..} => { w.error=kind.message() }
+                        }
+                    } else { w.error=result.error.clone() }
+                }
+            }
+        }
+    }
+    let Writer {child:encoder,error,..}=std.sync.Mutex.into_inner(move writer)
+    if !error.is_empty() { std.sys.IoChild.abort(move encoder); fail automedia.devtools.Error {message:error} }
+    automedia.encode.finish(move encoder)?
+}
+
+fn render(work: Work) -> str
+    needs { std.tasks.Tasks,automedia.devtools.Pipe,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env }
+    fails { std.sys.IoError,automedia.devtools.Error,automedia.engine.Failed,std.json.Bad,std.Malformed,automedia.encode.Error } {
+    let root = "${work.library}/compositions"
+    let doc = automedia.library.get(root,work.id)?
+    let media = automedia.library.media(root,work.id)?
+    let browser = browser(work.library)?
+    if work.format=="validate" || work.format=="png" {
+        let page = launch(browser,work.url,doc)?
+        defer automedia.devtools.Pipe.close(page.pipe)
+        if work.format=="validate" { return validate(mut page,doc,media)? }
+        let count = (doc.durationSeconds*doc.fps.to_f64()).round().clamp(1.0,864000.0).to_u64()
+        let frame = (work.time*doc.fps.to_f64()).round().clamp(0.0,(count-1).to_f64()).to_u64()
+        let bytes = automedia.devtools.capture(mut page,"${work.time}",frame,true)?
+        std.sys.Fs.write_atomic(work.output,bytes)?
+        return "{}"
+    }
+    let ff = if std.os.target() is .Windows { "${work.here}/ffmpeg.exe" } else { "${work.here}/ffmpeg" }
+    let audioOnly=work.format=="wav" || work.format=="mp3" || work.format=="ogg"
+    let audio=if audioOnly || work.format=="mp4" || work.format=="webm" { mix(work,browser,ff,doc,media)? } else { "" }
+    let job = automedia.encode.Job {
+        format:work.format.clone(),output:work.output.clone(),width:doc.width,height:doc.height,fps:doc.fps,
+        audio,quality:work.quality,alpha:doc.background=="transparent"
+    }
+    let cmd = automedia.encode.command(ff,job)?
+    let child = std.sys.spawn_io(cmd,std.sys.SpawnOptions.piped())?
+    if audioOnly { automedia.encode.finish(move child)? }
+    else { farm(move child,browser,work,doc)? }
+    if job.format=="webp" { automedia.encode.finish_webp(job)? }
+    "{}"
+}
+
+pub fn worker(config: str) -> u8
+    needs { std.tasks.Tasks,automedia.devtools.Pipe,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env,std.sys.Stdio } {
+    let work = std.json.decode<Work>(config) ?? { return 2 }
+    let reply = try { render(work)? } catch {
+        automedia.devtools.Error {message} | automedia.encode.Error {message} | automedia.engine.Failed {message,..} => "{\"error\":${std.json.encode(message)}}"
+        std.sys.IoError {kind,path} => "{\"error\":${std.json.encode("$path: ${kind.message()}")}}"
+        _ => "{\"error\":\"invalid render data\"}"
+    }
+    std.sys.Fs.write_atomic("${work.scratch}/reply",reply) ?? { return 1 }
+    0
+}

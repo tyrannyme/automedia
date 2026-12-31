@@ -1,0 +1,92 @@
+namespace automedia.server
+
+fn mime(path: str) -> str {
+    let part = path.rsplit_once(".") ?? { return "application/octet-stream" }
+    match std.text.ascii_lower_str(part.after) {
+        "html" => "text/html; charset=utf-8"
+        "css" => "text/css; charset=utf-8"
+        "js" | "mjs" => "text/javascript; charset=utf-8"
+        "wgsl" | "txt" => "text/plain; charset=utf-8"
+        "json" => "application/json; charset=utf-8"
+        "png" => "image/png"
+        "jpg" | "jpeg" => "image/jpeg"
+        "gif" => "image/gif"
+        "webp" => "image/webp"
+        "svg" => "image/svg+xml"
+        "mp4" => "video/mp4"
+        "webm" => "video/webm"
+        "mp3" => "audio/mpeg"
+        "wav" => "audio/wav"
+        "ogg" => "audio/ogg"
+        "opus" => "audio/opus"
+        "m4a" => "audio/mp4"
+        "flac" => "audio/flac"
+        "aac" => "audio/aac"
+        "wasm" => "application/wasm"
+        _ => "application/octet-stream"
+    }
+}
+
+fn content(store: automedia.library.Store,mut client: Client,req: Request)
+    needs { std.sys.Fs } fails { std.sys.IoError,std.json.Bad,automedia.engine.Failed,std.Malformed } {
+    let url = req.path.split("?")[0].clone()
+    let parts = url.splitn("/",5)
+    if parts.len()<4 { fail std.Malformed {at:0} }
+    let path = ""
+    let file = ""
+    let body = Vec.new<u8>()
+    if parts[1]=="runtime" && parts[2]=="assets" && parts.len()==5 {
+        std.enc.push_percent_decode(mut path,"${parts[3]}/${parts[4]}")?
+        file = automedia.library.safe("${store.runtime}/assets",path)?
+    } else if parts[1]=="compositions" && automedia.library.valid(parts[2]) {
+        let id = parts[2].clone()
+        if parts[3]=="thumbnail.png" {
+            path = "thumbnail.png"
+            file = automedia.library.safe(store.root,"$id/.thumbnail.png")?
+        } else if parts.len()==5 && (parts[3]=="content" || parts[3]=="render") {
+            std.enc.push_percent_decode(mut path,parts[4])?
+            if path.is_empty() { path = "index.html" }
+            if path.ends_with(".html") || path.starts_with("music/") {
+                body = automedia.library.content(store,id,path)?
+            } else {
+                file = automedia.library.safe(store.root,"$id/${automedia.library.normalized(path)?}")?
+            }
+        } else if parts.len()==5 && parts[3]=="exports" {
+            let index = automedia.library.safe(store.root,"$id/exports/.exports.json")?
+            let names = std.json.decode<Map<str,str>>(std.sys.Fs.read_text(index)?)?
+            for key in names.keys_view() {
+                if (names.get(key) ?? "")==parts[4] { path = key.clone(); break }
+            }
+            file = automedia.library.safe(store.root,"$id/exports/$path")?
+        } else { fail std.Malformed {at:0} }
+    } else { fail std.Malformed {at:0} }
+    let size = if file.is_empty() { body.len() } else { std.sys.Fs.stat(file)?.len }
+    let start: u64 = 0
+    let end = size
+    let status = "200 OK"
+    let extra = ""
+    if req.headers.get_view("range") is .Some(range) {
+        let pair = range.to_owned().replace("bytes=","").split_once("-") ?? { fail std.Malformed {at:0} }
+        start = std.num.parse_u64(pair.before) ?? size
+        if pair.before.is_empty() {
+            let count = std.num.parse_u64(pair.after) ?? 0
+            start = if count>size { 0 } else { size-count }
+        } else if start<size {
+            let last = std.num.parse_u64(pair.after) ?? (start+4194303)
+            if last<size { end=last+1 }
+        }
+        if start>=end {
+            response(mut client,"416 Range Not Satisfiable","","Content-Range: bytes */$size\r\n")
+            return
+        }
+        status = "206 Partial Content"
+        extra = "Content-Range: bytes $start-${end-1}/$size\r\n"
+    }
+    client.output.push_str("HTTP/1.1 $status\r\nConnection: close\r\nContent-Type: ${mime(path)}\r\nAccept-Ranges: bytes\r\nCross-Origin-Resource-Policy: cross-origin\r\n${extra}Content-Length: ${end-start}\r\n\r\n")
+    if file.is_empty() { client.output.push_bytes(body[start..end]) }
+    else {
+        let fd = std.sys.Fs.open(file,.Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        client.output.push_bytes(std.sys.Fs.read_exact_at(fd,start,end-start)?)
+    }
+}

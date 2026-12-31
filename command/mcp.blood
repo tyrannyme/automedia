@@ -1,0 +1,106 @@
+namespace automedia.server
+
+fn renamed(data:str,key:str) -> str fails { std.json.Bad } {
+    let row=std.json.decode<Map<str,std.json.Value>>(data)?
+    if row.get_cloned("id") is .Some(id) {
+        row.remove("id")
+        row.insert(key.clone(),id.clone())
+    }
+    std.json.encode(row)
+}
+
+fn renamed_list(data:str,key:str) -> str fails { std.json.Bad } {
+    let rows:Vec<str>=[]
+    for item in std.json.decode<Vec<std.json.Value>>(data)? { rows.push(renamed(std.json.encode(item),key)?) }
+    "[${std.text.join(rows,",")}]"
+}
+
+fn tool_result(name:str,data:str) -> str fails {std.json.Bad} {
+    match name {
+        "listCompositions" | "reorderCompositions" => renamed_list(data,"compositionId")?
+        "getComposition" | "createComposition" | "updateSettings" => renamed(data,"compositionId")?
+        "startExport" | "getExport" | "cancelExport" => renamed(data,"jobId")?
+        "getActivity" => "{\"entries\":$data}"
+        "listFiles" => "{\"files\":$data}"
+        "workspaceStatus" | "importProject" => {
+            let object=std.json.decode<Map<str,std.json.Value>>(data)?
+            let key=if name=="workspaceStatus" { "exports" } else { "composition" }
+            let original=std.json.encode(object.get(key) ?? .Null)
+            let updated=if name=="workspaceStatus" { renamed_list(original,"jobId")? } else { renamed(original,"compositionId")? }
+            object.insert(key.clone(),std.json.Value.parse(updated)?)
+            std.json.encode(object)
+        }
+        _ => data.clone()
+    }
+}
+
+fn event_reply(mut c:Client,kind:str,result:str) {
+    let body="data: {\"jsonrpc\":\"2.0\",\"id\":${c.rpc},\"$kind\":$result}\n\n"
+    c.output.push_str("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nContent-Length: ${body.len()}\r\n\r\n$body")
+}
+
+fn answer(mut c:Client,status:str,data:str,failed:bool) {
+    if c.rpc.is_empty() {
+        let body=if failed { "{\"ok\":false,\"error\":$data}" } else { "{\"ok\":true,\"data\":$data}" }
+        response(mut c,status,body,"")
+        return
+    }
+    let result=if failed { data.clone() } else { tool_result(c.tool,data) ?? data.clone() }
+    let readable=if failed { result.clone() } else { std.json.format_pretty(result) ?? result.clone() }
+    let extra=if failed { "\"isError\":true," } else { "" }
+    event_reply(mut c,"result","{${extra}\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(readable)}}],\"structuredContent\":$result}")
+}
+
+fn mcp(mut store:automedia.library.Store,mut c:Client,req:Request)
+    needs {std.sys.Fs,std.sys.Clock,std.sys.Random} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
+    let message=std.json.Cursor.new(req.body)
+    let method=message.field("method")?.as_str()?
+    if message.get_field("id")?.is_none() { response(mut c,"202 Accepted","",""); return }
+    c.rpc=std.text.from_utf8_lossy(message.field("id")?.raw()?)
+    if method=="ping" { event_reply(mut c,"result","{}"); return }
+    let manifest=std.sys.Fs.read_text("${store.queue.here}/automedia.json")?
+    let facts=std.json.Cursor.new(manifest)
+    if method=="initialize" {
+        let versions=facts.field("protocolVersions")?.decode<Vec<str>>()?
+        let v=message.field("params")?.str_or("protocolVersion","")?
+        let version=if versions.contains(v) { v.clone() } else { versions[0].clone() }
+        let caps=std.text.from_utf8_lossy(facts.field("capabilities")?.raw()?)
+        let info=std.text.from_utf8_lossy(facts.field("serverInfo")?.raw()?)
+        event_reply(mut c,"result","{\"protocolVersion\":${std.json.encode(version)},\"capabilities\":$caps,\"serverInfo\":$info}")
+        return
+    }
+    if method=="tools/list" { event_reply(mut c,"result",std.text.from_utf8_lossy(facts.field("tools")?.raw()?)); return }
+    if method!="tools/call" { event_reply(mut c,"error",r#"{"code":-32601,"message":"Method not found"}"#); return }
+    let params=message.field("params")?
+    let name=params.field("name")?.as_str()?
+    let allowed=false
+    for t in facts.field("tools")?.field("tools")?.decode<Vec<std.json.Value>>()? {
+        if automedia.library.string(t,"name")==name { allowed=true; break }
+    }
+    if !allowed { event_reply(mut c,"error",r#"{"code":-32602,"message":"Unknown tool"}"#); return }
+    let pieces=name.split("_")
+    let op=pieces[0].clone()
+    for i in 1..pieces.len() {
+        let part=pieces[i].clone()
+        op.push(std.text.ascii_upper_str(part[0..1].clone()))
+        op.push(part[1..part.len()].clone())
+    }
+    c.tool=op.clone()
+    let args=if params.get_field("arguments")? is .Some(a) { a.decode<Map<str,std.json.Value>>()? } else { Map.new<str,std.json.Value>() }
+    if op=="reorderCompositions" {
+        let ids=args.get("compositionIds") ?? .Null
+        args.insert("ids",ids)
+        args.remove("compositionIds")
+    }
+    if op=="importProject" || op=="saveProject" || op=="importAsset" || op=="startExport" {
+        if args.get_cloned("path") is .Some(path) {
+            let cwd=""
+            std.enc.push_percent_decode(mut cwd,req.headers.get("x-automedia-cwd") ?? "")?
+            if cwd.is_empty() { cwd=std.sys.Fs.resolve(".")? }
+            let full=automedia.options.absolute(path.as_str() ?? "",cwd)
+            args.remove("path")
+            args.insert(if op=="importAsset" {"source"} else {"path"},std.json.Value.parse(std.json.encode(full))?)
+        }
+    }
+    api(mut store,mut c,Request {method:"POST",path:"/api/$op",headers:req.headers.clone(),body:std.json.encode(args)})
+}

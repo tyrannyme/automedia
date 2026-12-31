@@ -5,6 +5,9 @@ linear struct Client {
     input: std.bytes.Bytes
     output: std.bytes.Bytes
     sent: u64 = 0
+    rpc:str=""
+    tool:str=""
+    waiting: str = ""
     stream: bool = false
     started: u64
 }
@@ -60,8 +63,23 @@ fn api(mut store: automedia.library.Store,mut client: Client,req: Request)
     let name = req.path[5..req.path.len()].clone()
     let input = if req.body.is_empty() { "{}" } else { req.body.clone() }
     let problem = try {
-        let data = automedia.library.run(mut store,name,input)?
-        response(mut client,"200 OK","{\"ok\":true,\"data\":$data}","")
+        let args = std.json.Cursor.new(input)
+        let data = if name=="validate" || name=="startExport" {
+            client.waiting=schedule(mut store.queue,args,req.headers.get("x-automedia-owner") ?? "engine",name=="validate")?
+            return
+        } else if name=="getExport" || name=="cancelExport" {
+            let k=lookup(store.queue,args.field("jobId")?.as_str()?)?
+            if name=="cancelExport" {
+                if store.queue.items[k].state=="completed" { fail automedia.engine.Failed {code:"invalid_export",message:"completed export cannot be canceled"} }
+                store.queue.items[k].state="canceled"
+                let event=Vec.new<str>()
+                changed(store,mut event,k)
+                for e in move event { store.events.push(move e) }
+            }
+            job_json(store.queue,store.queue.items[k])
+        } else if name=="listExportJobs" { jobs(store.queue,"") }
+        else { automedia.library.run(mut store,name,input)? }
+        answer(mut client,"200 OK",data,false)
         return
     } catch {
         automedia.engine.Failed {code,message} => automedia.engine.Failed {code,message}
@@ -69,7 +87,7 @@ fn api(mut store: automedia.library.Store,mut client: Client,req: Request)
         _ => automedia.engine.Failed {code:"invalid_input",message:"invalid request"}
     }
     let status = if problem.code=="not_found" { "404 Not Found" } else if problem.code=="internal" { "500 Internal Server Error" } else { "400 Bad Request" }
-    response(mut client,status,"{\"ok\":false,\"error\":${std.json.encode(problem)}}","")
+    answer(mut client,status,std.json.encode(problem),true)
 }
 
 fn route(mut store: automedia.library.Store,mut client: Client,req: Request,health: str)
@@ -83,10 +101,16 @@ fn route(mut store: automedia.library.Store,mut client: Client,req: Request,heal
         response(mut client,"403 Forbidden",r#"{"code":"forbidden","message":"Origin not allowed"}"#,"Vary: Origin\r\n")
     } else if req.method=="GET" && req.path=="/health" {
         response(mut client,"200 OK",health,"")
+    } else if req.method=="POST" && req.path=="/mcp" {
+        try { mcp(mut store,mut client,req)? } catch {
+            _ => response(mut client,"400 Bad Request",r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid request"}}"#,"")
+        }
     } else if req.method=="GET" && events {
         let cors = if has_origin { "Vary: Origin\r\nAccess-Control-Allow-Origin: $origin\r\n" } else { "" }
         client.output.push_str("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n$cors\r\n:\n\n")
         client.stream = true
+    } else if req.method=="GET" {
+        try { content(store,mut client,req)? } catch { _ => { client.output.clear(); response(mut client,"404 Not Found",r#"{"code":"not_found","message":"Not found"}"#,"") } }
     } else if req.path.starts_with("/api/") {
         api(mut store,mut client,req)
     } else {
@@ -96,6 +120,19 @@ fn route(mut store: automedia.library.Store,mut client: Client,req: Request,heal
 
 fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
     needs { std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Net } fails { std.sys.IoError,std.Malformed } {
+    if !c.waiting.is_empty() {
+        let k = lookup(store.queue,c.waiting) ?? { return false }
+        let job = store.queue.items[k].clone()
+        if job.state=="checking" || job.state=="waiting" { return true }
+        if job.state=="rejected" {
+            let error = std.json.encode(automedia.engine.Failed {code:"validate_failed",message:job.error.clone()})
+            answer(mut c,"400 Bad Request",error,true)
+        } else {
+            let data=if job.work.format=="validate" { job.report.clone() } else { job_json(store.queue,job) }
+            answer(mut c,"200 OK",data,false)
+        }
+        c.waiting=""
+    }
     if !c.stream && std.sys.Clock.now()-c.started>60000000000 { return false }
     if c.output.is_empty() {
         let got = try { std.sys.Net.recv(c.fd,mut c.input)? } catch {
@@ -106,6 +143,7 @@ fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
         let .Some(req) = parse(c.input)? else { return true }
         c.input = std.bytes.Bytes.new()
         route(mut store,mut c,req,health)
+        if !c.waiting.is_empty() { return true }
     }
     if c.stream && c.output.len()>8388608 { return false }
     c.sent += try { std.sys.Net.send_from(c.fd,c.output,c.sent)? } catch {
@@ -118,7 +156,7 @@ fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
     c.stream
 }
 
-pub fn serve(library: str,port: u16,version: str,idle: u64)
+pub fn serve(library: str,port: u16,version: str,idle: u64,slots:u64,light:u64,width:u64)
     needs { std.sys.Fs,std.sys.Net,std.sys.Process,std.sys.Stdio,std.sys.Clock,std.sys.Random }
     fails { std.sys.IoError,automedia.engine.Failed,std.json.Bad,std.Malformed } {
     let root = std.path.join(library,"compositions")
@@ -127,17 +165,28 @@ pub fn serve(library: str,port: u16,version: str,idle: u64)
     defer std.sys.Fs.close_quiet(move lock)
     std.sys.Fs.lock(lock,.ExclusiveNonBlocking)?
     let store = automedia.library.open(root)?
+    store.runtime = std.path.join(std.path.parent_in(std.path.host_flavor(),std.sys.Process.self_path()?) ?? ".","runtime")
     let socket = std.sys.Net.listen(std.sys.SocketAddr.localhost(port),std.sys.ListenOptions {reuse_addr:false})?
     defer std.sys.Net.close_quiet(move socket)
     std.sys.Net.set_nonblocking(socket,true)?
     let actual = std.sys.Net.local_port(socket)?
+    let active = Vec.new_linear<Worker>()
+    defer { Vec.drain_with(move active) { move w => terminate(move w) } }
+    let here = std.path.parent_in(std.path.host_flavor(),std.sys.Process.self_path()?) ?? "."
+    store.queue=Queue {items:[],library:library.clone(),here,base:"http://127.0.0.1:$actual",slots,light,width}
     let pid = std.sys.Process.pid()
     let health = "{\"ok\":true,\"name\":\"automedia\",\"version\":${std.json.encode(version)},\"pid\":$pid,\"library\":${std.json.encode(library)},\"busy\":false}"
     std.sys.Stdio.eprintln("automedia: engine $version serving $library at http://127.0.0.1:$actual")
     let clients = Vec.new_linear<Client>()
     defer { Vec.drain_with(move clients) { move c => close(move c) } }
     let last = std.sys.Clock.now()
+    let clock:u64=0
     loop {
+        if std.sys.Clock.now()-clock>=10000000 {
+            tick(mut store,mut active)
+            clock=std.sys.Clock.now()
+            if active.len_linear()>0 { last=clock }
+        }
         while clients.len_linear()<256 {
             let fd = std.sys.Net.accept_nonblocking(socket) ?? { break }
             last = std.sys.Clock.now()
@@ -146,7 +195,7 @@ pub fn serve(library: str,port: u16,version: str,idle: u64)
         let next = Vec.new_linear<Client>()
         while clients.len_linear()>0 {
             let c = clients.pop_linear() ?? { break }
-            if step(mut store,mut c,health) ?? false { next.push_linear(move c) } else { close(move c) }
+            if step(mut store,mut c,if active.len_linear()>0 { health.replace("false}","true}") } else { health.clone() }) ?? false { next.push_linear(move c) } else { close(move c) }
         }
         Vec.drain_with(move clients) { move c => close(move c) }
         clients = move next
@@ -170,7 +219,7 @@ pub fn main() -> u8 {
         let args = std.os.args()
         if args.len()!=1 { return 2 }
         try {
-            automedia.server.serve(args[0],0,"0.2.0",60000000000)?
+            automedia.server.serve(args[0],0,"0.2.0",60000000000,2,2,4)?
             0
         } catch {
             std.sys.IoError {kind,path} => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }

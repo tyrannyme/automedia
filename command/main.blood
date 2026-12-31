@@ -4,14 +4,18 @@ namespace automedia
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.sys.ProcSys, std.tasks.PoolTasks } {
-        try { run(std.os.args())? } catch {
+        entry(std.os.args(),false)
+    }
+}
+
+pub fn entry(args:Vec<str>,native:bool) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
+        try { run(args,native)? } catch {
             automedia.options.Wrong { message } => complain(message)
             automedia.engine.Failed { message, .. } => complain(message)
             std.sys.IoError { kind, path } => complain("$path: ${kind.message()}")
             std.os.Errno { code } => complain("can't start the engine: ${std.os.Errno { code }.message()}")
             std.json.Bad { .. } | std.Malformed { .. } => complain("automedia.json is damaged; install Automedia again")
         }
-    }
 }
 
 fn complain(message: str) -> u8 needs { std.sys.Stdio } {
@@ -19,7 +23,7 @@ fn complain(message: str) -> u8 needs { std.sys.Stdio } {
     1
 }
 
-fn run(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks }
+fn run(args: Vec<str>,native:bool) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks }
     fails { automedia.options.Wrong, automedia.engine.Failed, std.sys.IoError, std.os.Errno, std.json.Bad, std.Malformed } {
     let options = automedia.options.parse(args)?
     // The engine and what it knows about itself are installed beside the command.
@@ -41,8 +45,8 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.s
     let library = automedia.options.given(options, "--library", std.sys.Env.var("AUTOMEDIA_LIBRARY"))
     let port = automedia.options.port(automedia.options.given(options, "--port", std.sys.Env.var("AUTOMEDIA_LOOPBACK_PORT")))
     // The launcher names the Node it ran on. Without it, the first on the PATH has to do.
-    let node = std.sys.Env.var("AUTOMEDIA_NODE") ?? "node"
-    let bundle = std.path.join_in(std.path.host_flavor(), here, "automedia-engine.js")
+    let node = if native { "" } else { std.sys.Env.var("AUTOMEDIA_NODE") ?? "node" }
+    let bundle = if native { std.sys.Process.self_path()? } else { std.path.join_in(std.path.host_flavor(), here, "automedia-engine.js") }
     match options.command {
         "mcp" => {
             let target = automedia.engine.Target {
@@ -52,7 +56,16 @@ fn run(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.s
             automedia.relay.serve(move target, automedia.engine.Install { bundle, version, node }, manifest, cwd)
             0
         }
-        "daemon" => run_node(node, bundle, args)?
+        "daemon" => {
+            if !native { return run_node(node,bundle,args)? }
+            let lib=automedia.options.absolute(library ?? automedia.options.default_library(),cwd)
+            let idle=std.num.parse_f64(options.values.get("--idle-minutes") ?? "10") ?? 10.0
+            let slots=std.num.parse_u64(options.values.get("--export-slots") ?? "1") ?? 1
+            let light=std.num.parse_u64(options.values.get("--render-slots") ?? "2") ?? 2
+            let width=std.num.parse_u64(std.sys.Env.var("AUTOMEDIA_FARM_WORKERS") ?? "4") ?? 4
+            automedia.server.serve(lib,port,version,(idle*60000000000.0).to_u64(),slots,light,width)?
+            0
+        }
         "import" => run_node(node, std.path.join(here, "automedia.js"), args)?
         "status" => {
             let said = if automedia.engine.health(port)? is .Some(body) { std.json.format_pretty(body)? } else { "no engine on port $port" }
@@ -88,4 +101,14 @@ fn run_node(node: str, bundle: str, args: Vec<str>) -> u8 needs { std.sys.Env, s
     for a in args { words.push(a.clone()) }
     std.sys.exec_replace("/usr/bin/env", words, std.sys.Env.snapshot())?
     0
+}
+
+namespace automedia.native
+
+pub fn main() -> u8 {
+    provide { std.sys.Host,std.sys.ProcSys,std.tasks.PoolTasks,automedia.devtools.Pipe } {
+        let args=std.os.args()
+        if args.len()==2 && args[0]=="--render-worker" { return automedia.render.worker(args[1]) }
+        automedia.entry(args,true)
+    }
 }

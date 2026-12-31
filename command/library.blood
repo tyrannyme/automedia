@@ -1,7 +1,7 @@
 namespace automedia.library
 
 @derive(std.Json)
-struct Composition {
+pub struct Composition {
     version: u64 = 3
     id: str
     name: str
@@ -21,6 +21,8 @@ struct Lease { holder: str, until: str }
 struct Order { ids: Vec<str> }
 
 pub struct Store {
+    queue: automedia.server.Queue = automedia.server.Queue {items:[],library:"",here:"",base:"",slots:2,light:2,width:4}
+    runtime: str = ""
     root: str
     claims: Map<str,Lease>
     events: Vec<str>
@@ -38,7 +40,7 @@ fn date(ns: i64) -> str {
 
 fn now() -> str needs { std.sys.Clock } { date(std.sys.Clock.wall().ns) }
 
-fn valid(id: str) -> bool {
+pub fn valid(id: str) -> bool {
     if id.is_empty() || id.starts_with("-") || id.ends_with("-") || id.contains("--") { return false }
     for i in 0..id.len() {
         let c = id.byte(i)
@@ -47,7 +49,7 @@ fn valid(id: str) -> bool {
     true
 }
 
-fn get(root: str, id: str) -> Composition needs { std.sys.Fs }
+pub fn get(root: str, id: str) -> Composition needs { std.sys.Fs }
     fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
     if !valid(id) { fail invalid("invalid composition id") }
     let path = safe(root,"$id/composition.json")?
@@ -108,7 +110,7 @@ fn activity(root: str,id: str) -> Vec<std.json.Value> needs { std.sys.Fs }
     items
 }
 
-fn normalized(raw: str) -> str fails { automedia.engine.Failed } {
+pub fn normalized(raw: str) -> str fails { automedia.engine.Failed } {
     let path = raw.replace("\\","/")
     if path.starts_with("/") { fail invalid("path must be relative to the composition") }
     let parts: Vec<str> = []
@@ -137,6 +139,10 @@ pub fn run(mut store: Store, name: str, input: str) -> str
     let root = store.root.clone()
     recover(root)?
     let req = std.json.Cursor.new(input)
+    let rt = store.runtime.clone()
+    if name=="listExamples" { return std.sys.Fs.read_text("$rt/examples.json")? }
+    if name=="getRuntimeCatalog" { return std.sys.Fs.read_text("$rt/catalog.json")? }
+    if name=="getRuntimeTypes" { return std.sys.Fs.read_text("$rt/types.json")? }
     if name=="createComposition" {
         let id = "c${std.enc.hex_str(std.sys.Random.bytes(6)?)}"
         let title = req.str_or("name","Untitled")?
@@ -146,8 +152,24 @@ pub fn run(mut store: Store, name: str, input: str) -> str
         for folder in ["assets","blocks","music","exports"] {
             edit.changes.push(Change {path:"$id/$folder",kind:"mkdir"})
         }
+        if req.opt_str("example")? is .Some(example) {
+            let source = "$rt/examples/$example"
+            if !valid(example) || !std.sys.Fs.exists("$source/composition.json")? {
+                fail automedia.engine.Failed {code:"unknown_example",message:"unknown example $example"}
+            }
+            let spec = std.sys.Fs.read_text("$source/composition.json")?
+            settings(mut doc,std.json.Cursor.new(spec))?
+            doc.name = req.str_or("name",doc.name)?
+            title = doc.name.clone()
+            let names: Vec<str> = []
+            files(source,"",mut names,0)?
+            for item in names {
+                if item!="composition.json" { stage(mut edit,"$id/$item",std.sys.Fs.read("$source/$item")?)? }
+            }
+        } else {
         stage(mut edit,"$id/media.json","{\n  \"tracks\": [],\n  \"markers\": []\n}\n")?
         stage(mut edit,"$id/controls.json","{\n  \"controls\": []\n}\n")?
+        }
         let list = order(root)?
         list.ids.insert(0,id.clone()) ?? ()
         stage(mut edit,".order.json","${std.json.encode_pretty(list)}\n")?
@@ -171,11 +193,26 @@ pub fn run(mut store: Store, name: str, input: str) -> str
             }
         }
         let result = "[${std.text.join(rows,",")}]"
-        return if name=="listCompositions" { result } else { "{\"exports\":[],\"compositions\":$result}" }
+        return if name=="listCompositions" { result } else { "{\"exports\":${automedia.server.jobs(store.queue,req.str_or("compositionId","")?)},\"compositions\":$result}" }
     }
     let id = req.field("compositionId")?.as_str()?
     let doc = get(root,id)?
     match name {
+        "updateSettings" => {
+            settings(mut doc,req)?
+            doc.updatedAt = now()
+            let edit = begin(root)?
+            publish(mut store,edit,doc,"update_settings",input)?
+            std.json.encode(doc)
+        }
+        "getMedia" => std.json.encode(media(root,id)?)
+        "listControls" => std.json.encode(controls(root,id)?)
+        "listFiles" => {
+            let names: Vec<str> = []
+            files("$root/$id","",mut names,0)?
+            names.sort()
+            std.json.encode(names)
+        }
         "getComposition" => std.json.encode(doc)
         "getActivity" => std.json.encode(activity(root,id)?)
         "claimComposition" | "releaseComposition" => {
