@@ -6,7 +6,7 @@ out = sys.argv[1]
 pcm = array.array("h"); pcm.frombytes(open(out + ".raw", "rb").read())
 lines = open(out + ".when").read().split("\n")
 began = [tuple(map(int, l.split())) for l in lines if l and l[0] != "#"]
-times = [tuple(map(int, l.split())) for l in open(out + ".times") if l.strip()]
+times = [tuple(map(int, l.split())) for l in open(out + ".times") if l.replace(" ", "").strip().isdigit()]
 left = pcm[0::2]
 starts = [b[0] for b in began]
 def at(i): n, t = began[bisect.bisect_right(starts, i) - 1]; return t + (i - n) * 1e9 / 48000
