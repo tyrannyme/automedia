@@ -1,0 +1,36 @@
+namespace automedia.encode
+
+// The WebP muxer blends frames over their predecessors. Our screenshots
+// replace the entire canvas, including where the previous frame was opaque.
+// Patch only headers on the private output before the export is published.
+pub fn finish_webp(job: Job) needs { std.sys.Fs } fails { Error, std.sys.IoError } {
+    let fd = std.sys.Fs.open(job.output,.ReadWriteNoFollow)?
+    defer std.sys.Fs.close(move fd) ?? ()
+    let length = std.sys.Fs.size(fd)?
+    if length>4294967294 { fail Error { message: "Encoded WebP exceeds the 4 GiB file limit" } }
+    let offset: u64 = 12
+    let frame: u64 = 0
+    while offset+8<=length {
+        let header = std.sys.Fs.read_exact_at(fd,offset,8)?
+        let size = std.bytes.load_u32_le(header,4).to_u64()
+        let tag = std.text.from_utf8_lossy(header[0..4])
+        if offset+8+size>length { fail Error { message: "truncated WebP frame" } }
+        if tag=="ANIM" || tag=="ANMF" {
+            let patch = std.bytes.Bytes.new()
+            let at = offset+8
+            if tag=="ANIM" && size==6 {
+                patch.push_u32_le(0)
+            } else if tag=="ANMF" && size>=16 {
+                at += 12
+                let start = (frame*1000+job.fps/2)/job.fps
+                frame += 1
+                let end = (frame*1000+job.fps/2)/job.fps
+                patch.push_u24_le((end-start).to_u32())
+                patch.push_byte(2)
+            } else { fail Error { message: "invalid WebP animation" } }
+            if std.sys.Fs.write_at(fd,at,patch.view_of())? != 4 { fail Error { message: "incomplete WebP header" } }
+        }
+        offset += 8+size+size%2
+    }
+    if offset!=length { fail Error { message: "invalid WebP chunk length" } }
+}

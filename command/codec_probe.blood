@@ -1,0 +1,33 @@
+namespace automedia.codec_probe
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try { run(std.os.args())? } catch {
+            automedia.encode.Error { message } => { std.sys.Stdio.eprintln(message); 1 }
+            std.sys.IoError { path,kind } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
+        }
+    }
+}
+
+fn run(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs }
+    fails { std.sys.IoError, automedia.encode.Error } {
+    if args.len()<9 { return 2 }
+    let job = automedia.encode.Job {
+        format: args[1].clone(), output: args[2].clone(),
+        width: std.num.parse_u64(args[3]) ?? 0, height: std.num.parse_u64(args[4]) ?? 0,
+        fps: std.num.parse_u64(args[5]) ?? 0, quality: std.num.parse_u64(args[6]) ?? 0,
+        alpha: args[7]=="alpha", audio: args[8].clone()
+    }
+    let child = std.sys.spawn_io(automedia.encode.command(args[0],job)?,std.sys.SpawnOptions.piped())?
+    try {
+        for i in 9..args.len() { child.write_all(std.sys.Fs.read(args[i])?)? }
+    } catch {
+        std.sys.IoError { path,kind } => {
+            std.sys.IoChild.abort(move child)
+            fail std.sys.IoError { path,kind }
+        }
+    }
+    automedia.encode.finish(move child)?
+    if job.format=="webp" { automedia.encode.finish_webp(job)? }
+    0
+}

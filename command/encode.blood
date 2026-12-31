@@ -1,0 +1,83 @@
+namespace automedia.encode
+
+pub struct Job {
+    format: str
+    output: str
+    width: u64
+    height: u64
+    fps: u64
+    quality: u64 = 80
+    alpha: bool = false
+    audio: str = ""
+}
+
+pub struct Error { message: str }
+
+fn args(mut cmd: std.sys.Command, values: Vec<str>) {
+    for value in values { std.sys.arg(mut cmd,value) }
+}
+
+fn level(mut cmd: std.sys.Command, job: Job) {
+    let blocks = ((job.width+15)/16)*((job.height+15)/16)
+    let rate = blocks*job.fps
+    let levels: Vec<(u64,u64,str,str,str)> = [(8192,245760,"4.1","62500000","78125000"),(8704,522240,"4.2","62500000","78125000"),
+                (36864,983040,"5.1","300000000","300000000"),(36864,2073600,"5.2","300000000","300000000")]
+    for row in levels {
+        if blocks <= row.0 && rate <= row.1 {
+            args(mut cmd,["-level:v",row.2.clone(),"-maxrate",row.3.clone(),"-bufsize",row.4.clone()])
+            return
+        }
+    }
+}
+
+pub fn command(executable: str, job: Job) -> std.sys.Command fails { Error } {
+    let q = job.quality
+    if q<1 || q>100 || job.fps<1 || job.fps>240 { fail Error { message: "invalid export parameters" } }
+    let video = job.format=="mp4" || job.format=="webm"
+    let images = video || job.format=="gif" || job.format=="webp"
+    if video && (job.width%2!=0 || job.height%2!=0) { fail Error { message: "video requires even dimensions" } }
+    if job.format=="mp4" && job.alpha { fail Error { message: "MP4 requires an opaque background" } }
+    let cmd = std.sys.command(executable)
+    args(mut cmd,["-hide_banner","-loglevel","error","-nostdin","-y","-filter_threads","2"])
+    if images {
+        let decoder = if video && !job.alpha { "mjpeg" } else { "png" }
+        args(mut cmd,["-f","image2pipe","-framerate","${job.fps}","-threads","2","-c:v",decoder,"-i","pipe:0"])
+    }
+    if !job.audio.is_empty() {
+        args(mut cmd,["-protocol_whitelist","file","-i",job.audio.clone()])
+    } else if !images { fail Error { message: "no audible tracks" } }
+    if video {
+        let pix = if job.alpha { "yuva420p" } else { "yuv420p" }
+        let filter = if job.alpha { "scale=out_color_matrix=bt709:out_range=tv,format=yuva420p" }
+                     else { "colorspace=ispace=bt470bg:irange=pc:iprimaries=bt709:itrc=bt709:space=bt709:range=tv:primaries=bt709:trc=bt709:format=yuv420p" }
+        args(mut cmd,["-map","0:v:0","-vf",filter,"-pix_fmt",pix,"-color_range","tv","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709","-g","${2*job.fps}","-threads","4"])
+        if !job.audio.is_empty() { args(mut cmd,["-map","1:a:0"]) }
+    }
+    match job.format {
+        "mp4" => {
+            // Keep the software path even when hardware encoding is available.
+            let crf = if q<=80 { 38-((q-1)*24+39)/79 } else { 14-((q-80)*6+9)/20 }
+            args(mut cmd,["-c:v","libx264","-preset","veryfast","-x264-params","aq-mode=0","-profile:v","high","-crf","$crf","-bf","2","-movflags","+faststart","-c:a","aac","-b:a","192k"])
+            level(mut cmd,job)
+        }
+        "webm" => {
+            let crf = 40-((q-1)*25+49)/99
+            args(mut cmd,["-c:v","libvpx-vp9","-b:v","0","-crf","$crf","-deadline","realtime","-cpu-used","5","-row-mt","1","-auto-alt-ref","0","-c:a","libopus","-b:a","160k"])
+        }
+        "webp" => args(mut cmd,["-c:v","libwebp","-pix_fmt","bgra","-lossless","1","-quality","$q","-loop","0"])
+        "gif" => args(mut cmd,["-vf","format=rgba,split[a][b];[a]palettegen=stats_mode=single:reserve_transparent=1[p];[b][p]paletteuse=new=1:alpha_threshold=128","-gifflags","-offsetting-transdiff","-loop","0"])
+        "mp3" => args(mut cmd,["-c:a","libmp3lame","-b:a","${64000+((q-1)*256000+49)/99}"])
+        "ogg" => args(mut cmd,["-c:a","libvorbis","-q:a","${(q-1).to_f64()*10.0/99.0}"])
+        "wav" => args(mut cmd,["-c:a","pcm_s16le"])
+        _ => fail Error { message: "unknown encoder" }
+    }
+    if !job.audio.is_empty() { args(mut cmd,["-ar","48000","-ac","2"]) }
+    args(mut cmd,["-f",job.format.clone(),job.output.clone()])
+    cmd
+}
+
+pub fn finish(move child: std.sys.IoChild) needs { std.sys.Process } fails { Error, std.sys.IoError } {
+    let result = std.sys.IoChild.close(move child)?
+    if !(result.status is .Code(0)) { fail Error { message: result.stderr.clone() } }
+}
+

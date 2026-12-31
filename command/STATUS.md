@@ -36,3 +36,52 @@ a saturated farm or a real export. On Windows x86-64 the same Blood probe
 captured four 800×600 transparent frames, including a backwards seek.
 The last marker read (6,128,239,128) for frame 5 and the outer corner was clear.
 
+
+## Encoding
+
+```sh
+(cd command && blood build automedia.codec_probe.main -o ../out/encode)
+python3 command/tests/codec-bundle.py linux out
+python3 command/tests/codecs.py out/frames out/encode out/ffmpeg out
+```
+
+The proof invokes a private executable by path and streams compressed frames
+over stdin. The build tool extracts only the executable and notice from a
+digest-pinned imageio-ffmpeg 0.6.0 archive. No Python, Node or system FFmpeg is
+involved in the encoder itself. The comparison harness needs Python and Node.
+Use `windows` for the Windows bundle. These are local test builds only.
+Before distributing, provide the corresponding sources and license notices
+for the specific GPL builds. The executable reports GPL v3 or later on Linux.
+Linux x86-64 FFmpeg 7.0.2 adds 79,826,272 bytes. Windows x64 FFmpeg 7.1 adds
+87,638,016 bytes. The cost is shared by the following codecs.
+
+| File | Implementation | Tradeoff |
+|---|---|---|
+| PNG | Chromium PNG | Lossless, including alpha. One screenshot, no codec process. |
+| GIF | FFmpeg palettegen, paletteuse, GIF | Per-frame palettes cost CPU. Alpha threshold 128. Colours can differ from modern-gif. |
+| WebP | libwebp (BSD) | Lossless BGRA. Full replacement frames use more bytes than deltas. Blood sets frame delays and disables blending. |
+| MP4 | x264 (GPL), FFmpeg AAC | Software CPU time and larger files for cleaner fades. No GPU fallback. |
+| WebM | libvpx VP9 (BSD), libopus (BSD) | CPU encoding. Alpha adds another plane. |
+| MP3 | LAME (LGPL) | Lossy. Bitrate rounded to a supported MP3 rate. |
+| WAV | FFmpeg stereo PCM s16 | Uncompressed, 192,000 audio bytes per second. |
+| OGG | libvorbis (BSD) | Variable bitrate. Quality 1–100 maps to Vorbis quality 0–10. |
+
+At 960×540, 30 fps, one second and quality 80 on Linux, all 30 WebP frames
+matched the source pixels and GIF alpha masks matched thresholded PNGs.
+Both had the intended 1,000 ms total and individual delays. Decoding WebM
+with libvpx preserved the clear and half-alpha markers. The 48 kHz stereo
+click peaked at sample 38 or 39 in every audio stream. WAV, MP3 and WebM
+decoded to 48,000 samples per channel. Ogg decoded to 47,872 and MP4 to
+48,128. This comparison measures codec delay and padding, not mix parity.
+Windows also encoded all formats, decoded the video and audio outputs, checked
+VP9 alpha, and counted WebP animation frames.
+
+The comparison produces `out/fades.png` with enlarged crops from frames
+4, 13 and 26. Luma RMSE against the source JPEG over the type area across
+all 30 frames was 0.908 for the current NVENC path, 1.965 for the current
+software path and 1.024 for the new software settings. Worst frame RMSE
+was 1.083, 3.154 and 1.459 respectively. The current software encode showed
+noise in the bright letters. With adaptive quantization off and CRF 14 at
+quality 80 the letters looked cleaner. The test MP4 grew from 22,104 bytes
+at CRF 20 to 55,609 bytes with audio. This synthetic example did not reproduce
+a clear NVENC defect. A real failing composition still needs checking.
