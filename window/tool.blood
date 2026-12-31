@@ -105,7 +105,7 @@ struct Auto {
     typed: str = ""                      // the letters of the word that may be on its way
     typed_from: Option<Before> = .None
     said_key: u64 = 0                    // when S opened the box to say something in
-    words_at: u64 = 0                    // the last letter that came before the box had the keyboard
+    words_at: u64 = 0                    // S, or the last letter that came before the box had the keyboard
     was: std.json.Value = .Null                    // how the window was when it closed the last time
     draft: Option<Draft> = .None
     pull: Option<Pull> = .None
@@ -352,7 +352,7 @@ impl auto.look.Tool for Auto {
                 else if id == V_GROUND || id >= KNOB { t.colors(mut k,id,text) }
                 else { t.draft = .Some(Draft { id, text }) }
             }
-            .Edit { id: _, edit } => { if t.saying is .None { if edit is .Put { text: _ } { t.begins(mut k) } }; if t.saying is .Some(s) { t.words_at = if k.has_focus(ask_id()) { 0 } else { k.pressed_at }; let enter = edit is .Enter; let q = s.clone()
+            .Edit { id: _, edit } => { if t.saying is .None { if edit is .Put { text: _ } { t.begins(mut k) } }; if t.saying is .Some(s) { let enter = edit is .Enter; let q = s.clone()
                 // "slower": the S that opened the box was the first letter of a word
                 if t.said_key != 0 { if edit is .Put { text } { if k.pressed_at-t.said_key < AT_ONCE && text.len() == 1 && text.byte(0) >= 97 && text.byte(0) <= 122 && q.text.is_empty() { q.text = words_put(mut k,"s") } }; t.said_key = 0 }
                 let _ = q.text.edit(mut k,WORDS,edit); t.saying = .Some(q); if enter { t.run(mut k,SEND) } } }
@@ -402,11 +402,11 @@ fn Auto.begins(mut t: Auto, mut k: auto.look.Look) {
     t.typed = ""; t.says(mut k,.None); if first != "" { if t.saying is .Some(s) { let q = s.clone(); q.text = words_put(mut k,"${q.text.text}$first"); t.saying = .Some(q) } }
 }
 
-/// Someone types faster than the window draws: the box is open and hasn't got the keyboard yet, so this key is a letter of theirs.
+/// S opened the box, and the window hasn't drawn it yet: this key is the next letter of a word that begins with S.
 fn Auto.keeps_typing(mut t: Auto, mut k: auto.look.Look, id: u32) -> bool {
-    if t.saying is .None || t.words_at == 0 || k.has_focus(ask_id()) || k.pressed_at-t.words_at >= RUN { return false }
+    if t.saying is .None || k.has_focus(ask_id()) || k.pressed_at-t.words_at >= AT_ONCE { return false }
     let key = k.command(id).key; let one = if key == "Space" { " " } else if key.starts_with("Shift ") && key.len() == 7 { key[6..7].clone() } else if key.len() == 1 { std.text.ascii_lower_str(key) } else { return false }
-    t.on(mut k,.Edit { id: WORDS, edit: .Put { text: one } }); true
+    t.words_at = k.pressed_at; t.on(mut k,.Edit { id: WORDS, edit: .Put { text: one } }); true
 }
 fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
     if k.by_key { if !t.wall { if t.keeps_typing(mut k,id) { return }; t.lettered(k,id) } }
