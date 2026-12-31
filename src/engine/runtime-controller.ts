@@ -478,8 +478,8 @@ export const controllerSource = String.raw`
   }
 
   // Text measured before its font arrives uses the fallback font's metrics.
-  // A block is display: none until its first seek, so it requests its fonts
-  // only then. Laying out first makes it request them now.
+  // A block is display: none while it is not active, so text it added since
+  // requests its fonts only now. Laying out first makes it request them.
   async function waitForFonts() {
     void document.documentElement.offsetWidth;
     if (document.fonts.status !== "loading") return;
@@ -495,8 +495,8 @@ export const controllerSource = String.raw`
       await new Promise((resolve) => window.setTimeout(resolve, 16));
     }
     await new Promise((resolve) => window.setTimeout(resolve, 0));
-    // Wait for a paint, but a block that is not active yet is display: none
-    // and never gets animation frames. Without the timer its ready() hangs
+    // Wait for a paint, but a block that is not shown may never get
+    // animation frames. Without the timer its ready() hangs
     // and the compositor stalls on its 5 s nested-runtime timeout.
     await new Promise((resolve) => {
       window.requestAnimationFrame(() => resolve());

@@ -30,6 +30,8 @@ export function compositorHtml(composition: Composition, media: MediaDocument): 
       .image-layer, .video-layer { width: 100%; height: 100%; object-fit: contain; }
       .block-frame[data-active="true"], .image-layer[data-active="true"], .video-layer[data-active="true"] { display: block; }
       .music-frame[data-active="true"] { display: block; opacity: 0; pointer-events: none; }
+      /* Until the first seek, so a block's script can measure its layout as it runs. */
+      .block-frame:not([data-active]) { display: block; visibility: hidden; }
     </style>
   </head>
   <body>

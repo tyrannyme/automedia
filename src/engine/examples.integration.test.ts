@@ -1,3 +1,4 @@
+import { writeSpec } from "./examples/common.ts";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
@@ -676,8 +677,8 @@ runtimeDescribe("composition examples runtime proofs", () => {
       const page = await browser.newPage({
         viewport: { width: composition.width, height: composition.height },
       });
-      // Electron's Chromium runs no animation frames for a display: none
-      // iframe; headless Chromium still does. Reproduce Electron here.
+      // Electron's Chromium may run no animation frames for an iframe that
+      // isn't shown; headless Chromium still does. Reproduce Electron here.
       await page.addInitScript({
         content: `if (window.frameElement?.classList.contains("block-frame")) {
           window.requestAnimationFrame = () => 0;
@@ -694,10 +695,37 @@ runtimeDescribe("composition examples runtime proofs", () => {
       // Readiness used to wait out the 5 s nested-runtime timeout here, which
       // delayed the editor's first Play.
       const blockHidden = await page.evaluate(
-        `[...document.querySelectorAll(".block-frame")].some((frame) => getComputedStyle(frame).display === "none")`,
+        `[...document.querySelectorAll(".block-frame")].some((frame) => getComputedStyle(frame).visibility === "hidden")`,
       );
       expect(blockHidden).toBe(true);
       expect(readyMs).toBeLessThan(1500);
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
+
+  it("lays a block out before its script runs", async () => {
+    const composition = await writeSpec(context.store, {
+      name: "Measured",
+      description: "",
+      settings: { width: 320, height: 180, fps: 10, durationSeconds: 1 },
+      body: '<div id="sheet"></div>',
+      css: "",
+      js: `const sheet = document.querySelector("#sheet");
+sheet.insertAdjacentHTML("beforeend", '<svg><text font-size="40">Hello</text></svg>');
+const text = sheet.querySelector("text");
+window.measured = [text.getBBox().width, text.getComputedTextLength(), text.getBoundingClientRect().width];`,
+    });
+    // A clip that starts later is hidden at time zero, and measures all the same.
+    const [track] = (await context.store.getMedia(composition.id)).tracks;
+    if (!track) throw new Error("no block");
+    await context.store.putTrack(composition.id, { ...track, start: 0.5, duration: 0.5 });
+    const { browser, page } = await openPage(composition);
+    try {
+      const block = page.frames().find((frame) => frame.url().includes("/blocks/"));
+      const widths = await block?.evaluate<number[]>("window.measured");
+      expect(widths).toHaveLength(3);
+      for (const width of widths ?? []) expect(width).toBeGreaterThan(50);
     } finally {
       await browser.close();
     }
