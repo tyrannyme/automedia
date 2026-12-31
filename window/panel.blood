@@ -240,22 +240,18 @@ fn Auto.begins_on(mut t: Auto, mut k: auto.look.Look) -> bool {
 }
 /// One button and one place, from the press to the file. What can be done now stands beside it: Stop, Show it, Try again.
 fn Auto.maker(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, o: Open, w: f32) {
-    let now = t.making(o); let beside = 74.0f32; let wide = w-20.0-beside-6.0; let share: f32 = 0.0; let text = ""; let act: (str,u32) = ("",0); let sign = auto.look.icon.NONE; let why = ""
+    let now = t.making(o); let share: Option<f32> = .None; let text = ""; let act: (str,u32) = ("",0); let sign = auto.look.icon.NONE; let why = ""; let kind = called(t.format)
     match now {
-        .Ready => text = "Make the ${called(t.format)}"
+        .Ready => text = "Make the $kind"
         .Begins { .. } => text = "Starting…"
-        .Runs { job } => { share = if job.frame > 0 { job.share() } else { 0.0 }; text = if job.phase == "queued" { if job.goes_on { "Goes on in a moment" } else { "Waits for its turn" } } else if job.frame > 0 && job.frames > 0 { "Making the ${called(job.format)}, ${job.frame*100/job.frames} %" } else { "Making the ${called(job.format)}…" }; act = ("Stop",STOP) }
-        .Done { job } => { share = 1.0; text = file_of(job.path); sign = auto.look.icon.CHECK; act = ("Show it",SHOW_LAST); if job.saved != "" { why = "The copy is “${file_of(job.saved)}”, because the other name was taken." } }
+        .Runs { job } => { share = .Some(if job.frame > 0 { job.share() } else { 0.0 }); kind = called(job.format); text = if job.phase == "queued" { if job.goes_on { "Goes on in a moment" } else { "Waits for its turn" } } else if job.frame > 0 && job.frames > 0 { "Making the $kind, ${job.frame*100/job.frames} %" } else { "Making the $kind…" }; act = ("Stop",STOP) }
+        .Done { job } => { text = file_of(job.path); sign = auto.look.icon.CHECK; act = ("Show it",SHOW_LAST); if job.saved != "" { why = "The copy is “${file_of(job.saved)}”, because the other name was taken." } }
         .Failed { job } => { text = "It didn’t work"; act = ("Try again",MAKE); why = plain_line(job.error) }
     }
-    let idle = now is .Ready; let q = auto.look.glide(mut v,k,"busy",if idle { 0.0 } else { 1.0 }); let far = auto.look.glide(mut v,k,"far",share); let ink = if q < 0.5 { auto.look.color.on_answer() } else { auto.look.color.text() }
-    let fill = auto.look.glide(mut v,k,"fill",if now is .Runs { .. } { 1.0 } else { 0.0 }); let ground = ui.Color.mix_srgb(auto.look.color.answer(),auto.look.color.button(),q); let off = idle && (t.format == "" || no_way(o,t.format) != "")
+    let idle = now is .Ready; let off = idle && (t.format == "" || no_way(o,t.format) != ""); let names: Vec<str> = ["Make the $kind","Goes on in a moment","Waits for its turn","Making the $kind, 100 %"]
+    let room: f32 = 0.0; for n in names { room = std.num.max<f32>(room,v.measure_text(n,auto.look.font(auto.look.type.STRONG))) }; if now is .Done { .. } { text = auto.look.ends(mut v,text,auto.look.type.STRONG,room) }
     v.row("b",ui.Box { h: .Fixed(34.0), align: .Center, gap: 6.0, pad: ui.Insets { left: 10.0 } }) { mut v =>
-        auto.look.press(mut v,k,"make",ui.Box { w: .Fixed(wide), h: .Fixed(auto.look.size.BUTTON), align: .Center, justify: .Center, gap: 6.0, pad: ui.Insets.xy(8.0,0.0) },auto.look.Face { ground: .Some(ground), over: .Some(if idle { auto.look.color.answer_over() } else { ground }), radii: ui.CornerRadii.new(auto.look.corner.TOOL,auto.look.corner.TOOL,auto.look.corner.TOOL,auto.look.corner.TOOL) },auto.look.Does { what: if idle { .Run { id: MAKE } } else { .Base { act: .Nothing } }, off }) { mut v =>
-            if far > 0.0 && fill > 0.0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0,0.0,std.num.max<f32>(6.0,std.f32.round(wide*far)),auto.look.size.BUTTON), fill: auto.look.color.text().with_alpha(0.16*fill), radius: auto.look.corner.TOOL }) }
-            let room = wide-16.0; if sign.ink != 0 { auto.look.icon(mut v,"i",sign,auto.look.size.ICON_ROW,ink); room -= 22.0 }
-            auto.look.words(mut v,"t",auto.look.ends(mut v,text,auto.look.type.STRONG,room),auto.look.type.STRONG,ink)
-        }
+        auto.look.button(mut v,k,"make",text,idle,auto.look.Does { what: if idle { .Run { id: MAKE } } else { .Base { act: .Nothing } }, off },names,sign,auto.look.size.BUTTON,false,share)
         if act.1 != 0 { auto.look.button(mut v,k,"act",act.0,false,auto.look.Does { what: .Run { id: act.1 } },["Stop","Show it","Try again"]) }
     }
     if why != "" { v.col("why",ui.Box { h: .Hug, pad: ui.Insets { left: 10.0, right: 10.0, bottom: 4.0 } }) { mut v => let _ = auto.look.lines(mut v,"t",why,auto.look.type.NOTE,auto.look.color.soft(),w-20.0,5) } }

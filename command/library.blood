@@ -32,6 +32,9 @@ pub struct Store {
     looks_at: Option<(str,str)> = .None      // the composition a window has open, and the print of its files
     wanted: Vec<str> = []        // pictures for the wall that somebody looks at now: they are drawn first
     wanted_large: Vec<str> = []  // of these somebody sees a picture bigger than the small one is
+    book: str = ""               // where the projects of all the tools on this computer have their names
+    book_seen: u64 = 0           // how that file was when it was looked at last
+    merges: Vec<auto.projects.Undo> = []     // what it takes to part them again
     picture: str = ""            // goes along with the answer that is being made
 }
 
@@ -188,7 +191,7 @@ pub fn run(mut store: Store, name: str, input: str) -> str
         stage(mut edit,".order.json","${std.json.encode_pretty(list)}\n")?
         publish(mut store,edit,doc,"create_composition","{\"name\":${std.json.encode(title)}}")?
         settles(mut store,id,title,req.opt_str("project")?)?
-        let made = get(root,id)?; let answer = homed(told(root,made),projects_of(root),id)
+        let made = get(root,id)?; let answer = homed(told(root,made),projects_of(store),id)
         // nobody has to say it, but an agent that didn't is asked once
         return if made.kind is .None { "${answer[0..answer.len()-1]},\"next\":\"Say what it is meant to be: update_settings with kind image, film or sound.\"}" } else { answer }
     }
@@ -196,7 +199,7 @@ pub fn run(mut store: Store, name: str, input: str) -> str
         let only = req.str_or("compositionId","")?
         let ids: Vec<str> = if only.is_empty() { order(root)?.ids } else { [only.clone()] }
         let rows: Vec<str> = []
-        let homes = projects_of(root)
+        let homes = projects_of(store)
         for id in ids {
             let doc = try { load_document(root,id)? } catch { _ => { if only.is_empty() { continue }; fail automedia.engine.Failed { code:"not_found",message:"composition $id does not exist" } } }
             let claim = std.json.encode(lease(store,id))
@@ -239,7 +242,7 @@ pub fn run(mut store: Store, name: str, input: str) -> str
             names.sort()
             std.json.encode(names)
         }
-        "getComposition" => homed(told(root,doc),projects_of(root),id)
+        "getComposition" => homed(told(root,doc),projects_of(store),id)
         "getActivity" => std.json.encode(activity(root,id)?)
         "claimComposition" | "releaseComposition" => {
             let holder = req.field("holder")?.as_str()?

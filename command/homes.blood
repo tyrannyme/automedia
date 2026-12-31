@@ -1,33 +1,43 @@
-// Projects: which compositions belong together. Each has one home or none. All of it lies in one file beside the compositions, so
-// nothing of a composition changes when it moves. Who put it there counts: what the person did stays, whatever an agent or a name says.
+// Projects: which compositions belong together. Each has one home or none. The names are shared by all the Auto tools on a computer
+// (auto.projects); here lies only which composition is in which, in one file beside them, so nothing of a composition changes when it
+// moves. Who put it there counts: what the person did stays, whatever an agent or a name says.
 namespace automedia.library
 
-@derive(std.Json, Eq)
-pub struct Project { id: str, name: str, by: str = "name" }
 /// Where a composition belongs. No project at all is said too: then nothing puts it into one by itself.
 @derive(std.Json, Eq)
 pub struct Home { id: str, project: str = "", by: str = "name" }
+/// `sorted`: they were sorted by their names once. `apart`: the projects that were taken apart here. Other tools may still have them.
 @derive(std.Json)
-pub struct Projects { sorted: bool = false, projects: Vec<Project> = [], homes: Vec<Home> = [] }
+struct Homes { sorted: bool = false, homes: Vec<Home> = [], apart: Vec<str> = [] }
+pub struct Projects { at: Homes, book: auto.projects.Book }
 
 /// One step, and turned round the way back. None is for one that isn't there.
 @derive(std.Json)
 struct HomeTurn { id: str, from: Option<Home>, to: Option<Home> }
+@derive(std.Json, Eq)
+struct Named { name: str, by: str }
 @derive(std.Json)
-struct ProjectTurn { id: str, from: Option<Project>, to: Option<Project> }
+struct NameTurn { id: str, from: Option<Named>, to: Option<Named> }
 @derive(std.Json)
-struct Step { projects: Vec<ProjectTurn> = [], homes: Vec<HomeTurn> = [] }
+struct ApartTurn { id: str, from: bool, to: bool }
+/// `merged` is the number of a merge the engine remembers, or 0.
+@derive(std.Json)
+struct Step { projects: Vec<NameTurn> = [], homes: Vec<HomeTurn> = [], apart: Vec<ApartTurn> = [], merged: u64 = 0 }
 
 const NAME_LONG: u64 = 64
 const NOBODY: [str; 4] = ["No project","All compositions","Waiting for you","Projects"]
 
-pub fn projects_of(root: str) -> Projects needs { std.sys.Fs } { std.json.decode<Projects>(std.sys.Fs.read_text("$root/.projects.json") ?? "") ?? Projects {} }
-fn Projects.project(p: Projects, id: str) -> Option<Project> { for x in p.projects { if x.id == id { return .Some(x.clone()) } }; .None }
-fn Projects.home(p: Projects, id: str) -> Option<Home> { for x in p.homes { if x.id == id { return .Some(x.clone()) } }; .None }
-/// The project a composition is in now, as its id and its name.
-pub fn Projects.of(p: Projects, id: str) -> Option<Project> { if p.home(id) is .Some(h) { p.project(h.project) } else { .None } }
-fn Projects.named(p: Projects, name: str) -> Option<Project> { for x in p.projects { if std.text.lower(x.name) == std.text.lower(name) { return .Some(x.clone()) } }; .None }
-fn Projects.puts(mut p: Projects, id: str, project: str, by: str) {
+pub fn projects_of(store: Store) -> Projects needs { std.sys.Fs } {
+    // a list of names that can't be read is no list; writing to it fails, so nothing in it gets lost
+    let book = try { auto.projects.read(store.book)? } catch { _ => auto.projects.Book {} }
+    Projects { at: std.json.decode<Homes>(std.sys.Fs.read_text("${store.root}/.projects.json") ?? "") ?? Homes {}, book }
+}
+fn Homes.home(p: Homes, id: str) -> Option<Home> { for x in p.homes { if x.id == id { return .Some(x.clone()) } }; .None }
+/// The project a composition is in now. One that is gone is none.
+pub fn Projects.of(p: Projects, id: str) -> Option<auto.projects.Project> { if p.at.home(id) is .Some(h) { p.project(h.project) } else { .None } }
+fn Projects.project(p: Projects, id: str) -> Option<auto.projects.Project> { if id == "" { .None } else { p.book.resolve(id) } }
+fn Homes.puts(mut p: Homes, id: str, project: str, by: str) {
+    p.apart.retain { x => x != project }
     for i in 0..p.homes.len() { if p.homes[i].id == id { p.homes[i] = Home { id: id.clone(), project: project.clone(), by: by.clone() }; return } }
     p.homes.push(Home { id: id.clone(), project: project.clone(), by: by.clone() })
 }
@@ -35,41 +45,69 @@ fn Projects.puts(mut p: Projects, id: str, project: str, by: str) {
 fn Projects.free(p: Projects, name: str, but: str) -> str fails { automedia.engine.Failed } {
     let n = name.trim().clone(); if n == "" { fail wrong("a project needs a name") }; if n.len() > NAME_LONG { fail wrong("the name is longer than $NAME_LONG bytes") }
     for x in NOBODY { if std.text.lower(x) == std.text.lower(n) { fail wrong("a project can't be called $n") } }
-    if p.named(n) is .Some(x) { if x.id != but { fail conflict("There is a project called ${x.name} already") } }; n
+    if p.book.resolve(n) is .Some(x) { if x.id != but { fail conflict("There is a project called ${x.name} already") } }; n
 }
-fn Projects.makes(mut p: Projects, name: str, by: str) -> str needs { std.sys.Random } fails { automedia.engine.Failed, std.os.Errno } {
-    let n = p.free(name,"")?; let id = "p${std.enc.hex_str(std.sys.Random.bytes(6)?)}"; p.projects.push(Project { id: id.clone(), name: n, by: by.clone() }); id
+/// What went wrong with the shared list of names, in words.
+fn no_book(store: Store, e: auto.projects.Error) -> automedia.engine.Failed {
+    match e {
+        .Missing => missing("This project is gone"), .Taken => conflict("There is a project of this name already")
+        .Changed => conflict("The projects on this computer changed since. This can't be taken back.")
+        _ => automedia.engine.Failed { code: "internal", message: "The list of projects can't be read or written: ${store.book}" }
+    }
+}
+fn makes(store: Store, name: str, by: str, id: str = "") -> auto.projects.Project needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { automedia.engine.Failed } {
+    try { auto.projects.set(store.book,name,"",by,id)? } catch { e => fail no_book(store,e) }
+}
+fn names(store: Store, id: str, name: str, by: str) needs { std.sys.Fs } fails { automedia.engine.Failed } { try { let _ = auto.projects.rename(store.book,id,name,by)? } catch { e => fail no_book(store,e) } }
+/// The project of this name or ID, made if there is none.
+fn asked_for(mut p: Projects, store: Store, name: str, by: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { automedia.engine.Failed } {
+    if name.trim() == "" { return "" }; if p.book.resolve(name) is .Some(x) { return x.id.clone() }
+    let n = p.free(name,"")?; let made = makes(store,n,by)?; p.book = projects_of(store).book; made.id.clone()
 }
 /// A composition with its project's name, for agents.
 pub fn homed(row: str, p: Projects, id: str) -> str { if p.of(id) is .Some(x) { "${row[0..row.len()-1]},\"project\":${std.json.encode(x.name)}}" } else { row.clone() } }
 
 /// What is different between the two.
-fn step_of(a: Projects, b: Projects) -> Step {
-    let s = Step {}
-    for x in b.projects { let was = a.project(x.id); if was != .Some(x.clone()) { s.projects.push(ProjectTurn { id: x.id.clone(), from: was, to: .Some(x.clone()) }) } }
-    for x in a.projects { if b.project(x.id) is .None { s.projects.push(ProjectTurn { id: x.id.clone(), from: .Some(x.clone()), to: .None }) } }
+fn Step.sees(mut s: Step, a: Homes, b: Homes) {
     let old = Map.new<str,Home>(); for h in a.homes { old.insert(h.id.clone(),h.clone()) }; let new = Map.new<str,Home>(); for h in b.homes { new.insert(h.id.clone(),h.clone()) }
     for h in b.homes { let was = old.get_cloned(h.id); if was != .Some(h.clone()) { s.homes.push(HomeTurn { id: h.id.clone(), from: was, to: .Some(h.clone()) }) } }
     for h in a.homes { if !new.contains_str(h.id) { s.homes.push(HomeTurn { id: h.id.clone(), from: .Some(h.clone()), to: .None }) } }
-    s
+    for x in a.apart { if !b.apart.contains(x) { s.apart.push(ApartTurn { id: x.clone(), from: true, to: false }) } }; for x in b.apart { if !a.apart.contains(x) { s.apart.push(ApartTurn { id: x.clone(), from: false, to: true }) } }
 }
 /// Takes a step, but only where everything still is as it was then. Says how much it left alone.
-fn Projects.turns(mut p: Projects, s: Step) -> u64 {
+fn Homes.turns(mut p: Homes, s: Step) -> u64 {
     let left = 0u64
-    for t in s.projects {
-        let now = p.project(t.id); if now == t.to { continue }; if now != t.from { left += 1; continue }
-        if t.to is .Some(x) { let at = p.projects.find_index { q => q.id == t.id }; if at is .Some(i) { p.projects[i] = x.clone() } else { p.projects.push(x.clone()) } } else { p.projects.retain { q => q.id != t.id } }
-    }
     for t in s.homes {
         let now = p.home(t.id); if now == t.to { continue }; if now != t.from { left += 1; continue }
         if t.to is .Some(x) { p.puts(x.id,x.project,x.by) } else { p.homes.retain { q => q.id != t.id } }
     }
+    for t in s.apart { p.apart.retain { q => q != t.id }; if t.to { p.apart.push(t.id.clone()) } }
     left
 }
-fn keep_projects(mut store: Store, p: Projects) needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.write_durable("${store.root}/.projects.json","${std.json.encode_pretty(p)}\n",.Ordered)?
-    store.events.push("{\"type\":\"projects\"}")
+/// The same for the names. A project that was made in this step goes again, as long as nobody made more of it.
+fn turns_names(mut store: Store, s: Step) -> u64 needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { automedia.engine.Failed } {
+    let left = 0u64
+    if s.merged > 0 {
+        if s.merged > store.merges.len() { fail no_book(store,.Changed) }
+        store.merges[s.merged-1] = try { auto.projects.undo(store.book,store.merges[s.merged-1].clone())? } catch { e => fail no_book(store,e) }
+    }
+    for t in s.projects {
+        let now = projects_of(store).project(t.id)
+        match (t.from,t.to) {
+            (.None,.Some(x)) => if now is .None { let _ = makes(store,x.name,x.by,t.id)? }
+            (.Some(x),.None) => if now is .Some(q) { if q.name == x.name && q.folders.is_empty() && q.aliases.is_empty() { try { let _ = auto.projects.remove(store.book,t.id)? } catch { e => fail no_book(store,e) } } else { left += 1 } }
+            (.Some(a),.Some(b)) => if now is .Some(q) { if q.name == a.name { names(store,t.id,b.name,b.by)? } else if q.name != b.name { left += 1 } } else { left += 1 }
+            _ => ()
+        }
+    }
+    left
 }
+fn keep_projects(mut store: Store, p: Homes) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_durable("${store.root}/.projects.json","${std.json.encode_pretty(p)}\n",.Ordered)?
+    store.book_seen = auto.projects.stamp(store.book) ?? 0; store.events.push("{\"type\":\"projects\"}")
+}
+/// Another tool renamed one, or made one: who listens hears of it.
+pub fn looks_at_book(mut store: Store) needs { std.sys.Fs } { let now = auto.projects.stamp(store.book) ?? 0; if now != store.book_seen { store.book_seen = now; store.events.push("{\"type\":\"projects\"}") } }
 
 // ---- What the names say ----
 
@@ -97,8 +135,8 @@ fn begins(title: str, names: Vec<str>) -> Option<u64> {
     }
     best
 }
-/// The project the name of a new composition speaks of, if there is one already.
-fn Projects.speaks(p: Projects, title: str) -> str { let l: Vec<str> = []; for x in p.projects { l.push(x.name.clone()) }; if begins(title,l) is .Some(i) { p.projects[i].id.clone() } else { "" } }
+/// The project the name of a new composition speaks of, if there is one already. One that was taken apart here doesn't come back by itself.
+fn Projects.speaks(p: Projects, title: str) -> str { let l: Vec<str> = []; let ids: Vec<str> = []; for x in p.book.list() { if !p.at.apart.contains(x.id) { l.push(x.name.clone()); ids.push(x.id.clone()) } }; if begins(title,l) is .Some(i) { ids[i].clone() } else { "" } }
 
 struct Group { key: str, spelled: Vec<(str,u64)>, all: Vec<u64> }
 fn Group.name(g: Group) -> str { let best = ""; let most = 0u64; for (s,n) in g.spelled { if n > most { best = s.clone(); most = n } }; best }
@@ -139,14 +177,15 @@ fn grouped(titles: Vec<str>) -> Vec<Group> {
     result
 }
 /// Sorts what is there, once in the life of a library. What somebody placed already stays.
-fn sorts(mut p: Projects, all: Vec<(str,str)>) needs { std.sys.Random } fails { std.os.Errno } {
-    if p.sorted { return }; p.sorted = true
-    let loose: Vec<u64> = []; let titles: Vec<str> = []; for i in 0..all.len() { if p.home(all[i].0) is .None { loose.push(i); titles.push(all[i].1.clone()) } }
+fn sorts(mut p: Projects, mut s: Step, store: Store, all: Vec<(str,str)>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { automedia.engine.Failed } {
+    if p.at.sorted { return }; p.at.sorted = true
+    let loose: Vec<u64> = []; let titles: Vec<str> = []; for i in 0..all.len() { if p.at.home(all[i].0) is .None { loose.push(i); titles.push(all[i].1.clone()) } }
     for g in grouped(titles) {
-        let name = g.name(); let id = if p.named(name) is .Some(x) { x.id.clone() } else { p.makes(name,"name") ?? { continue } }
-        for i in g.all { p.puts(all[loose[i]].0,id,"name") }
+        let id = ""; if p.book.resolve(g.name()) is .Some(x) { id = x.id.clone() } else { let name = p.free(g.name(),"") ?? { continue }; let made = makes(store,name,"initial")?; s.projects.push(made_one(made)); id = made.id.clone() }
+        for i in g.all { p.at.puts(all[loose[i]].0,id,"name") }
     }
 }
+fn made_one(p: auto.projects.Project) -> NameTurn { NameTurn { id: p.id.clone(), from: .None, to: .Some(Named { name: p.name.clone(), by: p.by.clone() }) } }
 
 // ---- What can be done ----
 
@@ -154,79 +193,78 @@ fn titles_of(root: str) -> Vec<(str,str)> needs { std.sys.Fs } fails { std.sys.I
     let l: Vec<(str,str)> = []; for id in order(root)?.ids { let doc = get(root,id) ?? { continue }; l.push((id.clone(),doc.name.clone())) }; l
 }
 /// A new composition: into the project it was made for, or the one its name speaks of.
-fn settles(mut store: Store, id: str, title: str, project: Option<str>) needs { std.sys.Fs, std.sys.Random } fails { std.sys.IoError, automedia.engine.Failed, std.os.Errno } {
-    let p = projects_of(store.root)
-    if project is .Some(name) {
-        let at = if name.trim() == "" { "" } else if p.project(name) is .Some(x) { x.id.clone() } else if p.named(name.trim()) is .Some(x) { x.id.clone() } else { p.makes(name,"agent")? }
-        p.puts(id,at,"agent")
-    } else { let at = p.speaks(title); if at == "" { return }; p.puts(id,at,"name") }
-    keep_projects(mut store,p)?
+fn settles(mut store: Store, id: str, title: str, project: Option<str>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, automedia.engine.Failed } {
+    let p = projects_of(store)
+    if project is .Some(name) { let at = asked_for(mut p,store,name,"agent")?; p.at.puts(id,at,"agent") } else { let at = p.speaks(title); if at == "" { return }; p.at.puts(id,at,"name") }
+    keep_projects(mut store,p.at)?
 }
 /// A copy lives where the first one does.
-fn settles_beside(mut store: Store, id: str, first: str) needs { std.sys.Fs } fails { std.sys.IoError } { let p = projects_of(store.root); if p.home(first) is .Some(h) { p.puts(id,h.project,h.by); keep_projects(mut store,p)? } }
+fn settles_beside(mut store: Store, id: str, first: str) needs { std.sys.Fs } fails { std.sys.IoError } { let p = projects_of(store); if p.at.home(first) is .Some(h) { p.at.puts(id,h.project,h.by); keep_projects(mut store,p.at)? } }
 
 /// What agents can do: listProjects, setProject and renameProject.
-fn project_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { std.sys.Fs, std.sys.Random }
-    fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed, std.os.Errno } {
-    let root = store.root.clone(); let p = projects_of(root)
+fn project_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
+    let root = store.root.clone(); let p = projects_of(store)
     if name == "listProjects" {
         let counts = Map.new<str,u64>(); let none = 0u64
         for id in order(root)?.ids { if p.of(id) is .Some(x) { counts.insert(x.id.clone(),(counts.get_cloned(x.id) ?? 0)+1) } else { none += 1 } }
-        let rows: Vec<str> = []; for x in p.projects { rows.push("{\"name\":${std.json.encode(x.name)},\"compositions\":${counts.get_cloned(x.id) ?? 0}}") }
+        let rows: Vec<str> = []; for x in p.book.list() { if !p.at.apart.contains(x.id) { rows.push("{\"name\":${std.json.encode(x.name)},\"compositions\":${counts.get_cloned(x.id) ?? 0}}") } }
         return "{\"projects\":[${std.text.join(rows,",")}],\"withoutProject\":$none}"
     }
     let asked = req.bool_or("asked",false)?; let wants = req.field("project")?.decode<Option<str>>()? ?? ""
     if name == "renameProject" {
-        let .Some(x) = p.named(wants.trim()) else { fail missing("There is no project called $wants. list_projects has their names.") }
+        let .Some(x) = p.book.resolve(wants) else { fail missing("There is no project called $wants. list_projects has their names.") }
         if x.by == "person" && !asked { fail conflict("The person gave it this name. Ask them first, then send asked true.") }
-        let to = p.free(req.field("name")?.as_str()?,x.id)?
-        for i in 0..p.projects.len() { if p.projects[i].id == x.id { p.projects[i].name = to.clone(); p.projects[i].by = if asked { "person" } else { "agent" } } }
-        keep_projects(mut store,p)?; return "{\"project\":${std.json.encode(to)}}"
+        let to = p.free(req.field("name")?.as_str()?,x.id)?; names(store,x.id,to,if asked { "person" } else { "agent" })?
+        keep_projects(mut store,p.at)?; return "{\"project\":${std.json.encode(to)}}"
     }
     let ids = req.field("compositionIds")?.decode<Vec<str>>()?; if ids.is_empty() { fail wrong("compositionIds is empty") }
     for id in ids { let _ = get(root,id)? }
-    let held: Vec<str> = []; let go: Vec<str> = []; for id in ids { if p.home(id) is .Some(h) { if h.by == "person" && !asked { held.push(id.clone()); continue } }; go.push(id.clone()) }
+    let held: Vec<str> = []; let go: Vec<str> = []; for id in ids { if p.at.home(id) is .Some(h) { if h.by == "person" && !asked { held.push(id.clone()); continue } }; go.push(id.clone()) }
     if go.is_empty() { fail conflict("The person put ${if ids.len() == 1 { "it" } else { "all of them" }} where ${if ids.len() == 1 { "it is" } else { "they are" }}. Ask them first, then send asked true.") }
-    let at = if wants.trim() == "" { "" } else if p.named(wants.trim()) is .Some(x) { x.id.clone() } else { p.makes(wants,"agent")? }
-    for id in go { p.puts(id,at,if asked { "person" } else { "agent" }) }
-    keep_projects(mut store,p)?
+    let at = asked_for(mut p,store,wants,"agent")?
+    for id in go { p.at.puts(id,at,if asked { "person" } else { "agent" }) }
+    keep_projects(mut store,p.at)?
     let end = if held.is_empty() { "" } else { ",\"left\":${std.json.encode(held)},\"next\":\"The person put these where they are. Ask them first, then send asked true.\"" }
     let to = if p.project(at) is .Some(x) { std.json.encode(x.name) } else { "null" }
     "{\"project\":$to,\"moved\":${go.len()}$end}"
 }
 /// What the person does in the window. Each answer has the step, which turned round is the way back.
-fn homes_op(mut store: Store, req: std.json.Cursor) -> str needs { std.sys.Fs, std.sys.Random }
-    fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed, std.os.Errno } {
-    let root = store.root.clone(); let p = projects_of(root); let was = projects_of(root); let left = 0u64; let at = req.str_or("project","")?
-    let act = req.field("act")?.as_str()?; let ids: Vec<str> = if req.get_field("ids")? is .Some(l) { l.decode<Vec<str>>()? } else { [] }
-    if at != "" && p.project(at) is .None { fail missing("This project is gone") }
+fn homes_op(mut store: Store, req: std.json.Cursor) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
+    let p = projects_of(store); let was = p.at.clone(); let s = Step {}; let left = 0u64; let act = req.field("act")?.as_str()?
+    let ids: Vec<str> = if req.get_field("ids")? is .Some(l) { l.decode<Vec<str>>()? } else { [] }; let at = req.str_or("project","")?
+    if at != "" { if p.project(at) is .Some(x) { at = x.id.clone() } else { fail missing("This project is gone") } }
     match act {
-        "sort" => sorts(mut p,titles_of(root)?)?
-        "move" => { for id in ids { p.puts(id,at,PERSON) } }
-        "new" => { at = p.makes(req.field("name")?.as_str()?,PERSON)?; for id in ids { p.puts(id,at,PERSON) } }
-        "rename" => { let to = p.free(req.field("name")?.as_str()?,at)?; for i in 0..p.projects.len() { if p.projects[i].id == at { p.projects[i].name = to.clone(); p.projects[i].by = PERSON } } }
-        "merge" | "apart" => {
-            let to = if act == "merge" { req.field("into")?.as_str()? } else { "" }; if at == "" || to == at || (act == "merge" && p.project(to) is .None) { fail missing("This project is gone") }
-            for i in 0..p.homes.len() { if p.homes[i].project == at { p.homes[i].project = to.clone(); p.homes[i].by = PERSON } }; p.projects.retain { x => x.id != at }; at = to
+        "sort" => { let all = titles_of(store.root)?; sorts(mut p,mut s,store,all)? }
+        "move" => { for id in ids { p.at.puts(id,at,PERSON) } }
+        "new" => { let name = p.free(req.field("name")?.as_str()?,"")?; let made = makes(store,name,PERSON)?; s.projects.push(made_one(made)); at = made.id.clone(); for id in ids { p.at.puts(id,at,PERSON) } }
+        "rename" => { let .Some(x) = p.project(at) else { fail missing("This project is gone") }; let to = p.free(req.field("name")?.as_str()?,at)?; names(store,at,to,PERSON)?; s.projects.push(NameTurn { id: at.clone(), from: .Some(Named { name: x.name.clone(), by: x.by.clone() }), to: .Some(Named { name: to, by: PERSON }) }) }
+        // the two are one in every tool. Which composition is in which stays as it was: an ID that was merged leads to the other one
+        "merge" => {
+            let .Some(to) = p.project(req.field("into")?.as_str()?) else { fail missing("This project is gone") }; if at == "" || to.id == at { fail missing("This project is gone") }
+            for h in p.at.homes.clone() { if p.project(h.project) is .Some(x) { if x.id == at { p.at.puts(h.id,h.project,PERSON) } } }
+            store.merges.push(try { auto.projects.merge(store.book,at,to.id)? } catch { e => fail no_book(store,e) }); s.merged = store.merges.len(); at = to.id.clone()
         }
-        "turn" => { left = p.turns(req.field("step")?.decode<Step>()?) }
+        // only here: another tool may have things in it
+        "apart" => { if at == "" { fail missing("This project is gone") }; for h in p.at.homes.clone() { if p.project(h.project) is .Some(x) { if x.id == at { p.at.puts(h.id,"",PERSON) } } }; p.at.apart.push(at.clone()); at = "" }
+        "turn" => { let way = req.field("step")?.decode<Step>()?; left = turns_names(mut store,way)?; left += p.at.turns(way); s.projects = way.projects.clone(); s.merged = way.merged }
         _ => fail wrong("unknown act $act")
     }
-    keep_projects(mut store,p)?
-    "{\"project\":${std.json.encode(at)},\"left\":$left,\"step\":${std.json.encode(step_of(was,p))}}"
+    keep_projects(mut store,p.at)?; s.sees(was,p.at)
+    "{\"project\":${std.json.encode(at)},\"left\":$left,\"step\":${std.json.encode(s)}}"
 }
 
 test "names that begin alike belong together, and what is in doubt stays alone" {
     let l: Vec<str> = ["Lamp Post · icon","Lamp Post • banner","lamp post — a night","Lamp Oil · icon","Lamp Oil 1.2.0 · notes","Lamp Oil app icon","Lamp story","tidy-shelf","tidy-door","blue-hen flyer","blue-hen card","Copper · one","A quiet thing","Proof","Kitewing teaser","Kitewing cover","Kitewing square","Review proof","Review clock"]
     let got: Vec<str> = []; for g in grouped(l) { got.push("${g.name()} ${g.all.len()}") }
     assert std.text.join(got,", ") == "Lamp Post 3, Lamp Oil 3, blue-hen 2, tidy 2, Kitewing 3"
-    let p = Projects { projects: [Project { id: "a", name: "Lamp" },Project { id: "b", name: "Lamp Oil" }] }
-    assert p.speaks("lamp oil · new") == "b" && p.speaks("Lamp") == "a" && p.speaks("Lampion") == "" && p.speaks("The Lamp") == ""
+    let known: Vec<str> = ["Lamp","Lamp Oil"]; assert begins("lamp oil · new",known) == .Some(1) && begins("Lamp",known) == .Some(0) && begins("Lampion",known) is .None && begins("The Lamp",known) is .None
 }
 test "a step can be taken back, and leaves alone what somebody changed since" {
-    let a = Projects { projects: [Project { id: "a", name: "A" },Project { id: "b", name: "B" }], homes: [Home { id: "x", project: "a" },Home { id: "y", project: "a" }] }
-    let b = a.clone(); b.puts("x","b",PERSON); b.puts("y","b",PERSON); b.puts("z","b",PERSON); b.projects.retain { q => q.id != "a" }
-    let s = step_of(a,b); let c = a.clone(); assert c.turns(s) == 0 && std.json.encode(c) == std.json.encode(b)
-    let back = Step {}; for t in s.projects { back.projects.push(ProjectTurn { id: t.id.clone(), from: t.to.clone(), to: t.from.clone() }) }; for t in s.homes { back.homes.push(HomeTurn { id: t.id.clone(), from: t.to.clone(), to: t.from.clone() }) }
-    c.puts("y","","person"); assert c.turns(back) == 1 && c.of("x") is .Some(_) && c.of("y") is .None && c.home("z") is .None && c.projects.len() == 2
+    let a = Homes { homes: [Home { id: "x", project: "a" },Home { id: "y", project: "a" }] }
+    let b = a.clone(); b.puts("x","b",PERSON); b.puts("y","b",PERSON); b.puts("z","b",PERSON); b.apart.push("a")
+    let s = Step {}; s.sees(a,b); let c = a.clone(); assert c.turns(s) == 0 && std.json.encode(c) == std.json.encode(b)
+    let back = Step {}; for t in s.homes { back.homes.push(HomeTurn { id: t.id.clone(), from: t.to.clone(), to: t.from.clone() }) }; for t in s.apart { back.apart.push(ApartTurn { id: t.id.clone(), from: t.to, to: t.from }) }
+    c.puts("y","","person"); assert c.turns(back) == 1 && c.home("z") is .None && c.homes[0].project == "a" && c.homes[1].project == "" && c.apart.is_empty()
 }

@@ -5,6 +5,7 @@ node_modules/
 .vite/
 /cli/
 out/
+build/
 dist/
 *.tsbuildinfo
 

@@ -71,11 +71,11 @@ def start(*a, **k):
 
 
 def shot(folder, name):
-    subprocess.run([ROOT / "window/tools/picture", folder / f"{name}.png"], check=True, timeout=15, stdout=subprocess.DEVNULL)
+    subprocess.run([ROOT / "kit/tools/picture", folder / f"{name}.png"], check=True, timeout=15, stdout=subprocess.DEVNULL)
 
 
 def act(*steps):
-    subprocess.run([ROOT / "out/input/inject", *steps], check=True, timeout=20)
+    subprocess.run([ROOT / "build/inject", *steps], check=True, timeout=20)
 
 
 def seen(folder, library, app, name, version):
@@ -227,7 +227,8 @@ def main():
         env = {k: v for k, v in os.environ.items() if not k.startswith(("APPIMAGE", "APPDIR", "GSETTINGS_SCHEMA", "LD_LIBRARY_PATH"))}
         env["AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH"] = os.environ.get("AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH") or str(next(Path.home().glob(".cache/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell")))
         env["KWIN_LOG"] = str(folder / "screen.log")
-        r = subprocess.run([ROOT / "window/tools/hidden", sys.executable, __file__, "inside", how, folder, library], cwd=ROOT, env=env, timeout=50, stdout=(folder / "said.log").open("w"), stderr=subprocess.STDOUT)
+        said = (folder / "said.log").open("w")
+        r = subprocess.run([ROOT / "kit/tools/hidden", sys.executable, __file__, "inside", how, folder, library], cwd=ROOT, env=env, timeout=50, stdout=said, stderr=subprocess.STDOUT)
         server.shutdown()
         if pictures:
             pictures.mkdir(parents=True, exist_ok=True)

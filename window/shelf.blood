@@ -14,18 +14,18 @@ enum Chore {
     Tidy { path: str }
 }
 const SQUARE: u32 = 200
-fn shelf(aside: str, log: str, host: u64, chores: std.sync.Channel<Chore>, came: std.sync.Channel<Came>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, Wake } {
+fn shelf(aside: str, log: str, host: u64, chores: std.sync.Channel<Chore>, came: std.sync.Channel<Came>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, auto.desktop.Wake } {
     loop {
         let c = try { chores.recv()? } catch { _ => return }
         match move c {
-            .Thumb { n, path, side } => { let _ = came.send(.Thumb { n, side, dots: try { squared(std.sys.Fs.read(path)?,side.to_u32())? } catch { _ => Dots { w: 0, h: 0, px: [] } } }); Wake.wake(host) }
+            .Thumb { n, path, side } => { let _ = came.send(.Thumb { n, side, dots: try { squared(std.sys.Fs.read(path)?,side.to_u32())? } catch { _ => Dots { w: 0, h: 0, px: [] } } }); auto.desktop.wake(host) }
             .Strips { folder } => {
                 let all: Vec<(str,str,str)> = []; let v = try { std.json.Value.parse(std.sys.Fs.read_text("$folder/list.json")?)? } catch { _ => .Null }
-                for x in items_of(v) { all.push((words_of(x,"id"),words_of(x,"name"),words_of(x,"description"))) }; let _ = came.send(.New { all: all.clone() }); Wake.wake(host)
-                for (id,_,_) in all { let _ = came.send(.Strip { id: id.clone(), dots: try { cut_up(std.sys.Fs.read("$folder/$id.jpg")?)? } catch { _ => [] } }); Wake.wake(host) }
+                for x in items_of(v) { all.push((words_of(x,"id"),words_of(x,"name"),words_of(x,"description"))) }; let _ = came.send(.New { all: all.clone() }); auto.desktop.wake(host)
+                for (id,_,_) in all { let _ = came.send(.Strip { id: id.clone(), dots: try { cut_up(std.sys.Fs.read("$folder/$id.jpg")?)? } catch { _ => [] } }); auto.desktop.wake(host) }
             }
-            .Picture { said, id, n, data } => { let path = "$aside/automedia-remark-${std.sys.Clock.wall().ns}.png"; let ok = try { std.sys.Fs.write_atomic(path,marked(data,said.at,n)?)?; true } catch { _ => false }; let _ = came.send(.Pictured { said, id, path: if ok { path } else { "" } }); Wake.wake(host) }
-            .Keep { path, text } => { let ok = try { std.sys.Fs.write_durable(path,text,.Ordered)?; true } catch { _ => false }; let _ = came.send(.Kept { text, ok }); Wake.wake(host) }
+            .Picture { said, id, n, data } => { let path = "$aside/automedia-remark-${std.sys.Clock.wall().ns}.png"; let ok = try { std.sys.Fs.write_atomic(path,marked(data,said.at,n)?)?; true } catch { _ => false }; let _ = came.send(.Pictured { said, id, path: if ok { path } else { "" } }); auto.desktop.wake(host) }
+            .Keep { path, text } => { let ok = try { std.sys.Fs.write_durable(path,text,.Ordered)?; true } catch { _ => false }; let _ = came.send(.Kept { text, ok }); auto.desktop.wake(host) }
             .Tidy { path } => { let _ = try std.sys.Fs.remove(path) }
             .Run { path } => outside(path,false,log)
             .Reveal { path } => outside(path,true,log)
@@ -71,7 +71,7 @@ fn Auto.state(t: Auto) -> str {
     let l: Vec<str> = ["\"wall\":${t.wall}","\"loops\":${t.tape.loops}","\"loud\":${t.loud}","\"all\":${t.tape.all}","\"tools\":${t.tools}","\"sort\":${t.sort}","\"size\":${t.size.to_u64()}"]
     if t.open is .Some(o) { l.push("\"open\":${quoted(o.id)}"); if !t.tape.playing { l.push("\"time\":${num_json(t.at_time()).encode()}") } }
     // words that were begun, the ones in the open box too: a crash doesn't lose them
-    let words: Vec<str> = []; for (id,s) in t.drafts { words.push(s.kept(id,false)) }; if t.sending is .Some((id,s)) { words.push(s.kept(id,false)) }
+    let words: Vec<str> = []; for (of,s) in t.drafts.all() { words.push(s.kept(of.split(" ")[0],false)) }; if t.sending is .Some((id,s)) { words.push(s.kept(id,false)) }
     if t.open is .Some(o) { if t.saying is .Some(s) { if !s.text.is_empty() { words.push(s.kept(o.id,true)) } } }
     if words.len() > 0 { l.push("\"words\":[${std.text.join(words,",")}]") }
     "{${std.text.join(l,",")}}\n"
@@ -85,7 +85,7 @@ fn Auto.remembers(mut t: Auto, text: str) -> str {
     let v = std.json.Value.parse(text) ?? .Null; if v is .Null { return "" }
     t.tape.loops = automedia.library.flag(v,"loops"); t.tape.all = automedia.library.flag(v,"all"); t.loud = part(v,"loud") != yes_json(false); t.tools = automedia.library.flag(v,"tools")
     let sort = whole(v,"sort").to_u32(); if sort == BY_NAME || sort == MY_ORDER { t.sort = sort }; let size = number(v,"size").to_f32(); if size >= auto.wall.LEAST && size <= auto.wall.MOST { t.size = size; t.hall.size = size }
-    for x in list_in(v,"words") { t.drafts.push((words_of(x,"of"),said_before(x))) }
+    for x in list_in(v,"words") { let s = said_before(x); t.drafts.keep(draft(words_of(x,"of"),s.about),s) }
     if automedia.library.flag(v,"wall") { return "" }; t.was = v.clone(); words_of(v,"open")
 }
 /// The one that was open is there again: back to its time, and to what was being said.

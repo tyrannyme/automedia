@@ -1,0 +1,416 @@
+// What every tool's window is made with: commands, what a press sends, what the window remembers.
+namespace auto.look
+
+/// Something a person can do. A tool lists each one once: buttons, menus, tips, keys and
+/// the search all take its name, icon and key from here.
+pub struct Command {
+    pub id: u32
+    pub name: str
+    pub key: str = ""            // "A", "Ctrl K", "Ctrl Shift Z", "F2", "Esc", "↵", "←", "Del", "Home"
+    pub aliases: str = ""        // other names to find it by
+    pub action: u32 = 0          // shared action behind a tool's command
+    pub also: str = ""           // a second key that is not shown
+    pub tip: str = ""            // what it does, when the name doesn't say it all
+    pub icon: auto.look.icon.Icon = auto.look.icon.NONE
+    pub group: str = ""          // its heading in the search. Without one, the search leaves it out
+    pub on: bool = false         // it is on now
+    pub toggle: bool = false     // the same command turns it on and off
+    pub hold: bool = false       // it lasts as long as its key is down: Do.Run, then Do.Let
+    pub off: bool = false        // there is nothing to do it to now
+    pub local: bool = false      // it belongs to one part of the window, like the stage or the time bar. Where two parts want the same key, the first in the list has it
+    pub away: str = ""           // it belongs to another place: "in Scene"
+    pub first: str = ""          // said when it can't be done: "Open a scene first."
+}
+/// These the base does itself. A tool's own numbers start at 10.
+pub const SEARCH: u32 = 1
+pub const FULL: u32 = 2
+pub const CLOSE: u32 = 3
+pub const SMALLER: u32 = 4
+
+/// All that reaches a tool. The number is the command's, or the part's.
+pub enum Do {
+    /// Input during a modal operation. Blur also reaches tools without capture.
+    Input { event: ui.engine.HostEvent }
+    Run { id: u32 }
+    /// The same, on one of many: a row, a picture, a version.
+    Nth { id: u32, n: u64 }
+    /// The key of a command with `hold` was let go.
+    Let { id: u32 }
+    /// The words in a field, each time they change.
+    Write { id: u32, text: str }
+    /// A change in a box of several lines. `text.edit(e)` makes it.
+    Edit { id: u32, edit: Edit }
+    /// The mouse on something the tool watches: the stage, a slider, a grip.
+    Touch { id: u32, touch: Touch }
+    /// The mouse on one of many that hears it all: a thing in a list, a small picture.
+    Row { id: u32, n: u64, touch: Touch }
+    /// Enter in the field of one line that Do.Write names.
+    Enter { id: u32 }
+    /// Escape, when no menu, search or field took it: go back one step.
+    Back
+    /// The window's own. The base keeps it from the tool.
+    Base { act: Act }
+}
+@derive(Copy, Eq) pub enum Hand { Move, Down, Drag, Up, Leave, Wheel }
+/// What the keyboard asks of a thing with places in it, like a wall: an arrow, with `x` and `y` as -1, 0 or 1, Enter, or Space.
+@derive(Copy, Eq) pub enum Keyed { No, Step, Enter, Tick }
+/// Where the mouse is on a thing, from its top left. `w` and `h` are the thing's size.
+@derive(Copy) pub struct Touch {
+    pub hand: Hand
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub w: f32 = 0.0
+    pub h: f32 = 0.0
+    pub left: f32 = 0.0          // where the thing is in the window
+    pub top: f32 = 0.0
+    pub wheel: f32 = 0.0
+    pub side: f32 = 0.0         // the wheel sideways
+    pub fine: bool = false      // it came from a trackpad, not from a wheel with notches
+    pub ends: bool = false      // the fingers left the trackpad
+    pub rolls: bool = false     // the system rolls on by itself after them
+    pub right: bool = false      // the right button
+    pub middle: bool = false
+    pub shift: bool = false
+    pub ctrl: bool = false
+    pub alt: bool = false
+    pub clicks: u32 = 0
+    pub keyed: Keyed = .No
+    of: ui.Id = ui.NO_KEY       // the thing it came to, which goes down under it
+}
+@derive(Copy, Eq) pub enum Side { Below, Above, Right, Left }
+pub enum Act {
+    Over { id: ui.Id, tip: str, side: Side, at: ui.Rect }
+    Out { id: ui.Id }
+    Off { id: ui.Id, tip: str, side: Side }
+    Open { menu: u32, from: ui.Id, side: Side }
+    Window { what: u32 }
+    Find { text: str }
+    Focus { id: ui.Id }
+    Number { id: u32, me: ui.Id, was: str, text: str }
+    Empty { id: u32, words: ui.Id }
+    Mark { hit: Hit }
+    Take { hit: Hit }
+    Word
+    Writing { id: ui.Id, on: bool }
+    Nothing
+    Slide { id: ui.Id, y: f32 }
+    Roll { box: ui.Id, y: f32, fine: bool }
+    Nudge { id: u32, touch: Touch }
+    Into { id: u32, words: ui.Id, touch: Touch, original: f32 }
+    Paint { me: ui.Id, at: Hue }
+    Mix { id: u32, me: ui.Id, to: Hue, touch: Touch, key: bool }
+    Hex { id: u32, me: ui.Id, text: str }
+    Cursor { id: ui.Id, to: ui.PointerCursor }
+    Grip { hand: Hand, x: f32, fold: u32 }
+}
+
+/// One row of a menu. `k.item(ID)` makes it from a command.
+pub struct Item {
+    pub id: u32 = 0
+    pub name: str = ""
+    pub key: str = ""
+    pub n: Option<u64> = .None       // then the tool gets Do.Nth
+    pub on: bool = false
+    pub off: bool = false
+    pub sub: u32 = 0                 // the menu this row opens
+    pub note: str = ""               // a second line, with a picture
+    pub picture: ui.ImageId = ui.ImageId.none()
+    pub icon: auto.look.icon.Icon = auto.look.icon.NONE      // before the name, where the tick goes. A menu with icons has taller rows
+    pub line: bool = false
+}
+pub fn line() -> Item { Item { line: true } }
+/// Something of the tool's own that the search finds: a model, a clip. Taking it sends Do.Nth. `n` is its own number, which stays the same when others come.
+/// `lately`: when it was last opened, any number that grows, and 0 for never. `exact`: the words are just what it's called, for something with a second name.
+/// `group` is the heading it stands under, for a tool that finds things of several kinds: send those of one kind together. Without it that is `Bar.things`.
+pub struct Found { pub id: u32, pub n: u64, pub name: str, pub detail: str = "", pub picture: ui.ImageId = ui.ImageId.none(), pub group: str = "", pub lately: u64 = 0, pub exact: bool = false }
+
+@derive(Copy) pub struct Level { menu: u32, at: Option<u64>, x: f32, y: f32, right: bool = false, up: bool = false, least: f32 = 0.0, sub: bool = false }
+pub struct Told { pub text: str, pub word: str, pub id: u32, until: u64, about: str = "" }
+@derive(Copy, Eq) pub struct Scrolled { id: ui.Id, off: f32, most: f32, tall: f32 }
+
+/// What stands in the bar.
+pub struct Bar {
+    pub mark: auto.look.icon.Mark
+    pub color: ui.Color              // auto.look.color.tool("automodel")
+    pub home: u32 = 0                // the way back out of what is open, before the places: "All packs". Not shown while its command is on
+    pub back: u32 = 0                // the nearer way back already shown in the work, in place of home for navigation
+    pub reopen: u32 = 0              // Forward runs this command, by default the active place
+    pub item: Option<u64> = .None    // reopen this particular item with Do.Nth
+    pub fold: u32 = 0                // closes an open custom panel; beside supplies its own
+    pub places: Vec<u32> = []        // commands; the one that is on is where you are
+    pub undo: u32 = 0                // always there, and grey while there is nothing to undo
+    pub redo: u32 = 0
+    pub before: u32 = 0              // the arrows round the name
+    pub after: u32 = 0
+    pub name: str = ""
+    pub detail: str = ""
+    pub opens: u32 = 0               // `detail` can be pressed, and runs this: where the thing is from
+    pub news: str = ""               // something arrived; `show` opens it
+    pub show: u32 = 0
+    pub things: str = ""             // what the search finds beside commands: "Models"
+    pub wider: u32 = 0               // a command such as "Search remarks", the last row of the search. It gets the words as Do.Write, and `find` has more from then on
+    pub types: ui.Id = ui.NO_KEY     // unclaimed typing starts a new search in this field
+    pub types_in: u32 = 0            // its Do.Write or Do.Edit id
+    pub asks: u32 = 0                // a dialog is open, and this command closes it
+    pub done: f32 = 0.0              // a line under the bar while something loads, 0 to 1
+}
+
+/// A tool: what it is, what it shows, what it does. `t` is all it remembers.
+pub trait Tool {
+    /// Every command, as it stands now.
+    fn commands(t: Self) -> Vec<Command>
+    fn bar(t: Self, k: Look) -> Bar
+    /// All that is under the bar.
+    fn draw(t: Self, k: Look, mut v: ui.View<Do>)
+    /// A `dialog` over everything, while `bar` says which command closes it. Else nothing.
+    fn ask(t: Self, k: Look, mut v: ui.View<Do>)
+    fn on(mut t: Self, mut k: Look, move d: Do)
+    /// The rows of menu number `which`. auto.look.MENU is the one in the bar.
+    fn menu(t: Self, k: Look, which: u32) -> Vec<Item>
+    /// What the search finds beside commands. `words` is never empty. `says` tells whether a thing answers to them: give it
+    /// every word the thing goes by, not only the name it shows.
+    fn find(t: Self, words: str) -> Vec<Found>
+}
+pub const MENU: u32 = 1
+
+/// What the window remembers for every tool.
+pub struct Look {
+    pub reader: bool = false     // the window takes accessibility descriptions
+    announcement: str = ""
+    pub w: f32
+    pub h: f32
+    pub scale: f32 = 1.0             // the screen's pixels to a point
+    pub now: u64 = 0                 // nanoseconds
+    pub still: bool = false          // the person asked their computer for less motion: go there at once, and let nothing move by itself
+    pub cuts: bool = false           // nothing moves at all, as in a script: everything is where it ends
+    moves: Moves = Moves {}
+    pub commands: Vec<Command> = []
+    pub framed: bool = false         // it stands in something else's window, so the bar has no buttons for one
+    pub big: bool = false            // the window fills the screen
+    pub part: bool = false             // only the tool's own drawing, without the bar: one part on a page
+    pub at_foot: bool = false            // the mouse is on something along the window's lower edge: only the very last point there makes the window higher
+    pub on_picture: bool = false     // the work is bright or many-coloured: what stands on it needs a ground
+    pub capture: bool = false        // route the next events to Do.Input
+    pub pressed_at: u64 = 0          // host time of this key, before it waited for a redraw
+    keys: bool = false           // the last action came from the keyboard
+    hand: u64 = 1                // what the hand is at: another press or key, another number. Writing in a field is all one
+    yes: bool = true             // Approve can be pressed on what is in sight
+    wrote: ui.Id = ui.NO_KEY     // the box of several lines that had the keyboard last
+    pub by_key: bool = false         // Do.Run came from a key
+    pub mods: ui.Mods = ui.Mods {}   // Shift and Ctrl as they are now
+    pub panel: f32 = auto.look.size.PANEL        // how wide the panel is: people drag it
+    pub space: bool = false          // the space bar is down, and nobody is writing
+    pub held: bool = false           // the left mouse button is down
+    held_other: bool = false
+    at_end: ui.Id = ui.NO_KEY        // and there goes on after the words
+    given: ui.Id = ui.NO_KEY         // the program just gave this the keyboard
+    stirred: bool = false            // the last event reached the tool
+    focus: ui.Id = ui.NO_KEY
+    focus_rect: ui.Rect = ui.Rect.new(0.0,0.0,0.0,0.0)
+    pub ring: bool = false           // the keyboard moved it there: show it
+    writing: ui.Id = ui.NO_KEY       // a box of several lines has the keyboard
+    menus: Vec<Level> = []
+    from: ui.Id = ui.NO_KEY
+    finding: bool = false
+    text: str = ""
+    finds: Finds = Finds {}
+    missed: bool = false             // what is let go is not what was pressed
+    pub over: ui.Id = ui.NO_KEY              // what the mouse is on, of all that has a tip
+    over_rect: ui.Rect = ui.Rect.new(0.0,0.0,0.0,0.0)
+    tip: str = ""
+    side: Side = .Below
+    since: u64 = 0
+    shown: bool = false
+    cursor: ui.PointerCursor = .Default
+    cursor_of: ui.Id = ui.NO_KEY
+    grip: f32 = 0.0                  // where on the grip it was taken. 0: it isn't held
+    holding: u32 = 0                 // a command that lasts while its key is down
+    lets: bool = false               // the window says when a key is let go
+    quiet: ui.Id = ui.NO_KEY         // no new tip until leaving the pressed control
+    warm: u64 = 0                    // when the last tip went
+    told: Option<Told> = .None
+    kept: Vec<Told> = []             // what stays until the person closes it, the oldest first
+    draft: Option<Draft> = .None     // the number someone is typing
+    want: Vec<Want> = []
+    typed_x: f32 = -1.0              // where the mouse lay when the search last changed
+    typed_y: f32 = -1.0
+    asked: Option<ui.Id> = .None     // where the keyboard should go
+    asking: u32 = 0                  // the dialog that is open, as `Bar.asks` says it
+    was_at: ui.Id = ui.NO_KEY        // where the keyboard was before it
+    here: Page = Page {}
+    direction: i32 = 0
+    scrolls: Vec<Scrolled> = []
+    wake: u64 = 0                    // draw again at this time
+    blink: u64 = 0                   // when the caret last moved
+    fingers: ui.ScrollPhase = .None  // what the fingers on the trackpad do, as the last turn of the wheel said it
+    rolling: ui.ScrollPhase = .None  // and what the system does after them
+    pub pose: Pose = .Live           // draw parts as if the mouse or the keyboard were on them
+    pull: Pull = .None               // what the left button does to one of many
+    load: Option<Load> = .None       // what the mouse carries
+    onto: ui.Id = ui.NO_KEY          // the place under it that takes it
+    painting: Option<Painting> = .None   // the colour whose picker is open
+    typing: Option<(ui.Id,str)> = .None  // what is typed in a colour's field, also while it isn't a colour yet
+    value: Option<ValueDrag> = .None
+    x: f32 = -1.0
+    y: f32 = -1.0
+}
+/// For a gallery or a picture in a guide: how a part looks while nobody touches it.
+@derive(Copy, Eq) pub enum Pose { Live, Rest, Over, Down, Focus }
+/// The same window, where every part drawn with it stands as `p`. For .Focus, `at` is the part's size.
+pub fn Look.posed(k: Look, p: Pose, at: ui.Rect) -> Look { let q = k.clone(); q.pose = p; q.focus_rect = at; q }
+struct Load { picture: ui.ImageId, many: u64, places: Vec<ui.Id> }
+pub enum Want { Open { menu: u32, from: ui.Id, side: Side }, At { menu: u32, x: f32, y: f32 }, Window { what: u32 }, Run { id: u32 }, Copy { text: str }, Paste { id: u32 }, Top { id: ui.Id, y: f32 }, See { id: ui.Id, y: f32, h: f32 }, Roll { box: ui.Id, y: f32, fine: bool } }
+
+/// The command with this number. A number that is none, like a box's own Send, just goes to the tool.
+pub fn Look.command(k: Look, id: u32) -> Command {
+    for c in k.commands { if c.id == id { return c.clone() } }
+    Command { id, name: "", off: id == 0 }
+}
+pub fn Look.item(k: Look, id: u32) -> Item {
+    let c = k.command(id)
+    Item { id, name: c.name, key: if c.hold { "Hold ${c.key}" } else { c.key.clone() }, on: c.on, off: c.off || c.away.len() > 0 }
+}
+/// Milliseconds since the window opened.
+pub fn Look.ms(k: Look) -> u64 { k.now/1000000 }
+
+/// Say in one line what just happened. `word`, if any, is a link that runs command `id`.
+pub fn Look.tell(mut k: Look, text: str, word: str, id: u32) {
+    if k.reader { k.announcement = text.clone() }
+    k.told = .Some(Told { text: text.clone(), word: word.clone(), id, until: k.now+auto.look.time.TOLD*1000000 })
+}
+pub fn Look.hush(mut k: Look) { k.told = .None }
+/// Something went wrong: say so until the person presses the word. Other news stands before it for its few
+/// seconds, then it is back. A second one waits behind the first. It takes the place of one with the same words, the same `about`
+/// or the same `id`: give an `id` if the word does something, like "Try again".
+pub fn Look.keep(mut k: Look, text: str, word: str = "OK", id: u32 = 0, about: str = "") {
+    if k.reader { k.announcement = text.clone() }
+    k.kept.retain { t => t.text != text && (about == "" || t.about != about) && (id == 0 || t.id != id) }; k.kept.push(Told { text: text.clone(), word: word.clone(), id, until: 0, about: about.clone() })
+}
+/// It is no longer so: take away what `keep` said, all of it or only what it said `about` this.
+pub fn Look.settled(mut k: Look, about: str = "") { k.kept.retain { t => about != "" && t.about != about } }
+pub fn Look.news(k: Look) -> Option<Told> { if k.told is .Some(_) || k.kept.len() == 0 { return k.told.clone() }; let t = k.kept[0].clone(); if k.kept.len() > 1 { t.text = "${t.text} (1 of ${k.kept.len()})" }; .Some(t) }
+// The word in the line was pressed: the line goes. Says which command the word runs, 0 for none.
+fn Look.heard(mut k: Look) -> u32 {
+    let id = if k.news() is .Some(l) { l.id } else { 0 }
+    if k.told is .Some(_) { k.told = .None } else if k.kept.len() > 0 { k.kept = k.kept.slice(1,k.kept.len()) }
+    id
+}
+/// Open a menu at a spot of the window, for the right button.
+pub fn Look.open_at(mut k: Look, menu: u32, x: f32, y: f32) { k.want.push(.At { menu, x, y }) }
+/// Put the keyboard on a thing. `auto.look.id("ask")` is the part whose key is "ask" and
+/// that stands straight in the tool's own drawing.
+/// In a field of one line all its words are picked then. With `at_end` the next letter goes on after them.
+pub fn Look.focus_on(mut k: Look, id: ui.Id, at_end: bool = false) { k.asked = .Some(id); k.at_end = if at_end { id } else { ui.NO_KEY } }
+pub fn Look.let_go(mut k: Look) { k.asked = .Some(ui.NO_KEY) }
+pub fn Look.has_focus(k: Look, id: ui.Id) -> bool { k.focus == id }
+/// Someone is writing in a field or a box.
+pub fn Look.is_writing(k: Look) -> bool { !k.writing.is_none() && k.writing == k.focus }
+pub fn Look.menu_open(k: Look) -> bool { k.menus.len() > 0 }
+/// The mouse is on something a part draws by itself: its tip, and where it is in the window. Without words the last tip goes.
+pub fn Look.tip(mut k: Look, id: ui.Id, tip: str, side: Side, at: ui.Rect) {
+    if tip.len() == 0 { if k.shown { k.warm = k.now }; k.over = ui.NO_KEY; k.shown = false; return }
+    if k.menus.len() > 0 || k.held || k.held_other || (!id.is_none() && k.quiet == id) { return }
+    if k.over != id { if k.shown { k.warm = k.now }; k.over = id; k.shown = false; k.since = k.now }
+    k.tip = tip.clone(); k.side = side; k.over_rect = at
+}
+/// The mouse's own hand while it is on `id`.
+pub fn Look.hand(mut k: Look, id: ui.Id, to: ui.PointerCursor) { k.cursor_of = if to is .Default { ui.NO_KEY } else { id }; k.cursor = to }
+/// Draw again after so many milliseconds, for something that moves by itself.
+pub fn Look.again(mut k: Look, ms: u64) { let t = k.now+ms*1000000; if k.wake == 0 || t < k.wake { k.wake = t } }
+/// Something is dragged from here to one of `places`: a small copy follows the mouse, and the
+/// place under it lights up. `drop` ends it and says which place it was.
+pub fn Look.carry(mut k: Look, picture: ui.ImageId, many: u64, places: Vec<ui.Id>) { k.load = .Some(Load { picture, many, places: places.clone() }) }
+/// Whether something is being carried now.
+pub fn Look.carries(k: Look) -> bool { k.load is .Some(_) }
+pub fn Look.drop(mut k: Look) -> Option<u64> {
+    let at = if k.load is .Some(l) { l.places.find_index { p => p == k.onto } } else { .None }
+    k.load = .None; k.onto = ui.NO_KEY; at
+}
+/// Put a list back to its top, or anywhere.
+pub fn Look.scroll_to(mut k: Look, id: ui.Id, y: f32) { k.want.push(.Top { id, y }) }
+/// Bring a row in sight, `y` from the top of the list and `h` high. The list moves no further than it has to.
+pub fn Look.scroll_in(mut k: Look, id: ui.Id, y: f32, h: f32) { k.want.push(.See { id, y, h }) }
+/// How wide the inside of a `list` is, in a panel `w` wide: the last row coming and going must not move the others.
+pub fn Look.list_wide(k: Look, id: ui.Id, w: f32) -> f32 { let _ = k; let _ = id; std.f32.max(0.0,w-auto.look.size.WAY) }
+fn Look.tall_of(k: Look, id: ui.Id) -> f32 { for s in k.scrolls { if s.id == id { return s.tall } }; 0.0 }
+pub fn Look.scroll_of(k: Look, id: ui.Id) -> f32 { for s in k.scrolls { if s.id == id { return s.off } }; 0.0 }
+/// The thing whose key is `key`, drawn straight in the tool's own `draw`.
+pub fn id(key: str) -> ui.Id { ui.key("window").child("tool").child(key) }
+
+/// What stands in the work's half of `beside`. `work().child("stage")` is the part "stage" there.
+pub fn work() -> ui.Id { id("beside").child("row").child("work") }
+
+/// A row of a `list` in the panel: the keys of the list, of its section, and of the row.
+pub fn in_panel(list: str, section: str, row: str) -> ui.Id { id("beside").child("row").child("panel").child(list).child("list").child(section).child(row) }
+/// The words of a `field` with the key `key` in that row, for `focus_on` and `has_focus`.
+pub fn words_in(list: str, section: str, row: str, key: str) -> ui.Id { in_panel(list,section,row).child(key).child("words") }
+/// The button that is meant in a `dialog_foot`, drawn straight in a `dialog`. The keyboard goes there by itself.
+pub fn dialog_meant() -> ui.Id { ui.key("window").child("dialog").child("box").child("in").child("all").child("foot").child("meant") }
+/// The words of a `field` with the key `key`, drawn straight in a `dialog`.
+pub fn dialog_words(key: str) -> ui.Id { ui.key("window").child("dialog").child("box").child("in").child("all").child(key).child("words") }
+/// The words of a `search` whose key is `key`, drawn in `at`.
+pub fn search_words(at: ui.Id, key: str) -> ui.Id { at.child("$key at").child("box").child(key) }
+/// The `list` itself, for `scroll_to` and `many`.
+pub fn list_in(list: str) -> ui.Id { id("beside").child("row").child("panel").child(list).child("list") }
+/// The place in the bar that runs command `n`.
+pub fn place(n: u32) -> ui.Id { ui.key("window").child("top").child("bar").child("places").child("p$n") }
+
+// What is off says why, in place of what it does.
+fn why(c: Command) -> str { if !c.off && c.away.len() == 0 { "" } else if c.first.len() > 0 { c.first.clone() } else if c.away.len() > 0 { "Only ${c.away}." } else { "" } }
+fn tip_of(c: Command, name: str) -> str { let no = why(c); "${if name.len() > 0 { name } else { c.name }}|${if no.len() > 0 { no } else { c.tip }}|${if c.hold { "Hold ${c.key}" } else { c.key.clone() }}" }
+
+// A number while it is typed: `was` is how it stood before, `good` the last one that was a number.
+struct Draft { me: ui.Id, id: u32, text: str, was: str, good: str, ok: bool }
+fn number_in(s: str) -> Option<str> { let t = s.trim().replace(",","."); for i in 0..t.len() { let b = t.byte(i); if !(b >= 48 && b <= 57 || b == 46 || b == 45 && i == 0) { return .None } }; try { let _ = std.num.parse_f64(t)?; .Some(t) } catch { _ => .None } }
+
+// Keys, written the way they are shown
+fn key_of(s: str) -> Option<(ui.KeyIn,ui.Mods)> {
+    let m = ui.Mods {}; let rest = s.clone()
+    loop {
+        if rest.starts_with("Ctrl ") { m.cmd = true; rest = rest[5..].clone() }
+        else if rest.starts_with("⌘ ") { m.cmd = true; rest = rest[4..].clone() }
+        else if rest.starts_with("Alt ") { m.opt = true; rest = rest[4..].clone() }
+        else if rest.starts_with("Shift ") { m.shift = true; rest = rest[6..].clone() }
+        else { break }
+    }
+    let k: ui.KeyIn = match rest {
+        "" => return .None
+        "Esc" | "Escape" => .Escape
+        "Tab" => .Tab
+        "↵" | "Enter" => .Enter
+        "←" | "Left" => .Left
+        "→" | "Right" => .Right
+        "↑" | "Up" => .Up
+        "↓" | "Down" => .Down
+        "Del" | "Delete" => .Delete
+        "Back" | "Backspace" => .Backspace
+        "Home" => .Home
+        "End" => .End
+        "Space" => .Space
+        _ => {
+            if rest.len() > 1 && rest.starts_with("F") {
+                let n = try { rest[1..].parse_u64()? } catch { _ => return .None }
+                if n == 0 || n > 24 { return .None }; ui.KeyIn.F { n: n.to_u8() }
+            } else { if rest.len() != 1 { return .None }; ui.KeyIn.Char { ch: lower(std.text.decode_char(rest,0).c) } }
+        }
+    }
+    .Some((k,m))
+}
+fn lower(c: u32) -> u32 { if c >= 65 && c <= 90 { c+32 } else { c } }
+// Whether `key` is in what is written as `s`, whatever is held with it.
+fn has_key(s: str, key: ui.KeyIn) -> bool { if key_of(s) is .Some((k,_)) { k == key } else { false } }
+fn same_key(a: str, b: str) -> bool { let .Some((k,m)) = key_of(a) else { return false }; let .Some((q,n)) = key_of(b) else { return false }; k == q && m.cmd == n.cmd && m.opt == n.opt && m.shift == n.shift }
+/// Whether the key just pressed is the one written as `s`.
+pub fn is_key(s: str, key: ui.KeyIn, mods: ui.Mods) -> bool {
+    let .Some((k,m)) = key_of(s) else { return false }
+    if (mods.cmd || mods.ctrl) != m.cmd || mods.opt != m.opt { return false }
+    if key is .Char { ch } && k is .Char { ch: want } {
+        // a sign may need Shift on some keyboards, a letter never does
+        let letter = want >= 97 && want <= 122
+        return lower(ch) == want && (!letter || m.shift == mods.shift)
+    }
+    k == key && mods.shift == m.shift
+}
+
+/// The last pointer position, in window points.
+pub fn Look.pointer(k: Look) -> (f32,f32) { (k.x,k.y) }

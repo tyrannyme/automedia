@@ -1,5 +1,6 @@
 """Projects as the person changes them: python3 command/tests/projects.py ENGINE"""
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -9,6 +10,9 @@ import urllib.request
 from pathlib import Path
 
 with tempfile.TemporaryDirectory() as folder:
+    book = Path(folder, "shared", "projects.json")
+    os.environ["AUTO_PROJECTS_FILE"] = str(book)
+
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -40,9 +44,9 @@ with tempfile.TemporaryDirectory() as folder:
     def project(name):
         return next(p["id"] for p in api("windowLibrary")["projects"] if p["name"] == name)
 
-    def back(step):
-        turned = {k: [dict(id=t["id"], **{"from": t["to"], "to": t["from"]}) for t in v] for k, v in step.items()}
-        return api("windowProjects", act="turn", step=turned)
+    def back(step, fails=False):
+        turned = {k: [dict(id=t["id"], **{"from": t["to"], "to": t["from"]}) for t in v] if isinstance(v, list) else v for k, v in step.items()}
+        return api("windowProjects", fails, act="turn", step=turned)
 
     engine = start()
     try:
@@ -58,7 +62,7 @@ with tempfile.TemporaryDirectory() as folder:
         first = homes()
         assert first == {"Lamp · icon": "", "Lamp • banner": "", "Harbour · map": "Harbour", "Harbour · boats": "Harbour", "Alone": "", "Odd one": ""}, first
         undone = back(sorting["step"])
-        assert undone["left"] == 0 and not any(homes().values())
+        assert undone["left"] == 0 and not any(homes().values()) and not json.loads(book.read_text())["projects"], "a name is left over"
         api("windowProjects", act="sort")
         assert not any(homes().values()), "it sorted a second time"
         back(undone["step"])
@@ -86,7 +90,24 @@ with tempfile.TemporaryDirectory() as folder:
         merged = api("windowProjects", act="merge", project=project("Harbour"), into=project("Light"))
         assert set(homes().values()) == {"Light", ""} and merged["project"] == project("Light")
         assert back(merged["step"])["left"] == 0 and homes() == before
+        # another tool renames one: whoever listens hears of it, and an undo that would lose that isn't done
+        merged = api("windowProjects", act="merge", project=project("Harbour"), into=project("Light"))
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/events", timeout=10) as events:
+            time.sleep(1.2)
+            shared = json.loads(book.read_text())
+            assert [p["name"] for p in shared["projects"]] == ["Light"] and len(shared["projects"][0]["aliases"]) == 1
+            shared["projects"][0]["name"] = "Lit"
+            book.with_suffix(".new").write_text(json.dumps(shared))
+            os.replace(book.with_suffix(".new"), book)
+            while b'"projects"' not in events.readline():
+                pass
+        assert "since" in json.dumps(back(merged["step"], fails=True)) and homes()["Harbour · map"] == "Lit"
+        shared["projects"][0]["name"] = "Light"
+        book.write_text(json.dumps(shared, separators=(",", ":"), ensure_ascii=False))
+        assert back(merged["step"])["left"] == 0 and homes() == before
+
         apart = api("windowProjects", act="apart", project=project("Harbour"))
+        assert "Harbour" in book.read_text(), "another tool may have things in it"
         assert homes()["Harbour · map"] == "" and "Harbour" not in homes().values()
         assert api("createComposition", name="Harbour · new one", kind="film").get("project") is None, "a project taken apart came back"
         api("windowProjects", act="move", ids=[ids["Harbour · map"]], project=project("Light"))

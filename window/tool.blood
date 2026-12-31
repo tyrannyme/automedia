@@ -111,7 +111,7 @@ struct Auto {
     loud: bool = true
     saying: Option<Saying> = .None
     sending: Option<(str,Saying)> = .None   // it is on its way to the engine, about this composition
-    drafts: Vec<(str,Saying)> = []       // words that were begun and not sent, each with the composition they are about
+    drafts: auto.look.Drafts<Saying> = auto.look.Drafts<Saying> {}      // words that were begun and not sent
     reading: str = ""                    // the remark that is opened
     panel: u32 = 0
     last_panel: u32 = VALUES             // what the panel shows while it slides away
@@ -456,7 +456,7 @@ impl auto.look.Tool for Auto {
     fn menu(t: Auto, k: auto.look.Look, which: u32) -> Vec<auto.look.Item> { t.menus(k,which) }
     fn find(t: Auto, words: str) -> Vec<auto.look.Found> {
         let l: Vec<auto.look.Found> = []
-        for i in 0..t.rows.len() { if auto.look.says("${t.rows[i].name} ${t.rows[i].id} ${kind_words(t.rows[i].kind)}",words) { l.push(auto.look.Found { id: OPEN, n: t.rows[i].n, name: t.rows[i].name.clone(), detail: if t.rows[i].kind == "image" { "Image" } else { length_of(t.rows[i].seconds) }, picture: t.thumbs.get_cloned(t.rows[i].n) ?? ui.ImageId.none() }) } }
+        for i in 0..t.rows.len() { if auto.look.says("${t.rows[i].name} ${t.rows[i].id} ${kind_words(t.rows[i].kind)}",words) { l.push(auto.look.Found { id: OPEN, n: t.rows[i].n, name: t.rows[i].name.clone(), detail: if t.rows[i].kind == "image" { "Image" } else { length_of(t.rows[i].seconds) }, picture: t.thumbs.get_cloned(t.rows[i].n) ?? ui.ImageId.none(), exact: words == t.rows[i].id }) } }
         l
     }
 }
@@ -492,18 +492,17 @@ fn Auto.begins(mut t: Auto, mut k: auto.look.Look) {
 /// The box closes, however it closes. What was written waits, with its spot and its moment.
 fn Auto.keeps_words(mut t: Auto, mut k: auto.look.Look) {
     let .Some(s) = std.mem.replace(mut t.saying,.None) else { return }; let .Some(o) = t.open else { return }; if s.text.is_empty() { return }
-    let _ = t.takes(o.id.clone(),s.about.clone()); t.drafts.push((o.id.clone(),s)); if t.drafts.len() > 100 { t.drafts = t.drafts.slice(50,t.drafts.len()) }
+    t.drafts.keep(draft(o.id,s.about),s)
     k.tell(if t.wall { "Your words about “${o.name}” are kept." } else { "Your words are kept." },"",0)
 }
 /// Words about this composition, or an answer to this remark in it, that were begun before.
-fn Auto.takes(mut t: Auto, id: str, about: str) -> Option<Saying> {
-    for i in 0..t.drafts.len() { if t.drafts[i].0 == id && t.drafts[i].1.about == about { let q = t.drafts.remove(i) ?? { return .None }; return .Some(q.1) } }; .None
-}
-fn Auto.begun(t: Auto, about: str) -> bool { let .Some(o) = t.open else { return false }; for d in t.drafts { if d.0 == o.id && d.1.about == about { return true } }; false }
+fn Auto.takes(mut t: Auto, id: str, about: str) -> Option<Saying> { t.drafts.take(draft(id,about)) }
+fn draft(id: str, about: str) -> str { "$id $about" }
+fn Auto.begun(t: Auto, about: str) -> bool { let .Some(o) = t.open else { return false }; t.drafts.has(draft(o.id,about)) }
 fn at_end(mut k: auto.look.Look, mut s: Saying) { let n = s.text.text.len(); let _ = s.text.edit(mut k,WORDS,.Go { at: n, keep: false }) }
 /// The engine didn't take them.
 fn Auto.returns(mut t: Auto, mut k: auto.look.Look) {
-    let .Some((id,s)) = std.mem.replace(mut t.sending,.None) else { return }; if t.is_open(id) && !t.wall && t.saying is .None { t.saying = .Some(s); k.focus_on(ask_id()) } else if !s.text.is_empty() { t.drafts.push((id,s)) }
+    let .Some((id,s)) = std.mem.replace(mut t.sending,.None) else { return }; if t.is_open(id) && !t.wall && t.saying is .None { t.saying = .Some(s); k.focus_on(ask_id()) } else if !s.text.is_empty() { t.drafts.keep(draft(id,s.about),s) }
 }
 /// Why there is no yes to give now, or "".
 fn Auto.unseen(t: Auto) -> str {
@@ -644,7 +643,7 @@ test "a yes is for what is seen: not behind a box, not before the picture is the
 test "words that were begun wait for their composition, and come back when they weren’t taken" {
     let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.tape.go(1.51); t.says(mut k,.Some((0.25,0.5))); t.on(mut k,.Edit { id: WORDS, edit: .Put { text: "Redder" } }); t.back(mut k); assert t.saying is .None && t.begun("")
     let other = layered(); other.id = "b"; t.take(mut k,other); assert !t.begun(""); t.take(mut k,layered()); t.says(mut k,.None); if t.saying is .Some(s) { assert s.text.text == "Redder" && s.time == 1.5 && s.at == .Some((0.25,0.5)) } else { assert false }; assert t.at() == 15 && !t.begun("")
-    t.run(mut k,SEND); assert t.saying is .None; let u = Auto {}; let _ = u.remembers(t.state()); assert u.drafts.len() == 1
+    t.run(mut k,SEND); assert t.saying is .None; let u = Auto {}; let _ = u.remembers(t.state()); assert u.drafts.all().len() == 1
     t.does(.Say { id: "a", input: "{}", picture: "" }); let c = t.calls[t.calls.len()-1].clone(); t.refused(mut k,c.tag,"internal","no room"); if t.saying is .Some(s) { assert s.text.text == "Redder" } else { assert false }
 }
 test "files that come together stand one after the other, and go together" {

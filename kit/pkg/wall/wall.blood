@@ -1,0 +1,431 @@
+// The library set: a wall of pictures in groups, with picking, and dragging to where they go.
+namespace auto.wall
+
+/// One picture on the wall. `n` is the tool's own number for it.
+pub struct Tile {
+    pub n: u64
+    pub name: str
+    pub picture: ui.ImageId = ui.ImageId.none()
+    pub sign: auto.look.icon.Icon = auto.look.icon.NONE, pub words: str = ""   // in its middle while it has no picture: why it has none
+    pub about: str = ""          // the second line of its tip
+    pub above: str = ""          // a quiet line over its name: the folder it is in
+    pub news: str = ""           // in the corner: "V2 new"
+    pub kind: auto.look.icon.Icon = auto.look.icon.NONE     // before that, for what isn't a picture: a film, a sound. It stays where the words have no room
+    pub wide: u32 = 0            // how many pixels wide `picture` is, for `wants`
+    pub said: bool = false       // it has an open remark
+}
+/// Pictures that stand the same way, under one head that stays in sight.
+/// `dot: false` is for a group that says nothing about how things stand: Favourites, a folder.
+pub struct Group { pub name: str, pub state: auto.look.State = .Waits, pub dot: bool = true, pub tiles: Vec<Tile> }
+/// What the mouse did to the wall that the tool may care about.
+pub enum Heard {
+    Nothing
+    Open { n: u64 }
+    /// `chosen` is another one now.
+    Chosen
+    /// A click with the right button, on what is chosen or on the empty wall. The spot is in the window.
+    Menu { on: bool, left: f32, top: f32 }
+    /// These are being carried: call `k.carry` with the places that take them.
+    Carry { all: Vec<u64> }
+    /// They were let go. `k.drop()` says over which place: none, when one of them went away meanwhile.
+    Drop { all: Vec<u64> }
+}
+/// A wall and all it remembers. Fill `groups`, call `tick` each time round, draw it.
+pub struct Wall {
+    pub groups: Vec<Group> = []
+    /// The least a picture may measure. Keep it with your settings: the wall writes here what someone made of it.
+    pub size: f32 = auto.look.size.TILE
+    pub usual: f32 = auto.look.size.TILE     // where Ctrl 0 goes
+    pub chosen: Vec<u64> = []
+    pub last: Option<u64> = .None            // the one that was open: it has a thin line
+    pub picking: bool = false                // every picture shows its box to tick
+    from: Option<u64> = .None                // where choosing with Shift begins
+    w: f32 = 0.0
+    h: f32 = 0.0
+    press: Option<u64> = .None
+    bundle: Vec<u64> = []
+    px: f32 = 0.0
+    py: f32 = 0.0
+    carries: bool = false
+    tick: bool = false                       // the mouse is on the box to tick
+    shown: f32 = 0.0                         // the size it hangs with. `size` is another one after someone wrote it
+    lead: u64 = 0                            // group `lead_of` begins so many places in
+    lead_of: u64 = 0
+    moves: Option<Move> = .None
+    asked: u32 = 0
+    rested: f32 = -1.0
+    since: u64 = 0
+    eye: Option<Eye> = .None                 // what one looks at
+}
+// The picture at the top left of what is in sight, and where it hung: number `i` of group `g`. `next` are those after it, should it go.
+struct Eye { n: u64, g: u64, i: u64, top: f32, next: Vec<(u64,f32)> = [] }
+const HEAD: f32 = auto.look.size.HEAD
+const UNDER: f32 = 84.0          // room for the answers under the last row
+
+// The pictures' width: the bar to scroll with has room of its own beside them, also when all is in sight.
+fn Wall.room(s: Wall) -> f32 { std.num.max<f32>(1.0,s.w-auto.look.size.WAY) }
+fn find(l: Vec<u64>, n: u64) -> Option<u64> { l.find_index { x => x == n } }
+fn cols(size: f32, w: f32) -> u64 { std.num.max<u64>(1,(w/size).to_u64()) }
+fn rows(n: u64, c: u64) -> u64 { (n+c-1)/c }
+// Half-open row range intersecting [low,high). Skip long runs above and below in one step.
+fn span(top: f32, z: f32, count: u64, low: f32, high: f32) -> (u64,u64) {
+    let first = std.num.max<f32>(0.0,(low-top)/z).to_u64()
+    let end = std.f32.ceil(std.num.max<f32>(0.0,(high-top)/z)).to_u64()
+    (std.num.min(first,count),std.num.min(end,count))
+}
+/// Every picture's number, in the order they hang.
+pub fn Wall.order(s: Wall) -> Vec<u64> { let l: Vec<u64> = []; for g in s.groups { for t in g.tiles { l.push(t.n) } }; l }
+/// What is chosen, in the order it hangs.
+pub fn Wall.all_chosen(s: Wall) -> Vec<u64> { let l: Vec<u64> = []; for n in s.order() { if s.chosen.contains(n) { l.push(n) } }; l }
+/// Take from `chosen` what no longer hangs here. Call it after `groups` changed.
+pub fn Wall.tidy(mut s: Wall) { s.chosen = s.all_chosen(); if s.chosen.len() == 0 { s.picking = false } }
+pub fn Wall.choose_all(mut s: Wall) { s.chosen = s.order(); s.picking = s.chosen.len() > 0 }
+pub fn Wall.choose_none(mut s: Wall) { s.chosen.clear(); s.picking = false }
+/// A click with Shift takes all up to here, one with Ctrl adds or takes away, a plain one takes only this.
+pub fn Wall.choose(mut s: Wall, n: u64, shift: bool, ctrl: bool) {
+    let all = s.order(); let a: Option<u64> = if s.from is .Some(f) { find(all,f) } else { .None }
+    if shift && a is .Some(i) && find(all,n) is .Some(j) {
+        if !ctrl { s.chosen.clear() }
+        for x in std.num.min<u64>(i,j)..std.num.max<u64>(i,j)+1 { if !s.chosen.contains(all[x]) { s.chosen.push(all[x]) } }
+    } else if ctrl {
+        if s.chosen.contains(n) { let l: Vec<u64> = []; for x in s.chosen { if x != n { l.push(x) } }; s.chosen = move l } else { s.chosen.push(n) }
+        s.from = .Some(n)
+    } else { s.chosen = [n]; s.from = .Some(n) }
+    s.picking = s.chosen.len() > 0
+}
+// The picture under a spot of the wall, and where the spot is on it.
+fn Wall.at(s: Wall, x: f32, y: f32) -> Option<(u64,f32,f32)> {
+    let l = s.lay(); let z = l.z; let top: f32 = 0.0
+    if x < 0.0 || x >= s.room() || y < 0.0 { return .None }
+    for g in 0..s.groups.len() {
+        top += HEAD; let tall = l.tall(s,g)
+        if y < top { return .None }
+        if y < top+tall {
+            let r = ((y-top)/z).to_u64(); let c = (x/z).to_u64()
+            let .Some(i) = which(l,g,s.groups[g].tiles.len(),c.to_i64(),r.to_i64()) else { return .None }
+            return .Some((s.groups[g].tiles[i].n,x-c.to_f32()*z,y-top-r.to_f32()*z))
+        }
+        top += tall
+    }
+    .None
+}
+// What the mouse is on. The head of a group stays at the top, and covers what goes on under it.
+fn Wall.under(s: Wall, k: auto.look.Look, me: ui.Id, t: auto.look.Touch) -> Option<(u64,f32,f32)> { if t.y < HEAD { .None } else { s.at(t.x,t.y+s.off(k,me)) } }
+// Input callbacks outlive the draw. Keep only the visible rows, never the wall or its selection.
+const NOBODY: u64 = 18446744073709551615      // the place before a group begins
+struct Band { top: f32, first: u64, tips: Vec<(u64,str)> }
+struct Sight { off: f32, w: f32, z: f32, cols: u64, tick: bool, moves: bool = false, bands: Vec<Band> = [] }
+fn Wall.sight(s: Wall, off: f32) -> Sight {
+    let w = s.room(); let l = s.lay(); let c = l.cols; let z = l.z
+    let visible = Sight { off, w, z, cols: c, tick: s.tick, moves: s.sizing() }
+    let y = 0.0f32
+    for q in 0..s.groups.len() {
+        let g = s.groups[q]; let b4 = l.before(q); let top = y+HEAD
+        if top >= off+s.h { break }
+        let count = l.rows(s,q)
+        y = top+count.to_f32()*z
+        let (a,b) = span(top,z,count,off+HEAD,off+s.h)
+        if a >= b { continue }
+        let first = a*c; let end = std.num.min(g.tiles.len()+b4,b*c)
+        let tips: Vec<(u64,str)> = []
+        for i in first..end { if i < b4 { tips.push((NOBODY,"")); continue }; let t = g.tiles[i-b4]; tips.push((t.n,"${t.name}|${t.about}|")) }
+        visible.bands.push(Band { top, first, tips: move tips })
+    }
+    move visible
+}
+fn Sight.at(s: Sight, x: f32, y: f32) -> Option<(u64,f32,f32,str)> {
+    if x < 0.0 || x >= s.w || y < HEAD { return .None }
+    let col = (x/s.z).to_u64()
+    if col >= s.cols { return .None }
+    for band in s.bands {
+        let dy = y+s.off-band.top
+        if dy < 0.0 { break }
+        let row = (dy/s.z).to_u64(); let i = row*s.cols+col
+        if i >= band.first && i-band.first < band.tips.len() {
+            let (n,tip) = band.tips[i-band.first]; if n == NOBODY { return .None }
+            return .Some((n,x-col.to_f32()*s.z,dy-row.to_f32()*s.z,tip.clone()))
+        }
+    }
+    .None
+}
+fn on_tick(x: f32, y: f32) -> bool { let z = auto.look.size.TICK; x >= 2.0 && x < 10.0+z && y >= 2.0 && y < 10.0+z }
+// The wall hears the mouse for all its pictures: which one it is on, for its tip, and all the rest.
+fn Sight.hear(s: Sight, k: auto.look.Look, me: ui.Id, id: u32, e: ui.InputEvent) -> ui.Reply<auto.look.Do> {
+    let t = auto.look.touch_of(k,e)
+    if t.hand is .Leave { return .Send(auto.look.Do.Base { act: .Out { id: k.over } }) }
+    if t.hand is .Wheel && !t.ctrl && !s.moves { return .Pass }
+    if s.moves && t.hand is .Move { return .Pass }
+    if !(t.hand is .Move) { return .Send(auto.look.Do.Touch { id, touch: t }) }
+    let .Some((n,x,y,tip)) = s.at(t.x,t.y) else { return .Send(auto.look.Do.Base { act: .Out { id: k.over } }) }
+    let it = me.child("t$n"); if k.over == it { return if s.tick == on_tick(x,y) { .Pass } else { .Send(auto.look.Do.Touch { id, touch: t }) } }
+    .Send(auto.look.Do.Base { act: .Over { id: it, tip, side: .Below, at: ui.Rect.new(t.left+t.x-x,t.top+t.y-y,s.z,s.z) } })
+}
+/// Where a picture hangs, for `k.fly`. `me` is the wall's own id.
+pub fn Wall.spot(s: Wall, me: ui.Id, n: u64) -> ui.Id {
+    let l = s.lay()
+    for g in 0..s.groups.len() { for i in 0..s.groups[g].tiles.len() { if s.groups[g].tiles[i].n == n { return me.child("list").child("r${g}_${(i+l.before(g))/l.cols}").child("t$n").child("p").child("i") } } }
+    ui.NO_KEY
+}
+// The top of a picture, from the top of the wall.
+fn Wall.top_of(s: Wall, n: u64) -> Option<f32> {
+    let .Some((g,i)) = s.place_of(n) else { return .None }; .Some(s.top_at(s.lay(),g,i))
+}
+/// Tile numbers in sight, in reading order. Includes partly visible rows.
+pub fn Wall.visible(s: Wall, k: auto.look.Look, me: ui.Id) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for b in s.sight(s.off(k,me)).bands { for (n,_) in b.tips { if n != NOBODY { out.push(n) } } }
+    out
+}
+/// Scroll as little as needed to see it. `me` is the wall's own id.
+pub fn Wall.show(s: Wall, mut k: auto.look.Look, me: ui.Id, n: u64) {
+    if s.w <= 0.0 || s.h <= 0.0 { return }
+    let .Some(y) = s.top_of(n) else { return }
+    let list = me.child("list"); let off = s.off(k,me); let z = s.lay().z
+    if y-HEAD < off { k.scroll_to(list,y-HEAD) } else if y+z > off+s.h { k.scroll_to(list,y+z-s.h) }
+}
+// Where the keyboard is on it: on what was picked last, else on what was open last.
+fn Wall.stood(s: Wall) -> Option<u64> { let all = s.order(); for q in [s.from,s.last] { if q is .Some(n) { if all.contains(n) { return .Some(n) } } }; if all.len() > 0 { .Some(all[0]) } else { .None } }
+/// The arrow keys: one picture along, or one row up or down.
+pub fn Wall.step(mut s: Wall, mut k: auto.look.Look, me: ui.Id, dx: i64, dy: i64) {
+    let all = s.order(); if all.len() == 0 { return }
+    let hangs = s.lay(); let c = hangs.cols; let first: u64 = 0; let to: Option<u64> = .Some(0)
+    let i: Option<u64> = if s.from is .Some(f) { find(all,f) } else { .None }
+    if i is .Some(now) {
+        to = .None
+        if dx != 0 { let j = now.to_i64()+dx; if j >= 0 && j < all.len().to_i64() { to = .Some(j.to_u64()) } }
+        else {
+            // rows end with their group: keep the column as far as the next row has it
+            let lines: Vec<(u64,u64,u64)> = []       // the first of a row, how many, and how many places in it begins
+            for g in 0..s.groups.len() { let n = s.groups[g].tiles.len(); let b4 = hangs.before(g); for r in 0..hangs.rows(s,g) { let a = if r == 0 { 0 } else { r*c-b4 }; let skip = if r == 0 { b4 } else { 0 }; lines.push((first+a,std.num.min<u64>(c-skip,n-a),skip)) }; first += n }
+            for r in 0..lines.len() {
+                let (a,n,in_a) = lines[r]
+                if now >= a && now < a+n { let q = r.to_i64()+dy; if q >= 0 && q < lines.len().to_i64() { let (b,m,in_b) = lines[q.to_u64()]; let col = now-a+in_a; to = .Some(b+std.num.min<u64>(if col < in_b { 0 } else { col-in_b },m-1)) } }
+            }
+        }
+    }
+    if to is .Some(j) { s.picking = false; s.chosen = [all[j]]; s.from = .Some(all[j]); s.show(mut k,me,all[j]) }
+}
+/// The mouse and the keyboard on the wall. Hand every Do.Touch of it to this. Tab comes to the wall once: the arrows walk over it, Enter opens
+/// and Space ticks.
+pub fn Wall.touch(mut s: Wall, mut k: auto.look.Look, me: ui.Id, t: auto.look.Touch) -> Heard {
+    if t.keyed != .No {
+        let all = s.order(); if all.len() == 0 { return .Nothing }; let on = s.stood()
+        match t.keyed {
+            .Step => { if s.from is .None { s.from = on }; s.step(mut k,me,t.x.to_i64(),t.y.to_i64()); return .Chosen }
+            .Tick => { let n = on ?? all[0]; if s.picking || !s.chosen.contains(n) { s.choose(n,false,true) } else { s.picking = true }; s.from = .Some(n); s.show(mut k,me,n); return .Chosen }
+            _ => return .Open { n: on ?? all[0] }
+        }
+    }
+    if t.hand is .Wheel { if t.ctrl { s.turned(k,me,t); return .Nothing } }
+    let spot = s.under(k,me,t)
+    // whoever presses or scrolls doesn't wait for it: the pictures stand
+    if t.hand is .Down || t.hand is .Wheel { if s.moves is .Some(q) { let m = q.clone(); m.free = false; m.to = nearest_stop(m,m.to).to_f32(); m.goes = auto.look.goes(m.to); s.moves = .Some(move m) } }
+    match t.hand {
+        .Down => {
+            s.press = .None; s.carries = false; s.bundle.clear()
+            if t.right {
+                let .Some((n,_,_)) = spot else { return .Menu { on: false, left: t.left+t.x, top: t.top+t.y } }
+                if !s.chosen.contains(n) { s.choose(n,false,false) }
+                return .Menu { on: true, left: t.left+t.x, top: t.top+t.y }
+            }
+            if t.middle { return .Nothing }
+            let .Some((n,x,z)) = spot else { if s.chosen.len() == 0 { return .Nothing }; s.choose_none(); return .Chosen }
+            let tick = on_tick(x,z)
+            if t.shift || t.ctrl || tick { s.choose(n,t.shift,t.ctrl || tick); return .Chosen }
+            s.bundle = if s.chosen.contains(n) { s.all_chosen() } else { [n] }
+            k.sink(me.child("t$n")); s.press = .Some(n); s.px = t.x; s.py = t.y; .Nothing
+        }
+        .Drag => {
+            if s.press is .None { return .Nothing }
+            if s.carries || std.f32.hypot(t.x-s.px,t.y-s.py) < auto.look.PULL { return .Nothing }
+            s.carries = true; if s.press is .Some(n) { k.lift(me.child("t$n")) }; .Carry { all: s.bundle.clone() }
+        }
+        .Up => {
+            let .Some(n) = s.press else { return .Nothing }
+            s.press = .None; let all = s.order()
+            // what went away under the finger, or made room for another, was not meant: nothing opens, and nothing is moved
+            if s.carries { for q in s.bundle { if !all.contains(q) { s.bundle.clear(); let _ = k.drop(); break } } }
+            else if !all.contains(n) || (if spot is .Some((q,_,_)) { q != n } else { false }) { return .Nothing }
+            if s.carries { s.carries = false; return .Drop { all: std.mem.replace(mut s.bundle,[]) } }
+            if s.picking { s.choose(n,false,true); .Chosen } else { .Open { n } }
+        }
+        .Move => { s.tick = if spot is .Some((_,x,y)) { on_tick(x,y) } else { false }; .Nothing }
+        _ => .Nothing
+    }
+}
+
+/// The wall itself, as big as what it stands in. `empty` is said when nothing hangs here, with a
+/// button for `clear`.
+pub fn wall(mut v: ui.View<auto.look.Do>, k: auto.look.Look, key: str, id: u32, s: Wall, empty: str, clear: auto.look.Few) {
+    let st = v.style(ui.Style { bg: .Some(auto.look.color.work()) })
+    v.stack(key,ui.Box { h: .Fill, style: st }) { mut v =>
+        let me = v.scope_id(); let w = if s.w > 0.0 { s.room() } else { k.w-auto.look.size.WAY }; let h = if s.h > 0.0 { s.h } else { k.h }; let n: u64 = 0; for g in s.groups { n += g.tiles.len() }
+        if n == 0 { none(mut v,k,empty,clear); return }
+        let hangs = if s.w > 0.0 { s.lay() } else { let c = cols(s.size,w); Lay { cols: c, z: w/c.to_f32() } }; let c = hangs.cols; let z = hangs.z; let off = k.scroll_of(me.child("list"))
+        if s.moves is .Some(m) && m.g < s.groups.len() {
+            v.scroll("list",ui.Box { h: .Fill }) { mut v => v.spacer("all",.Fixed(1.0),.Fixed(std.f32.round(hangs.top(s,s.groups.len()))+UNDER)) }
+            moving(mut v,k,s,m,w,h); auto.look.thumb(mut v,k,auto.look.color.work()); v.spacer("slides",.Fixed(0.0),.Fixed(0.0)); return
+        }
+        // only what is in sight is drawn, and one row on either side
+        let low = off-z; let high = off+h+z
+        v.scroll("list",ui.Box { h: .Fill }) { mut v =>
+            let y: f32 = 0.0; let gap: f32 = 0.0; let at: u64 = 0
+            for g in 0..s.groups.len() {
+                let n = s.groups[g].tiles.len()
+                if y+HEAD < low || y > high { gap += HEAD } else { v.spacer("s$at",.Fixed(1.0),.Fixed(gap)); gap = 0.0; at += 1; head(mut v,"h$g",s.groups[g],w) }
+                y += HEAD
+                let b4 = hangs.before(g); let count = hangs.rows(s,g)
+                // Allow a pixel for rounding endpoints before the exact visibility test.
+                let (first,end) = span(y,z,count,low-1.0,high+1.0)
+                gap += std.f32.round(y+first.to_f32()*z)-std.f32.round(y)
+                for r in first..end {
+                    let a = std.f32.round(y+r.to_f32()*z); let b = std.f32.round(y+(r+1).to_f32()*z)
+                    if b < low || a > high { gap += b-a; continue }
+                    v.spacer("s$at",.Fixed(1.0),.Fixed(gap)); gap = 0.0; at += 1
+                    v.row("r${g}_$r",ui.Box { w: .Fixed(w), h: .Fixed(b-a) }) { mut v =>
+                        for i in 0..c { let x = std.f32.round(i.to_f32()*z); if r*c+i < b4 { v.spacer("e$i",.Fixed(std.f32.round((i+1).to_f32()*z)-x),.Fixed(1.0)); continue }; if r*c+i-b4 < n { let q = s.groups[g].tiles[r*c+i-b4]; let over = k.over == me.child("t${q.n}") || k.ring && k.focus == me && s.stood() == .Some(q.n); tile_as(mut v,k,s,"t${q.n}",me,q,over,over && s.tick,std.f32.round((i+1).to_f32()*z)-x,b-a,.None) } }
+                    }
+                }
+                gap += std.f32.round(y+count.to_f32()*z)-std.f32.round(y+end.to_f32()*z)
+                y += count.to_f32()*z
+            }
+            v.spacer("end",.Fixed(1.0),.Fixed(gap+UNDER))
+        }
+        // the head of the group in sight stays, until the next one covers it
+        let y: f32 = 0.0
+        for g in 0..s.groups.len() {
+            let next = y+HEAD+hangs.tall(s,g)
+            if y < off && next > off {
+                let clip = v.style(ui.Style { clip_children: true }); let room = if g+1 < s.groups.len() { std.num.min<f32>(HEAD,next-off) } else { HEAD }
+                v.col("stays",ui.Box { w: .Fixed(w), h: .Fixed(room), style: clip }) { mut v => head(mut v,"h",s.groups[g],w) }
+            }
+            y = next
+        }
+        auto.look.thumb(mut v,k,auto.look.color.work())
+        v.spacer("slides",.Fixed(0.0),.Fixed(0.0))       // the base sees by this that the arrow keys belong here
+    }
+    let me = v.scope_id().child(key); let visible = s.sight(k.scroll_of(me.child("list")))
+    // a tip only says what the tile doesn't
+    for b in 0..visible.bands.len() { for i in 0..visible.bands[b].tips.len() { let (n,tip) = visible.bands[b].tips[i].clone(); if tip.ends_with("||") && visible.z >= NAMED { let name = tip.split("|")[0].clone(); let (one,two,_) = lines(mut v,name,visible.z); if !one.contains("…") && !two.contains("…") && one.len() > 0 { visible.bands[b].tips[i] = (n,"") } } } }
+    let all = s.order(); if all.len() == 0 { return }
+    let on = s.stood(); let said = ""; for g in s.groups { for i in 0..g.tiles.len() { let q = g.tiles[i]; if on == .Some(q.n) { said = "${q.name}, ${g.name}, ${i+1} of ${g.tiles.len()}${if s.chosen.contains(q.n) { ", picked" } else { "" }}" } } }
+    v.describe_label("Pictures"); v.describe(ui.READ_ONLY,said)
+    v.on_input_masked(ui.InputMask.pointer().with(.Wheel).with(.Key),|move e| {
+        let .Key { key, repeat: _ } = e.kind else { return visible.hear(k,me,id,e) }
+        let t = auto.look.Touch { hand: .Leave, keyed: .Step }
+        match key { .Left => t.x = -1.0, .Right => t.x = 1.0, .Up => t.y = -1.0, .Down => t.y = 1.0, .Enter => t.keyed = .Enter, .Space => t.keyed = .Tick, _ => return .Pass }
+        .Send(auto.look.Do.Touch { id, touch: t })
+    })
+}
+fn head(mut v: ui.View<auto.look.Do>, key: str, g: Group, w: f32) {
+    let st = v.style(ui.Style { bg: .Some(auto.look.color.head()) })
+    v.row(key,ui.Box { w: .Fixed(w), h: .Fixed(HEAD), align: .Center, gap: 8.0, style: st, pad: ui.Insets { left: 10.0, right: 10.0, bottom: 1.0 } }) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0,HEAD-1.0,w,1.0), fill: auto.look.color.line() })
+        if g.dot { auto.look.dot(mut v,"d",g.state) }; auto.look.words(mut v,"n",g.name,auto.look.type.STRONG,auto.look.color.text()); auto.look.words(mut v,"c",auto.look.thousands(g.tiles.len()),auto.look.type.BODY,auto.look.color.soft())
+    }
+}
+// The pictures on their way, over the list that already stands where it ends.
+fn moving(mut v: ui.View<auto.look.Do>, k: auto.look.Look, s: Wall, m: Move, w: f32, h: f32) {
+    let b = s.between(m,m.goes.is); let me = v.scope_id(); let st = v.style(ui.Style { bg: .Some(auto.look.color.work()), clip_children: true }); let ring: Option<u64> = if k.ring && k.focus == v.scope_id() { s.stood() } else { .None }
+    v.stack("sizes",ui.Box { w: .Fixed(w), h: .Fixed(h), style: st }) { mut v =>
+        for i in 0..b.cells.len() {
+            let c = b.cells[i]; let t = s.groups[c.g].tiles[c.i]; let x = std.f32.round(c.x); let y = std.f32.round(c.y); let W = std.f32.round(c.x+b.z)-x; let H = std.f32.round(c.y+b.z)-y
+            // it hangs from its lower right corner: one that is half out of sight has no left or top
+            let show = v.style(ui.Style { opacity: c.q }); v.col("c$i",ui.Box { w: .Fixed(x+W), h: .Fixed(y+H), align: .End, justify: .End, style: show }) { mut v => tile_as(mut v,k,s,"t",me,t,ring == .Some(t.n),false,W,H,.Some((b.a,b.b,b.f))) }
+        }
+        let top: Option<(u64,f32)> = .None
+        for (g,y) in b.heads { if y > 0.0 { if y < h { auto.look.at(mut v,"h$g",0.0,std.f32.round(y)) { mut v => head(mut v,"h",s.groups[g],w) } } } else { let last = if top is .Some((_,q)) { y > q } else { true }; if last { top = .Some((g,y)) } } }
+        if top is .Some((g,y)) {
+            let room = HEAD; for (q,z) in b.heads { if q == g+1 && z < HEAD { room = std.num.max<f32>(0.0,z) } }; let _ = y
+            let clip = v.style(ui.Style { clip_children: true }); v.col("stays",ui.Box { w: .Fixed(w), h: .Fixed(room), style: clip }) { mut v => head(mut v,"h",s.groups[g],w) }
+        }
+    }
+}
+// A name in one line or two, and how high the second one is.
+fn lines(mut v: ui.View<auto.look.Do>, name: str, z: f32) -> (str,str,f32) {
+    if z < TWO { return (auto.look.cut(mut v,name,auto.look.type.CAPTION,z-15.0),"",0.0) }
+    let (one,two) = auto.look.two(mut v,name,auto.look.type.CAPTION,z-15.0); let up = if two.len() > 0 { auto.look.type.CAPTION.line } else { 0.0 }; (one,two,up)
+}
+/// One picture as it hangs on the wall, by itself.
+pub fn tile(mut v: ui.View<auto.look.Do>, k: auto.look.Look, s: Wall, t: Tile, over: bool, tick: bool, w: f32, h: f32) { let me = v.scope_id(); tile_as(mut v,k,s,"t${t.n}",me,t,over,tick,w,h,.None) }
+// `me`: the wall. `between`: it is on its way from the one size to the other, and how far.
+fn tile_as(mut v: ui.View<auto.look.Do>, k: auto.look.Look, s: Wall, key: str, me: ui.Id, t: Tile, over: bool, tick: bool, w: f32, h: f32, between: Option<(f32,f32,f32)>) {
+    let on = s.chosen.contains(t.n)
+    let ground = if on { auto.look.color.tile_on() } else { auto.look.color.tile() }
+    let sunk = k.sunk(me.child("t${t.n}")); if sunk > 0.0 { ground = ui.Color.mix_srgb(ground,auto.look.color.down(ground),sunk) }
+    let st = v.style(ui.Style { bg: .Some(ground), clip_children: true, opacity: 1.0-0.25*sunk, scale: if k.still { 1.0 } else { 1.0-sunk*4.0/std.num.max<f32>(80.0,w) } })
+    v.stack(key,ui.Box { w: .Fixed(w), h: .Fixed(h), style: st }) { mut v =>
+        let W = w-1.0; let H = h-1.0
+        let q = if between is .None { auto.look.light(mut v,k,"light",over) } else { 0.0 }; if q > 0.0 && !on { ground = ui.Color.mix_srgb(ground,auto.look.color.text(),0.05*q); let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0,0.0,W,H), fill: ground }) }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(W,0.0,1.0,h), fill: auto.look.color.line() }); let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0,H,w,1.0), fill: auto.look.color.line() })
+        let (wide,edge) = if on { (2.0f32,auto.look.color.answer()) } else if over { (2.0f32,auto.look.color.soft()) } else { (1.0f32,auto.look.color.soft()) }
+        if on || over || s.last == .Some(t.n) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0,0.0,W,H), fill: ui.Color.clear(), border_w: wide, border_color: edge }) }
+        else if q > 0.0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0,0.0,W,H), fill: ui.Color.clear(), border_w: 2.0, border_color: auto.look.color.soft().with_alpha(q) }) }
+        let says = if between is .Some((a,b,f)) { mix(named(a),named(b),f) } else { named(w) }; let name = ""; let more = ""; let up: f32 = 0.0
+        if says > 0.0 {
+            if between is .Some((a,b,f)) {
+                let (one,two,u) = lines(mut v,t.name,std.num.max<f32>(a,NAMED)); let (three,four,q) = lines(mut v,t.name,std.num.max<f32>(b,NAMED)); up = mix(u,q,f); if f < 0.5 { name = one; more = two } else { name = three; more = four }
+            } else { let (one,two,u) = lines(mut v,t.name,w); name = one; more = two; up = u }
+            if t.above.len() > 0 { up += auto.look.type.CAPTION.line }
+        }
+        // a name takes its room from the picture, one in two lines a little more
+        let tall = mix(H*0.92,std.num.min<f32>(H*0.8,H*0.96-20.0-up),says)
+        if !t.picture.is_none() { let side = std.num.min<f32>(W*0.84,tall); auto.look.at(mut v,"p",W*0.08+(W*0.84-side)*0.5,H*0.04+(tall-side)*0.5) { mut v => let there = v.style(ui.Style { opacity: if k.landed(v.scope_id().child("i")) { 1.0 } else { 0.0 } }); v.image_styled("i",ui.Size { w: side, h: side },t.picture,there) } }
+        if t.picture.is_none() && t.words.len() > 0 {
+            let small = auto.look.type.SMALL; let z: f32 = if W < 120.0 { 20.0 } else { 26.0 }; let room = W-20.0; let signed = t.sign.ink != 0; let top = if signed { z+6.0 } else { 0.0 }
+            let most = std.num.max<u64>(1,((tall-top)/small.line).to_u64()); let long = auto.look.breaks(mut v,t.words,small,room).len()
+            // where the words don't fit, the sign says it alone
+            let fits = !signed || (long <= most && top+long.to_f32()*small.line <= tall && v.measure_text(t.words,auto.look.font(small)) <= room*long.to_f32()); if !fits { top = z }
+            let n = if fits { std.num.min<u64>(most,long) } else { 0 }; let y = std.f32.round(H*0.04+tall*0.5-(top+n.to_f32()*small.line)*0.5)
+            if signed { auto.look.at(mut v,"g",std.f32.round((W-z)*0.5),y) { mut v => auto.look.icon(mut v,"i",t.sign,z,auto.look.color.dim()) } }
+            if fits { auto.look.at(mut v,"w",10.0,y+top) { mut v => let _ = auto.look.middle(mut v,"t",t.words,small,auto.look.color.soft(),room,most) } }
+        }
+        let ink = if on || t.above.len() > 0 { auto.look.color.text() } else { ui.Color.mix_srgb(auto.look.color.soft(),auto.look.color.text(),q) }
+        if says > 0.0 { let clear = v.style(ui.Style { opacity: says }); v.col("n",ui.Box { w: .Hug, h: .Hug, style: clear, pad: ui.Insets { left: 7.0, top: H-19.0-up } }) { mut v => if t.above.len() > 0 { let s = auto.look.cut(mut v,t.above,auto.look.type.CAPTION,w-15.0); auto.look.words(mut v,"a",s,auto.look.type.CAPTION,auto.look.color.soft()) }; auto.look.words(mut v,"t",name,auto.look.type.CAPTION,ink); if more.len() > 0 { auto.look.words(mut v,"m",more,auto.look.type.CAPTION,ink) } } }
+        let signed = t.kind.ink != 0
+        if signed || (t.news.len() > 0 && says > 0.0) {
+            let edge = auto.look.gap.ANSWERS; let pad = auto.look.gap.MENU; let face = auto.look.type.TINY
+            let right = edge + (if t.said { auto.look.size.DOT+edge+pad } else { 0.0 })
+            // beside a sign the words are there as a whole or not at all: "0:1…" would say nothing
+            let small = auto.look.size.ICON_MORE; let mark: f32 = if signed { small } else { 0.0 }; let room = W-right-edge*2.0-auto.look.size.TICK-2.0*pad-mark; let long = v.measure_text(t.news,auto.look.font(face))
+            let label = if signed { if t.news.len() > 0 && long+3.0 <= room { t.news.clone() } else { "" } } else { auto.look.cut(mut v,t.news,face,room) }
+            let wide = std.f32.ceil((if label.len() > 0 { v.measure_text(label,auto.look.font(face)) } else { 0.0 })+mark+(if signed && label.len() > 0 { 3.0 } else { 0.0 }))+pad*2.0
+            auto.look.at(mut v,"f",W-right-wide,edge) { mut v =>
+                let st = v.style(ui.Style { bg: .Some(auto.look.color.tip().with_alpha(0.84)), radius: auto.look.corner.KEY })
+                v.row("badge",ui.Box { w: .Fixed(wide), h: .Fixed(face.line+pad), align: .Center, justify: .Center, gap: 3.0, style: st }) { mut v =>
+                    if signed { auto.look.icon(mut v,"k",t.kind,small,auto.look.color.text()) }; if label.len() > 0 { auto.look.words(mut v,"t",label,face,auto.look.color.text()) }
+                }
+            }
+        }
+        if t.said { let d = 5.0+4.0*says; auto.look.at(mut v,"s",W-d*2.0,d) { mut v => let st = v.style(ui.Style { bg: .Some(auto.look.color.mark()), radius: d*0.5 }); v.rect("d",ui.Box { w: .Fixed(d), h: .Fixed(d), style: st }) } }
+        if on || over || s.picking {
+            let z = auto.look.size.TICK
+            auto.look.at(mut v,"k",6.0,6.0) { mut v =>
+                v.row("b",ui.Box { w: .Fixed(z), h: .Fixed(z), align: .Center, justify: .Center }) { mut v =>
+                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0,0.0,z,z), fill: if on { auto.look.color.answer() } else { auto.look.color.part(ground,ui.Color.clear().with_alpha(1.0),0.467) }, radius: auto.look.corner.KEY, border_w: 1.5, border_color: if tick { auto.look.color.text() } else { auto.look.color.soft() } })
+                    if on { auto.look.icon(mut v,"c",auto.look.icon.CHECK,auto.look.size.ICON_ROW,auto.look.color.on_answer()) }
+                }
+            }
+        }
+    }
+}
+fn none(mut v: ui.View<auto.look.Do>, k: auto.look.Look, empty: str, clear: auto.look.Few) {
+    v.col("none",ui.Box { h: .Fill, align: .Center, gap: 12.0, pad: ui.Insets { top: std.f32.round(k.h*0.3) } }) { mut v =>
+        auto.look.words(mut v,"t",empty,auto.look.type.Type { face: 17, size: 13.0, line: 16.0 },auto.look.color.text())
+        auto.look.button(mut v,k,"b",clear.name,false,clear.does)
+    }
+}
+/// The strip over the wall: a search at the left, and at the right the tool that opens the panel.
+/// The words arrive as Do.Write with `id`. `w` is the work's width. Inside something, `back` is the command
+/// that leads out and `to` the name of where it leads: "‹ Library" stands before the search. `behind` puts it after the search instead,
+/// for what someone found from the outermost place: there it comes with the first letter, and the field must not move under it.
+pub fn strip(mut v: ui.View<auto.look.Do>, k: auto.look.Look, key: str, id: u32, hint: str, text: str, w: f32, right: auto.look.Handle, back: u32 = 0, to: str = "", behind: bool = false) {
+    let ground = auto.look.color.ground(); let st = v.style(ui.Style { bg: .Some(ground) })
+    v.row(key,ui.Box { h: .Fixed(auto.look.size.STRIP), style: st }) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0,auto.look.size.STRIP-1.0,w,1.0), fill: auto.look.color.line() })
+        let b: f32 = if back != 0 { auto.look.back_wide(mut v,to) } else { 0.0 }; if back != 0 && !behind { auto.look.back(mut v,k,"back",back,to) }
+        v.col("s",ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: 1.0 } }) { mut v => auto.look.search(mut v,k,"look",id,hint,text,std.num.min<f32>(316.0,w-160.0-b)) }; if back != 0 && behind { auto.look.back(mut v,k,"back",back,to) }; v.space(); auto.look.flat(mut v,k,right)
+    }
+}
+/// The keyboard's place in the strip's field, when the strip is `at`.
+pub fn strip_words(at: ui.Id) -> ui.Id { at.child("s").child("look at").child("box").child("look") }

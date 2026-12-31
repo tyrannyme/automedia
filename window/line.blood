@@ -42,8 +42,8 @@ fn ask(port: u16, name: str, input: str) -> Result<std.json.Value,(str,str)> nee
 }
 
 /// Answers the window's calls in their order. The engine is started when it is not there.
-fn line(place: Place, host: u64, closing: std.sync.Atomic<bool>, linked: std.sync.Atomic<bool>, calls: std.sync.Channel<Call>, came: std.sync.Channel<Came>) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, Wake } {
-    let port = place.target.port; let lost = !link(place,host,closing,linked,came); Wake.wake(host)
+fn line(place: Place, host: u64, closing: std.sync.Atomic<bool>, linked: std.sync.Atomic<bool>, calls: std.sync.Channel<Call>, came: std.sync.Channel<Came>) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, auto.desktop.Wake } {
+    let port = place.target.port; let lost = !link(place,host,closing,linked,came); auto.desktop.wake(host)
     loop {
         let c = try { calls.recv()? } catch { _ => return }
         for again in 0..2u64 {
@@ -56,12 +56,12 @@ fn line(place: Place, host: u64, closing: std.sync.Atomic<bool>, linked: std.syn
                 }
             }
         }
-        Wake.wake(host)
+        auto.desktop.wake(host)
     }
 }
 /// The engine is there, and it is this window's own. One of another version is replaced when it has nothing to do; until
 /// then the window waits, because it can't work with that one.
-fn link(place: Place, host: u64, closing: std.sync.Atomic<bool>, linked: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, Wake } {
+fn link(place: Place, host: u64, closing: std.sync.Atomic<bool>, linked: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, auto.desktop.Wake } {
     let waited = false; linked.store(false,.SeqCst)
     while !closing.load(.SeqCst) {
         try {
@@ -70,7 +70,7 @@ fn link(place: Place, host: u64, closing: std.sync.Atomic<bool>, linked: std.syn
             if older == "" { linked.store(true,.SeqCst); if waited { let _ = came.send(.Back) }; return true }
             let _ = came.send(.Waits { why: "Version $older makes a file at the moment." }); waited = true
         } catch { automedia.engine.Failed { message, .. } => { let _ = came.send(.Lost { why: message }); return false } }
-        Wake.wake(host); std.sys.Clock.sleep(std.time.millis(500))
+        auto.desktop.wake(host); std.sys.Clock.sleep(std.time.millis(500))
     }
     false
 }
@@ -88,7 +88,7 @@ fn settled(target: automedia.engine.Target) -> u16 needs { std.sys.Net, std.task
 }
 /// Hears what changes in the library, whoever changes it. Only of the window's own engine: one that has a listener isn't
 /// replaced.
-fn listen(port: u16, host: u64, closing: std.sync.Atomic<bool>, linked: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) needs { std.sys.Net, std.sys.Clock, std.tasks.Tasks, Wake } {
+fn listen(port: u16, host: u64, closing: std.sync.Atomic<bool>, linked: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) needs { std.sys.Net, std.sys.Clock, std.tasks.Tasks, auto.desktop.Wake } {
     let heard = false
     while !closing.load(.SeqCst) {
         if !linked.load(.SeqCst) { std.sys.Clock.sleep(std.time.millis(5)); continue }
@@ -96,12 +96,12 @@ fn listen(port: u16, host: u64, closing: std.sync.Atomic<bool>, linked: std.sync
         for _ in 0..10u64 { if closing.load(.SeqCst) { return }; std.sys.Clock.sleep(std.time.millis(100)) }
     }
 }
-fn hear(port: u16, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Channel<Came>, mut heard: bool) needs { std.sys.Net, Wake } fails { std.sys.IoError } {
+fn hear(port: u16, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Channel<Came>, mut heard: bool) needs { std.sys.Net, auto.desktop.Wake } fails { std.sys.IoError } {
     let fd = std.sys.Net.connect(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f000001 }, port },.None)?
     defer std.sys.Net.close_quiet(move fd)
     std.sys.Net.send(fd,"GET /events HTTP/1.1\r\nHost: 127.0.0.1:$port\r\n\r\n")?
     // What changed while nobody listened is asked for. Asking also starts an engine that stopped.
-    if heard { let _ = came.send(.Back); Wake.wake(host) }; heard = true; defer { let _ = came.send(.Back); Wake.wake(host) }
+    if heard { let _ = came.send(.Back); auto.desktop.wake(host) }; heard = true; defer { let _ = came.send(.Back); auto.desktop.wake(host) }
     let got = std.bytes.Bytes.new()
     while !closing.load(.SeqCst) {
         if std.sys.Net.recv(fd,mut got)? == 0 { return }
@@ -110,14 +110,14 @@ fn hear(port: u16, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Cha
             let one = std.text.from_utf8_lossy(got.view_range(0,at)); got.consume(at+1)
             if !one.starts_with("data: ") { continue }
             let v = std.json.Value.parse(one[6..one.len()].clone()) ?? .Null
-            let _ = came.send(.Changed { id: automedia.library.string(v,"compositionId"), what: automedia.library.string(v,"type"), value: v.get("payload") ?? .Null }); Wake.wake(host)
+            let _ = came.send(.Changed { id: automedia.library.string(v,"compositionId"), what: automedia.library.string(v,"type"), value: v.get("payload") ?? .Null }); auto.desktop.wake(host)
         }
     }
 }
 
 /// Makes the sound, away from the drawing.
 struct Tune { turn: u64, id: str, url: str }
-fn tuner(program: std.sync.Mutex<str>, aside: str, here: str, library: str, host: u64, tunes: std.sync.Channel<Tune>, came: std.sync.Channel<Came>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, automedia.devtools.Pipe, Wake } {
+fn tuner(program: std.sync.Mutex<str>, aside: str, here: str, library: str, host: u64, tunes: std.sync.Channel<Tune>, came: std.sync.Channel<Came>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, automedia.devtools.Pipe, auto.desktop.Wake } {
     loop {
         let q = try { tunes.recv()? } catch { _ => return }
         while tunes.try_recv() is .Ok(later) { q = later }
@@ -126,7 +126,7 @@ fn tuner(program: std.sync.Mutex<str>, aside: str, here: str, library: str, host
             let path = automedia.player.sound(program.with { mut p => p.clone() },here,library,q.id,q.url,dir)?
             if path == "" { Vec.new<i16>() } else { sixteen(std.sys.Fs.read(path)?) }
         } catch { _ => Vec.new<i16>() }
-        let peaks = peaks_of(pcm); let _ = came.send(.Sound { turn: q.turn, pcm: move pcm, peaks }); Wake.wake(host)
+        let peaks = peaks_of(pcm); let _ = came.send(.Sound { turn: q.turn, pcm: move pcm, peaks }); auto.desktop.wake(host)
     }
 }
 fn emptied(dir: str) needs { std.sys.Fs } { for e in (try { std.sys.Fs.list(dir)? } catch { _ => return }) { let _ = try std.sys.Fs.remove("$dir/${e.name}") }; let _ = try std.sys.Fs.remove(dir) }

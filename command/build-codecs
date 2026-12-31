@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build on x86-64 Linux with GCC, GNU make, pkg-config and NASM. The windows
 # target also needs the x86_64-w64-mingw32 GCC and binutils toolchain.
-# For a Linux build that runs from glibc 2.35 on, in Bash: source window/tools/package/linux/environment, then
-# PATH=$PWD/window/tools/package/linux:$PATH command/build-codecs linux
+# For a Linux build that runs from glibc 2.35 on, in Bash: source kit/tools/package/linux/environment, then
+# PATH=$PWD/command/older-linux:$PATH command/build-codecs linux
 set -euo pipefail
 target=${1:?linux or windows}
 base=$(realpath -m "${2:-out/codecs}")
@@ -78,7 +78,7 @@ build() (
         --enable-filter=adelay,aformat,amix,anull,apad,aresample,asetpts,atrim,atempo,colorspace,format,fps,null,palettegen,paletteuse,scale,setpts,split,trim,volume
       make -j"$jobs" ffmpeg"$suffix"
       # A running encoder may still map the previous binary.
-      "$here/parts/tools/publish" "$dist/ffmpeg$suffix" install -m755 -s --strip-program="${cross}strip" "ffmpeg$suffix"
+      "$here/../kit/tools/replace-file" "$dist/ffmpeg$suffix" install -m755 -s --strip-program="${cross}strip" "ffmpeg$suffix"
       cp config_components.h "$dist/notices/ffmpeg/"
       touch .done
       return ;;
@@ -108,5 +108,5 @@ if ! command -v nasm >/dev/null; then
 fi
 for dep in zlib libogg libvorbis opus lame libwebp x264 libvpx ffmpeg; do build "$dep"; done
 # Keep the exact, unmodified inputs and the recipe together beside the binary.
-tar czf "$dist/codec-source.tar.gz" -C "$here" build-codecs codecs.sha256 parts/tools/publish parts/NOTICE.md -C "$base" "${inputs[@]}"
+tar czf "$dist/codec-source.tar.gz" -C "$here/.." command/build-codecs command/codecs.sha256 kit/tools/replace-file kit/LICENSE -C "$base" "${inputs[@]}"
 wc -c "$dist/ffmpeg$suffix"

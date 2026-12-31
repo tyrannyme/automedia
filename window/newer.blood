@@ -92,10 +92,9 @@ fn Renewal.swaps(mut r: Renewal, place: Place, given: bool) needs { std.sys.Net,
 }
 
 // ---- one program for all
-extern service Handing { fn on(path: [u8]) -> i32 = "window_hand" }
 /// Where Automedia is installed, the window is the program that everything goes through: what isn't for the window is for
 /// the command beside it. A file is for the window, and has a dot or a folder in its name; no command has.
-fn hands_on(args: Vec<str>) -> Option<u8> needs { std.sys.Host, std.sys.ProcSys, Handing } {
+fn hands_on(args: Vec<str>) -> Option<u8> needs { std.sys.Host, auto.desktop.Launcher } {
     let me = try { std.sys.Process.self_path()? } catch { _ => return .None }; let name = std.path.file_name_in(std.path.host_flavor(),me) ?? ""
     if name != "window" && name != "window.exe" { return .None }
     let first = ""; let i: u64 = 0
@@ -104,7 +103,5 @@ fn hands_on(args: Vec<str>) -> Option<u8> needs { std.sys.Host, std.sys.ProcSys,
     }
     if first == "" || first.contains(".") || first.contains("/") || first.contains("\\") { return .None }
     let here = std.path.parent_in(std.path.host_flavor(),me) ?? "."
-    if std.os.windows() { return .Some(Handing.on(std.bytes.of_str("$here\\automedia.exe\0")).to_u8()) }
-    let l: Vec<str> = ["automedia"]; for a in args { l.push(a.clone()) }
-    try { std.sys.exec_replace("$here/automedia",l,std.sys.Env.snapshot())? } catch { _ => () }; .Some(1)
+    let _ = auto.desktop.hand_on(if std.os.windows() { "$here\\automedia.exe" } else { "$here/automedia" }); .Some(1)
 }

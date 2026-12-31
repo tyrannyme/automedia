@@ -51,14 +51,6 @@ fn Auto.stands(t: Auto, o: Open, w: f32, h: f32) -> (f32,f32,f32,f32) {
     let a = std.f32.round(a*t.zoom); let b = std.f32.round(b*t.zoom)
     (placed_at(t.cx,a,w),placed_at(t.cy,b,h),a,b)
 }
-/// `at`, for what is bigger than the room and begins outside of it, where `at` can't put anything. It is the middle that is
-/// laid out: what stands around it is as big as moves it there.
-fn anywhere<M>(mut v: ui.View<M>, key: str, at: (f32,f32,f32,f32), w: f32, h: f32, body: |mut ui.View<M>| -> ()) {
-    let (x,y,a,b) = at; let dx = 2.0*x-(w-a); let dy = 2.0*y-(h-b)
-    v.col(key,ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
-        v.col("in",ui.Box { w: .Fixed(a+std.f32.abs(dx)), h: .Fixed(b+std.f32.abs(dy)), pad: ui.Insets { left: std.num.max<f32>(0.0,dx), top: std.num.max<f32>(0.0,dy) } }) { mut v => body(mut v) }
-    }
-}
 fn placed_at(c: f32, long: f32, room: f32) -> f32 { if long <= room { std.f32.round((room-long)*0.5) } else { std.f32.round(std.num.clamp(room*0.5-long*c,room-long,0.0)) } }
 /// Half of what is in sight is as near to the edge as its middle comes.
 fn near(c: f32, long: f32, room: f32) -> f32 { if long <= room { 0.5 } else { std.num.clamp(c,room*0.5/long,1.0-room*0.5/long) } }
@@ -92,12 +84,12 @@ fn Auto.stage(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32, 
         let some = t.open is .Some(_); let o = t.open ?? Open { id: "" }; let (x,y,a,b) = t.stands(o,w,free)
         let shows = some && !t.shown.is_none() && t.trouble is .None; let small = t.thumb_of(o.id)
         // where the wall's picture lands when it is opened. Until the browsers have drawn the first one, it stands there
-        if some { let round = round_of((x,y,a,b)); let side = round.2; anywhere(mut v,"small",round,w,h) { mut v =>
+        if some { let round = round_of((x,y,a,b)); let side = round.2; auto.look.at(mut v,"small",round.0,round.1,{ mut v =>
             // it goes only once the other one is whole: two halves over each other would let the ground through
             let under = if shows { std.num.clamp((0.95-t.up.is)/0.35,0.0,1.0) } else { 1.0 }
             if under > 0.0 && t.trouble is .None && !o.empty() && !small.is_none() { let there = v.style(ui.Style { opacity: landed(k)*under }); v.image_styled("i",ui.Size { w: side, h: side },small,there) } else { v.spacer("i",.Fixed(side),.Fixed(side)) }
-        } }
-        if shows { anywhere(mut v,"picture",(x,y,a,b),w,h) { mut v => let there = v.style(ui.Style { opacity: landed(k)*std.num.min<f32>(1.0,t.up.is/0.6) }); v.image_styled("i",ui.Size { w: a, h: b },t.shown,there) } }
+        },side,side) }
+        if shows { auto.look.at(mut v,"picture",x,y,{ mut v => let there = v.style(ui.Style { opacity: landed(k)*std.num.min<f32>(1.0,t.up.is/0.6) }); v.image_styled("i",ui.Size { w: a, h: b },t.shown,there) },a,b) }
         else if t.trouble is .Some(q) { let (title,why,then) = q.words(); wrong(mut v,title,why,then,w) }
         else if !some || o.empty() || small.is_none() {
             v.col("wait",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => auto.look.words(mut v,"t",if some && o.empty() { "Nothing is in it yet" } else if some && t.browser is .Some(_) { t.fetching() } else if some { "Drawing the first picture…" } else { "Opening…" },auto.look.type.HINT,auto.look.color.soft()) }
@@ -148,7 +140,7 @@ fn Auto.asks(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, s: Saying
     let under = if s.about != "" { "Your agent gets it as an answer" } else if s.at is .Some(_) { if still { "About this spot" } else { "About this spot. $where" } } else if still { "About the whole picture. Click a spot to point at it" } else { "$where. Click a spot to point at it" }
     let q = auto.look.Ask { id: WORDS, text: s.text.clone(), hint: if s.about != "" { "What do you answer?" } else if o.empty() { "What should it be?" } else { "What should change?" }, ways: [], under, send: SEND, cancel: CANCEL }
     let tall = auto.look.ask_tall(mut v,q); let (px,py) = s.at ?? (0.5,0.5); let sx = x+a*px; let sy = y+b*py
-    if s.at is .Some(_) { anywhere(mut v,"spot",(sx-9.0,sy-9.0,18.0,18.0),w,h) { mut v => auto.look.chip(mut v,"n",o.said.len()+1) } }
+    if s.at is .Some(_) { auto.look.at(mut v,"spot",sx-9.0,sy-9.0,{ mut v => auto.look.chip(mut v,"n",o.said.len()+1) },18.0,18.0) }
     // on the other side of the spot where there is no room for it
     let wide = auto.look.size.NOTE; let left = if sx+16.0+wide > w-60.0 { sx-16.0-wide } else { sx+16.0 }
     let ax = std.num.clamp(left,8.0,std.num.max<f32>(8.0,w-wide-8.0)); let ay = std.num.clamp(sy-20.0,52.0,std.num.max<f32>(52.0,h-tall-12.0))
@@ -160,7 +152,7 @@ fn Auto.reads_out(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, s: S
     let text = if s.text == "" { "Look at this spot" } else { s.text.clone() }; for q in s.replies { text = "$text\n\n${if q.by == "person" { "You" } else { "Your agent" }}: ${q.text}" }
     let under: Vec<str> = [t.stands_how(s,still)]; let acts: Vec<auto.look.Few> = if s.state == "done" { [few("Open again",REOPEN),few("Delete",UNSAY)] } else { [few(if t.begun(s.id) { "Go on writing" } else { "Answer" },WRITE_BACK),few("Close",DONE),few("Delete",UNSAY)] }
     let tall = auto.look.said_tall(mut v,n,text,under); let (px,py): (f32,f32) = if s.marks.len() > 0 { s.marks[0] } else { (0.5,0.5) }; let sx = x+a*px; let sy = y+b*py
-    for (mx,my) in s.marks { anywhere(mut v,"m$mx $my",(x+a*mx-9.0,y+b*my-9.0,18.0,18.0),w,h) { mut v => auto.look.chip(mut v,"n",n) } }
+    for (mx,my) in s.marks { auto.look.at(mut v,"m$mx $my",x+a*mx-9.0,y+b*my-9.0,{ mut v => auto.look.chip(mut v,"n",n) },18.0,18.0) }
     let wide = auto.look.size.SAID; let left = if sx+16.0+wide > w-60.0 { sx-16.0-wide } else { sx+16.0 }
     auto.look.rises(mut v,"said at",std.num.clamp(left,8.0,std.num.max<f32>(8.0,w-wide-8.0)),std.num.clamp(sy-20.0,52.0,std.num.max<f32>(52.0,h-tall-12.0))) { mut v => auto.look.opened(mut v,k,"said",n,text,under,acts,CLOSE_REMARK) }
 }

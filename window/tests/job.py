@@ -42,7 +42,8 @@ def window(folder, library, name, steps, env={}, opened="loop"):
     script = folder / (name + ".txt")
     script.write_text("\n".join(["size 1280 800", "wait 200", *steps]) + "\n")
     env = dict(os.environ, AUTOMEDIA_TEST_LIBRARY=str(library), AUTOMEDIA_TEST_PORT=str(PORT), KWIN_LOG=str(folder / "screen.log"), **env)
-    return subprocess.Popen([ROOT / "window/tools/hidden", ROOT / "window/start", "--open", opened, "--script", str(script)], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=(folder / (name + ".log")).open("w"), start_new_session=True)
+    said = (folder / (name + ".log")).open("w")
+    return subprocess.Popen([ROOT / "kit/tools/hidden", ROOT / "window/start", "--open", opened, "--script", str(script)], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=said, start_new_session=True)
 
 
 def windows(script):
@@ -61,6 +62,7 @@ def windows(script):
 def started(folder):
     library = folder / "library"
     subprocess.run([sys.executable, ROOT / "window/tests/library.py", library], check=True)
+    os.environ["AUTO_PROJECTS_FILE"] = str(folder / "projects.json")      # the names of whoever runs this stay out of it
     engine = subprocess.Popen([ROOT / "out/native/automedia", "daemon", "--library", library, "--port", str(PORT)], stderr=subprocess.DEVNULL)
 
     def engine_is_up():

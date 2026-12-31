@@ -5,19 +5,6 @@ import os, shutil, subprocess, sys, tempfile, time, zlib, struct
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-INPUT = ROOT / "out/input"
-FAKE = "https://raw.githubusercontent.com/KDE/plasma-wayland-protocols/81f22d75443d225e50d797f3888e2a6a3c308331/src/protocols/fake-input.xml"
-
-
-def hand():
-    """The program that moves the mouse and the keys of the hidden screen."""
-    if (INPUT / "inject").exists():
-        return
-    INPUT.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["curl", "-fsSL", FAKE, "-o", INPUT / "fake.xml"], check=True)
-    for kind, name in (("client-header", "fake.h"), ("private-code", "fake.c")):
-        subprocess.run(["wayland-scanner", kind, INPUT / "fake.xml", INPUT / name], check=True)
-    subprocess.run(["clang", f"-I{INPUT}", ROOT / "window/tools/inject.c", INPUT / "fake.c", "-lwayland-client", "-lm", "-o", INPUT / "inject"], check=True)
 
 
 def png(path, color):
@@ -41,7 +28,7 @@ a = Gtk.Application(application_id="test.export.item"); a.connect("activate", up
 
 def inside(folder, how):
     """On the hidden screen."""
-    act = lambda *steps: subprocess.run([INPUT / "inject", *steps], check=True, timeout=20)
+    act = lambda *steps: subprocess.run([ROOT / "build/inject", *steps], check=True, timeout=20)
     window = subprocess.Popen([ROOT / "window/start", "--open", "loop"], stderr=(folder / "window.log").open("w"))
     source = None
     try:
@@ -82,12 +69,13 @@ def inside(folder, how):
 
 
 def shot(folder, name):
-    subprocess.run([ROOT / "window/tools/picture", folder / f"{name}.png"], check=True, timeout=15, stdout=subprocess.DEVNULL)
+    subprocess.run([ROOT / "kit/tools/picture", folder / f"{name}.png"], check=True, timeout=15, stdout=subprocess.DEVNULL)
 
 
 if len(sys.argv) > 2 and sys.argv[1] == "inside":
     inside(Path(sys.argv[2]), sys.argv[3]); sys.exit()
-hand()
+if not (ROOT / "build/inject").exists():
+    subprocess.run([ROOT / "kit/tools/input"], cwd=ROOT, check=True)      # what moves the mouse and the keys of the hidden screen
 sys.path.insert(0, str(ROOT / "window/tests"))
 how = sys.argv[1] if sys.argv[1:] and sys.argv[1] in ("mouse", "box") else ""
 pictures = Path(sys.argv[-1]).resolve() if len(sys.argv) > (2 if how else 1) else None
@@ -106,7 +94,7 @@ with tempfile.TemporaryDirectory(prefix="automedia-files-") as tmp:
     try:
         had = len(api("windowOpen", compositionId="loop")["media"]["tracks"])
         env = dict(os.environ, AUTOMEDIA_TEST_LIBRARY=str(library), AUTOMEDIA_TEST_PORT=str(PORT), KWIN_LOG=str(folder / "screen.log"))
-        r = subprocess.run([ROOT / "window/tools/hidden", sys.executable, __file__, "inside", folder, how], cwd=ROOT, env=env, timeout=60, capture_output=True, text=True)
+        r = subprocess.run([ROOT / "kit/tools/hidden", sys.executable, __file__, "inside", folder, how], cwd=ROOT, env=env, timeout=60, capture_output=True, text=True)
         if pictures:
             pictures.mkdir(parents=True, exist_ok=True)
             for f in [*(p for p in folder.glob("*.png") if p.name.islower() and " #" not in p.name), *folder.glob("*.log")]:

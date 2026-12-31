@@ -1,26 +1,10 @@
 #!/bin/bash
 # window/build-windows: build the window and the engine for Windows, from Linux, to out/windows.
-# Blood turns them into LLVM's language here; clang on a Windows PC, reached with ssh, makes the programs.
-#   WINDOWS_HOST  the PC's name in your ssh settings
-#   WINDOWS_DIR   a folder in your home there. clang comes from its llvm\bin or from the PATH.
+#   WINDOWS_HOST  a Windows PC's name in your ssh settings, where clang makes the programs
+#   WINDOWS_DIR   a folder in your home there
 set -eu
 cd "$(dirname "$0")/.."
-host=${WINDOWS_HOST:?set WINDOWS_HOST to the name of a Windows PC you reach with ssh}
-folder=${WINDOWS_DIR:-automedia-window}
-ir() { rm -rf "out/window/$1"; BLOOD_JOBS=${BLOOD_JOBS:-6} nice -n 19 blood build "$2" --release --target x86_64-pc-windows-msvc --emit ir -o "out/window/$1"; cp window/tools/windows/finish.ps1 "out/window/$1/"; }
-ir win automedia.window.main & a=$!; ir win-engine automedia.programs.native.main & b=$!; wait $a; wait $b
-shell=$(echo out/window/win/native/p*/win/shell_win.c); root=$(dirname "$(dirname "$shell")")
-bash window/patches/apply windows "$root"
-libs="-ldcomp -ld3d12 -ldxgi -ldwrite -ldwmapi -luiautomationcore -limm32 -lole32 -loleaut32 -ldxguid -luser32 -lgdi32 -lshell32 -luuid -lwinmm -lcomctl32 -lcomdlg32 -lwinhttp -lbcrypt -lcrypt32"
-sed -i "s/blood0.res @sysLibs/blood0.res @sysLibs $libs/" out/window/win/bootstrap.ps1
-tar czf out/window/win.tar.gz -C out/window win win-engine
-timeout 20 ssh "$host" "powershell -NoProfile -Command \"New-Item -ItemType Directory -Force '$folder/app' | Out-Null\""
-timeout 60 scp -q out/window/win.tar.gz "$host:$folder/"
 # one after the other: it is somebody's PC
-for x in win win-engine; do
-    timeout 150 ssh "$host" "powershell -NoProfile -Command \"Set-Location '$folder'; if ('$x' -eq 'win') { tar xf win.tar.gz }; Set-Location $x; powershell -NoProfile -ExecutionPolicy Bypass -File finish.ps1; exit \$LASTEXITCODE\""
-done
-mkdir -p out/windows
-timeout 60 scp -q "$host:$folder/win/blood0.exe" out/windows/automedia-window.exe
-timeout 60 scp -q "$host:$folder/win-engine/blood0.exe" out/windows/automedia.exe
+kit/tools/build automedia-window automedia.window.main --out out/windows --release --windows
+kit/tools/build automedia automedia.programs.native.main --out out/windows --release --windows
 cp out/codecs/windows/ffmpeg.exe out/native/automedia.json out/windows/; cp -R out/native/runtime out/native/notices out/windows/

@@ -102,32 +102,19 @@ fn Auto.time(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32) {
 }
 fn line_does(id: u32) -> auto.look.Does { if id == 0 { auto.look.Does { what: .Base { act: .Word } } } else { auto.look.Does { what: .Run { id } } } }
 fn Auto.answer_row(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, all: Vec<Answer>, small: bool) {
-    // Only the export changes its width by itself. It glides there, and what stands beside it goes along in step instead of sliding after it
-    let to: f32 = 0.0; for a in all { if a.wide != "" { to = a.width(mut v,a.name != "Export",small) } }; let is = if to > 0.0 { auto.look.glide(mut v,k,"out",to) } else { 0.0 }; let q = k.clone(); if std.f32.abs(is-to) > 0.4 { q.cuts = true }
-    let st = v.style(ui.Style { animate: q.slides() }); v.row("all",ui.Box { w: .Hug, h: .Hug, gap: auto.look.gap.ANSWERS, style: st }) { mut v => for a in all { let d = auto.look.does(k,a.id); d.side = .Above
-        if a.grey { v.row("out",ui.Box { w: .Fixed(is), h: .Hug }) { mut v => grey(mut v,q,a,d,is) } }
-        else if a.wide != "" { v.row("out",ui.Box { w: .Fixed(is), h: .Hug }) { mut v => auto.look.answer(mut v,q,a.key,a.icon,a.name,a.kind,d,small,if a.name == "Export" { [] } else { [a.wide.clone()] }) } }
-        else { auto.look.answer(mut v,q,a.key,a.icon,a.name,a.kind,d,small) } } }
-}
-/// The answer whose turn hasn't come: as `auto.look.few` draws one, with a width of its own.
-fn grey(mut v: ui.View<auto.look.Do>, k: auto.look.Look, a: Answer, d: auto.look.Does, w: f32) {
-    auto.look.press(mut v,k,a.key,ui.Box { w: .Fixed(w), h: .Fixed(auto.look.size.ANSWER) },auto.look.Face { ground: .Some(auto.look.color.button()), over: .Some(auto.look.color.button_over()), radii: auto.look.round(auto.look.corner.BIG), shade: .Some(auto.look.shade.ANSWER), fades: true },d) { mut v =>
-        let st = v.style(ui.Style { clip_children: true }); v.row("w",ui.Box { w: .Fixed(w), h: .Fill, align: .Center, justify: .Center, style: st }) { mut v => auto.look.words(mut v,"t",a.name,auto.look.type.TOOL,auto.look.color.text()) }
-    }
+    let _ = t; let st = v.style(ui.Style { animate: k.slides() })
+    v.row("all",ui.Box { w: .Hug, h: .Hug, gap: auto.look.gap.ANSWERS, style: st }) { mut v => for a in all { let d = auto.look.does(k,a.id); d.side = .Above; auto.look.answer(mut v,k,a.key,a.icon,a.name,a.kind,d,small,if a.name == "Export" { [] } else { a.others.clone() }) } }
 }
 /// The answers to a still, in the middle under it.
 fn Auto.dock(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, all: Vec<Answer>, small: bool) {
     let (text,word,id,_) = t.line(k); let st = v.style(ui.Style { opacity: 1.0-std.num.clamp(t.bar.is,0.0,1.0) })
     v.stack("under",ui.Box { h: .Fill, style: st }) { mut v => auto.look.hinted(mut v,k,text,word,line_does(id)) { mut v => t.answer_row(k,mut v,all,small) } }
 }
-/// How wide they stand together at their widest, so that nothing else has to change while the export says how far it is.
+/// How wide they stand together at their widest: Export takes its room only while it says how far it is, and nothing else has to change then.
 fn wide_answers(mut v: ui.View<auto.look.Do>, all: Vec<Answer>, small: bool) -> f32 {
-    let w: f32 = 0.0; for a in all { if w > 0.0 { w += auto.look.gap.ANSWERS }; w += a.width(mut v,true,small) }; w
+    let w: f32 = 0.0; for a in all { let one = auto.look.answer_wide(mut v,a.name,small); for o in a.others { one = std.num.max<f32>(one,auto.look.answer_wide(mut v,o,small)) }; w += one+(if w > 0.0 { auto.look.gap.ANSWERS } else { 0.0 }) }; w
 }
-struct Answer { key: str, icon: auto.look.icon.Icon, name: str, kind: auto.look.Kind, id: u32, grey: bool = false, wide: str = "" }
-fn Answer.width(a: Answer, mut v: ui.View<auto.look.Do>, most: bool, small: bool) -> f32 {
-    let name = if most && a.wide != "" { a.wide.clone() } else { a.name.clone() }; if a.grey { std.f32.ceil(v.measure_text(name,auto.look.font(auto.look.type.TOOL)))+32.0 } else { auto.look.answer_wide(mut v,name,small) }
-}
+struct Answer { key: str, icon: auto.look.icon.Icon, name: str, kind: auto.look.Kind, id: u32, others: Vec<str> = [] }
 fn answer(key: str, icon: auto.look.icon.Icon, name: str, kind: auto.look.Kind, id: u32) -> Answer { Answer { key: key.clone(), icon, name: name.clone(), kind, id } }
 /// What the person can say to it, in shorter words where the room is small. One that can't be drawn is not there to be approved.
 fn Auto.answers(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, room: f32) -> (Vec<Answer>,bool) {
@@ -137,8 +124,8 @@ fn Auto.answers(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, room: 
         else if t.program == "" { [[answer("say",icon,say,.Mark,SAY)]] }
         else {
             let ok = if o.approved { answer("approve",auto.look.icon.APPROVE,"Approved",.Given,APPROVE) } else { answer("approve",auto.look.icon.APPROVE,"Approve",.Plain,APPROVE) }
-            // it takes its turn: small and grey before the yes, big after it, since that is what comes next
-            let out = answer("export",auto.look.icon.FOLDER,t.export_says(),.Plain,EXPORT); out.grey = !o.approved; out.wide = "Exporting 100 %"
+            // it takes its turn: grey before the yes, light after it, since that is what comes next
+            let out = answer("export",auto.look.icon.FOLDER,t.export_says(),if o.approved { .Plain } else { .Later },EXPORT); if o.approved { out.others = ["Exporting 100 %"] }
             let l: Vec<Vec<Answer>> = [[answer("say",icon,say,.Mark,SAY),ok.clone()],[answer("say",icon,brief,.Mark,SAY),ok.clone()],[ok]]; for i in 0..l.len() { l[i].push(out.clone()) }; l
         }
     // shorter words first, then smaller buttons, and only then fewer of them

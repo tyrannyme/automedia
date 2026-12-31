@@ -1,5 +1,6 @@
 """Exercise CLI and MCP on an empty temporary library with an isolated engine."""
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import time
 from pathlib import Path
 
 with tempfile.TemporaryDirectory() as folder:
+    os.environ["AUTO_PROJECTS_FILE"] = folder + "/projects.json"      # the names of whoever runs this stay out of it
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = str(sock.getsockname()[1])

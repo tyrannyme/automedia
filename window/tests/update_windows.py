@@ -1,6 +1,6 @@
 """window/tests/update.py for Windows, on a desktop nobody sees:
   pythonw update_windows.py FOLDER old|next
-FOLDER holds update.py, hidden.py, a `library`, and what window/package made: for `old`, 0.8.0's own setup beside the folder
+FOLDER holds update.py, hidden.py from kit/tools/windows, a `library`, and what window/package made: for `old`, 0.8.0's own setup beside the folder
 `new`; for `next`, the trials in `first` and `new`. It needs a session with a screen: from ssh, start it as an interactive
 scheduled task. What it did is in FOLDER/said.txt. 0.8.0 is really installed, and removed again, so nothing of Automedia may
 be installed on that PC. The trials keep to FOLDER."""

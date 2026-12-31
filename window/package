@@ -10,7 +10,7 @@ mkdir -p out "$to"; stage=$(mktemp -d "$PWD/out/stage.XXXX"); trap 'rm -rf "$sta
 mkdir -p "$stage/licenses"
 cp -r --reflink=auto out/native "$stage/linux"; mv "$stage/linux/automedia-window" "$stage/linux/window"
 cp -r --reflink=auto out/windows "$stage/windows"; mv "$stage/windows/automedia-window.exe" "$stage/windows/window.exe"
-cp LICENSE "$stage/licenses/Automedia.txt"; cp window/parts/look/fonts/OFL.txt "$stage/licenses/Fonts-OFL.txt"
+cp LICENSE "$stage/licenses/Automedia.txt"; cp kit/pkg/look/fonts/OFL.txt "$stage/licenses/Fonts-OFL.txt"
 echo "wgpu-native (https://github.com/gfx-rs/wgpu-native) is used under the Apache License 2.0, whose text is in Automedia.txt." > "$stage/licenses/wgpu-native.txt"
 cp assets/icon.png "$stage/icon.png"
 python3 - "$stage" "$version" "$other" <<'PY'
@@ -32,4 +32,4 @@ product.setdefault("legacy", product["name"])
 product.setdefault("updater", product["legacy"].lower() + "-updater")
 (stage / "product.json").write_text(json.dumps(product, indent=2))
 PY
-python3 window/tools/package/linux-windows.py "$stage" "$to" "$@"
+python3 kit/tools/package/linux-windows.py "$stage" "$to" "$@"

@@ -22,7 +22,7 @@ sleep 2.5
 kill $first
 """)
         env = dict(os.environ, AUTOMEDIA_TEST_LIBRARY=str(library), AUTOMEDIA_TEST_PORT=str(PORT), KWIN_LOG=str(folder / "screen.log"))
-        r = subprocess.run([ROOT / "window/tools/hidden", "bash", both], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=40)
+        r = subprocess.run([ROOT / "kit/tools/hidden", "bash", both], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=40)
         assert r.returncode == 0, r.stderr.decode()
         assert json.loads((folder / "one.json").read_text())["open"] == "flash", (folder / "one.json").read_text()
         assert "bell" in json.dumps(api("windowOpen", compositionId="flash")).lower(), "the file is in it"

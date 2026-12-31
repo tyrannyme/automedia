@@ -66,9 +66,9 @@ fn Auto.library_wall(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
         // the picture that was open, until it travels
         if t.went is .Some((x,y,a,b)) { if t.open is .Some(o) {
             let round = round_of((x,y-auto.look.size.STRIP,a,b)); let there = v.style(ui.Style { opacity: if t.went_for > 4 { 0.0 } else { 1.0 } })
-            anywhere(mut v,"went",round,k.w,k.h-auto.look.size.BAR-auto.look.size.STRIP) { mut v => v.col("i",ui.Box { w: .Fixed(round.2), h: .Fixed(round.2), align: .Center, justify: .Center }) { mut v =>
+            auto.look.at(mut v,"went",round.0,round.1,{ mut v => v.col("i",ui.Box { w: .Fixed(round.2), h: .Fixed(round.2), align: .Center, justify: .Center }) { mut v =>
                 if t.shown.is_none() { v.image_styled("p",ui.Size { w: round.2, h: round.2 },t.thumb_of(o.id),there) } else { v.image_styled("p",ui.Size { w: a, h: b },t.shown,there) }
-            } }
+            } },round.2,round.2)
         } }
     }
 }

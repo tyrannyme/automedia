@@ -243,7 +243,7 @@ pub fn serve(library: str,port: u16,version: str,idle: u64,slots:u64,light:u64,w
     let lock = std.sys.Fs.open("$root/.lock",.ReadWriteCreateNoFollow)?
     defer std.sys.Fs.close_quiet(move lock)
     std.sys.Fs.lock(lock,.ExclusiveNonBlocking)?
-    let store = automedia.library.open(root)?
+    let store = automedia.library.open(root)?; store.book = auto.projects.path(); let looked = std.sys.Clock.now()
     store.runtime = std.path.join(std.path.parent_in(std.path.host_flavor(),std.sys.Process.self_path()?) ?? ".","runtime")
     let socket = std.sys.Net.listen(std.sys.SocketAddr.localhost(port),std.sys.ListenOptions {reuse_addr:!(std.os.target() is .Windows)})?
     defer std.sys.Net.close_quiet(move socket)
@@ -307,6 +307,7 @@ pub fn serve(library: str,port: u16,version: str,idle: u64,slots:u64,light:u64,w
             for i in 0..clients.len_linear() { if clients[i].stream {live=true; break} }
             watch(mut watching,mut store,live,clock)
         }
+        if std.sys.Clock.now()-looked > 1000000000 { looked = std.sys.Clock.now(); automedia.library.looks_at_book(mut store) }
         if !store.events.is_empty() {
             for i in 0..clients.len_linear() {
                 if clients[i].stream {

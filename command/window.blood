@@ -13,13 +13,14 @@ fn window_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { a
     fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed, std.os.Errno } {
     let root = store.root.clone()
     if name == "windowLibrary" {
-        let rows: Vec<str> = []; let homes = projects_of(root)
+        let rows: Vec<str> = []; let homes = projects_of(store)
         for id in order(root)?.ids {
             let doc = try { load_document(root,id)? } catch { _ => continue }; let row = told(root,doc)
             let waiting = 0u64; let answered = 0u64; for r in remarks_of(mut store,id)? { if r.state == "waiting" { waiting += 1 } else if r.state == "answered" { answered += 1 } }
             rows.push("${row[0..row.len()-1]},\"lease\":${std.json.encode(lease(store,id))},\"approved\":${approved(root,doc)},\"tune\":${only_sound(root,id)},\"waiting\":$waiting,\"answered\":$answered,\"home\":${std.json.encode(if homes.of(id) is .Some(x) { x.id } else { "" })}}")
         }
-        return "{\"folder\":${std.json.encode(root)},\"sorted\":${homes.sorted},\"projects\":${std.json.encode(homes.projects)},\"compositions\":[${std.text.join(rows,",")}]}"
+        let shared: Vec<str> = []; for x in homes.book.list() { if !homes.at.apart.contains(x.id) { shared.push("{\"id\":${std.json.encode(x.id)},\"name\":${std.json.encode(x.name)}}") } }
+        return "{\"folder\":${std.json.encode(root)},\"sorted\":${homes.at.sorted},\"projects\":[${std.text.join(shared,",")}],\"compositions\":[${std.text.join(rows,",")}]}"
     }
     if name == "windowProjects" { return homes_op(mut store,req)? }
     if name == "windowTrash" {

@@ -4,7 +4,7 @@ namespace automedia.window
 const READERS: u64 = 2
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, auto.desktop.Desktop, auto.look.Fonts, auto.audio.Device, automedia.devtools.Pipe, auto.update.Transfer, Wake, Handing, std.sys.ProcSys } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, auto.desktop.Desktop, auto.look.Fonts, auto.audio.Device, automedia.devtools.Pipe, auto.update.Transfer, auto.desktop.Wake, auto.desktop.Launcher } {
         if hands_on(std.os.args()) is .Some(code) { return code }
         go(std.os.args())
     }
@@ -23,7 +23,7 @@ fn read(args: Vec<str>) -> Asked {
     }
     a
 }
-fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, auto.desktop.Desktop, auto.look.Fonts, auto.audio.Device, automedia.devtools.Pipe, auto.update.Transfer, Wake } {
+fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost, auto.desktop.Desktop, auto.look.Fonts, auto.audio.Device, automedia.devtools.Pipe, auto.update.Transfer, auto.desktop.Wake } {
     let a = read(args); let back = (std.sys.Env.var("AUTO_REOPEN") ?? "").split("\n"); if back.len() == 2 && a.library == "" && a.port == "" { a.port = back[0].clone(); a.library = back[1].clone() }
     let script: Vec<str> = if a.script == "" { [] } else { try { std.sys.Fs.read_text(a.script)?.lines() } catch { _ => return 3 } }
     let place = try { placed(a)? } catch { _ => { std.sys.Stdio.eprintln("automedia-window: Automedia's files are not beside it. Install it again."); return 4 } }
