@@ -45,20 +45,25 @@ def window(folder, library, name, steps, env={}):
     return subprocess.Popen([ROOT / "window/tools/hidden", ROOT / "window/start", "--open", "loop", "--script", str(script)], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=(folder / (name + ".log")).open("w"), start_new_session=True)
 
 
-def job(folder, pictures):
+def started(folder):
     library = folder / "library"
     subprocess.run([sys.executable, ROOT / "window/tests/library.py", library], check=True)
     engine = subprocess.Popen([ROOT / "out/native/automedia", "daemon", "--library", library, "--port", str(PORT)], stderr=subprocess.DEVNULL)
+
+    def engine_is_up():
+        try:
+            return api("listCompositions")
+        except OSError:
+            return False
+    until(engine_is_up)
+    return library, engine
+
+
+def job(folder, pictures):
+    library, engine = started(folder)
     shot = lambda n: f"shot {pictures / n}.png"
     log = folder / "opened"
     try:
-        def engine_is_up():
-            try:
-                return api("listCompositions")
-            except OSError:
-                return False
-        until(engine_is_up)
-
         def agent():
             r = tool("remark_wait", holder="ada", waitSeconds=25)["remark"]
             assert r["text"] == "Make the moon bigger" and r["composition"]["id"] == "loop" and r["marks"][0]["n"] == 1, r
@@ -117,13 +122,14 @@ def job(folder, pictures):
         engine.wait(10)
 
 
-with tempfile.TemporaryDirectory(prefix="automedia-job-") as there:
-    pictures = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(there) / "pictures"
-    pictures.mkdir(parents=True, exist_ok=True)
-    try:
-        job(Path(there), pictures)
-    except AssertionError:
-        for l in Path(there).glob("*.log"):
-            shutil.copy(l, pictures)
-        raise
-print("the whole job: ok")
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="automedia-job-") as there:
+        pictures = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(there) / "pictures"
+        pictures.mkdir(parents=True, exist_ok=True)
+        try:
+            job(Path(there), pictures)
+        except AssertionError:
+            for l in Path(there).glob("*.log"):
+                shutil.copy(l, pictures)
+            raise
+    print("the whole job: ok")

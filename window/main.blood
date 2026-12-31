@@ -7,15 +7,15 @@ pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, auto.desktop.Desktop, auto.look.Fonts, auto.audio.Device, automedia.devtools.Pipe, Wake } { go(std.os.args()) }
 }
 
-/// automedia-window [--library FOLDER] [--port N] [--open ID] [--mute] [--script FILE] [--wide W] [--high H] [--measure SECONDS] [--times FILE]
+/// automedia-window [FILE] [--library FOLDER] [--port N] [--open ID] [--mute] [--script FILE] [--wide W] [--high H] [--measure SECONDS] [--times FILE]
 /// --measure plays for so long and says how it went; --times writes when each picture went up, by the monotonic clock.
 /// A script plays without a window and without sound: its steps are those of auto.look.open.
-struct Asked { library: str = "", port: str = "", open: str = "", script: str = "", mute: bool = false, measure: f64 = 0.0, times: str = "", w: f32 = 1280.0, h: f32 = 800.0 }
+struct Asked { file: str = "", library: str = "", port: str = "", open: str = "", script: str = "", mute: bool = false, measure: f64 = 0.0, times: str = "", w: f32 = 1280.0, h: f32 = 800.0 }
 fn read(args: Vec<str>) -> Asked {
     let a = Asked {}; let i: u64 = 0
     while i < args.len() {
         let next = if i+1 < args.len() { args[i+1].clone() } else { "" }; let two = true
-        match args[i] { "--library" => a.library = next, "--port" => a.port = next, "--open" => a.open = next, "--script" => a.script = next, "--times" => a.times = next, "--wide" => a.w = (std.num.parse_f64(next) ?? 1280.0).to_f32(), "--high" => a.h = (std.num.parse_f64(next) ?? 800.0).to_f32(), "--measure" => a.measure = std.num.parse_f64(next) ?? 0.0, "--mute" => { a.mute = true; two = false }, _ => two = false }
+        match args[i] { "--library" => a.library = next, "--port" => a.port = next, "--open" => a.open = next, "--script" => a.script = next, "--times" => a.times = next, "--wide" => a.w = (std.num.parse_f64(next) ?? 1280.0).to_f32(), "--high" => a.h = (std.num.parse_f64(next) ?? 800.0).to_f32(), "--measure" => a.measure = std.num.parse_f64(next) ?? 0.0, "--mute" => { a.mute = true; two = false }, _ => { if !args[i].starts_with("--") { a.file = args[i].clone() }; two = false } }
         i += if two { 2 } else { 1 }
     }
     a
@@ -25,6 +25,12 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     let script: Vec<str> = if a.script == "" { [] } else { try { std.sys.Fs.read_text(a.script)?.lines() } catch { _ => return 3 } }
     let place = try { placed(a)? } catch { _ => { std.sys.Stdio.eprintln("automedia-window: Automedia's files are not beside it. Install it again."); return 4 } }
     let here = std.path.parent_in(std.path.host_flavor(),place.install.bundle) ?? "."; let port = place.target.port; let library = place.target.library.clone()
+    // One window for one library: a second start hands over what it was given, and the open window comes to the front.
+    let what = ""
+    if script.len() == 0 && a.measure == 0.0 {
+        what = if a.file != "" { try { automedia.options.absolute(a.file,std.sys.Fs.resolve(".")?) } catch { _ => a.file.clone() } } else if a.open != "" { std.path.join(std.path.join(library,"compositions"),a.open) } else { "" }
+        if auto.desktop.launch(window_id(library,port),what) is .Delivered { return 0 }
+    }
     let aside = std.sys.Env.var(if std.os.windows() { "TEMP" } else { "XDG_RUNTIME_DIR" }) ?? "/tmp"
     let program = try { automedia.player.program(library)? } catch { _ => "" }
     let t = Auto { place: "http://127.0.0.1:$port", library: library.clone(), tool: place.install.bundle.clone(), old_rows: true }
@@ -41,7 +47,7 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     scope {
         let one = fork { line(place,host,calls,came) }; let two = fork { listen(port,host,closing,came) }; let three = fork { tuner(program,aside,here,library,host,tunes,came) }
         let four = fork { std.tasks.parallel_for(painters) { _ => painter(program,host,reel,paint,seen,unpack) } }; let five = fork { std.tasks.parallel_for(READERS) { _ => reader(host,reel,unpack,seen) } }; let six = fork { shelf(aside,log,host,chores,came) }
-        let live = Live { off: script.len() > 0, mute: a.mute || script.len() > 0, painters, measure: a.measure, times: a.times.clone(), memory: memory.clone(), path: Vec.filled<u8>(65536,0) }
+        let live = Live { off: script.len() > 0, file: if a.file != "" { what } else { "" }, mute: a.mute || script.len() > 0, painters, measure: a.measure, times: a.times.clone(), memory: memory.clone(), path: Vec.filled<u8>(65536,0) }
         while true {
             if live.off { live.settle(mut w,calls,came,tunes,seen,chores,paint,unpack,reel) }
             if !w.next() { break }
@@ -78,6 +84,7 @@ struct Live {
     painters: u64
     memory: str                          // the file that keeps how the window is
     path: Vec<u8>                        // room for the path of a dropped file
+    file: str = ""                      // the file this window was started with
     kept: str = ""
     kept_at: u64 = 0
     choosing: Option<Pick> = .None       // the desktop asks for a file
@@ -264,9 +271,13 @@ fn first_line(s: str) -> str { let l = s.split("\n"); let one = l[0].clone(); if
 /// "Error: Error: The sea is not defined" without its beginning.
 fn plain_line(s: str) -> str { let q = s.split("\n")[0].trim().clone(); while q.starts_with("Error: ") || q.starts_with("Uncaught ") { q = q[(if q.starts_with("Error: ") { 7 } else { 9 })..].clone() }; if q.len() > 240 { "${q[0..237]}…" } else { q } }
 
+/// The name under which the window of this library is found by a second start.
+fn window_id(library: str, port: u16) -> str { let h: u64 = 14695981039346656037; for c in std.bytes.of_str(library) { h = (h^c.to_u64()).wrapping_mul(1099511628211) }; "automedia.$port.$h" }
 /// Files that were dropped on the window, or chosen, or given to a second start.
 fn Live.files(mut l: Live, mut w: auto.look.Opened<Auto>) needs { auto.desktop.Desktop } {
     if l.off { return }
+    if l.file != "" && w.app.tool.ready && !w.app.tool.asking { let path = l.file.clone(); l.file = ""; w.app.tool.brings(mut w.app.look,path); w.changed() }
+    if auto.desktop.next_open(mut l.path) is .Some(path) { let _ = auto.desktop.raise(w.sh); if path != "" { w.app.tool.brings(mut w.app.look,path) }; w.changed() }
     if auto.desktop.receive(w.sh,mut l.path) is .Some(path) { w.app.tool.brings(mut w.app.look,path); w.changed() }
     if l.choosing is .Some(pick) {
         match auto.desktop.poll(mut l.path) {

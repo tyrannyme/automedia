@@ -426,6 +426,7 @@ fn Auto.names(mut t: Auto, mut k: auto.look.Look) {
 }
 /// A file for the open composition, or a whole composition in one file.
 fn Auto.brings(mut t: Auto, mut k: auto.look.Look, path: str) {
+    let mine = std.path.join(t.library,"compositions"); if (std.path.parent_in(std.path.host_flavor(),path) ?? "") == mine { t.to(file_of(path)); return }
     if path.ends_with(".automedia") { t.call(.Made { say: "“${file_of(path)}” is in your library now." },"importProject","{\"path\":${quoted(path)}}"); return }
     if t.wall || t.open is .None { k.tell("Open a composition first, then add “${file_of(path)}” to it.","",0); return }
     if t.open is .Some(o) { let name = file_of(path); k.tell("Adding “$name”…","",0); t.call(.File { id: o.id.clone(), name, at: t.at_time() },"importAsset","{\"compositionId\":${quoted(o.id)},\"source\":${quoted(path)}}") }
