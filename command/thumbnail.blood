@@ -67,11 +67,16 @@ fn watch(mut w:Watch,mut store:automedia.library.Store,live:bool,now:u64)
     }
     if !w.live {
         w.live=true
+        // Newest first, as the wall hangs them.
+        let all:Vec<(i64,str)>=[]
         for entry in std.sys.Fs.list(store.root) ?? [] {
             if entry.kind is .Dir && automedia.library.valid(entry.name) {
-                w.pending.push(Pending {id:entry.name.clone(),due:now})
+                let changed=try {(std.sys.Fs.stat("${store.root}/${entry.name}/composition.json")?.modified.ns/1000000)} catch {_ => 0i64}
+                all.push((-changed,entry.name.clone()))
             }
         }
+        all.sort()
+        for (_,id) in all {w.pending.push(Pending {id:id.clone(),due:now})}
     }
     for raw in store.events {
         let e=std.json.Cursor.new(raw)

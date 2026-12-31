@@ -200,7 +200,7 @@ fn Auto.refused(mut t: Auto, mut k: auto.look.Look, tag: For, code: str, why: st
             if code == "not_found" { let was = t.is_open(id); if was { t.open = .None }; t.to_wall(mut k); t.old_rows = true; if was { k.keep("This composition was deleted.","See what was deleted",TRASH) } }
             else { t.trouble = .Some(Trouble { what: .Engine, why: why.clone() }) }
         }
-        .Export { .. } => k.keep("It can’t be exported: $why")
+        .Export { .. } => k.keep("It can’t be exported: ${plain_line(why)}")
         .Made { .. } => k.keep("It could not be made: $why")
         .File { name, .. } | .Probed { name, .. } => k.keep("“$name” can’t be used: $why")
         .Nothing => ()

@@ -1,7 +1,7 @@
 // The wall of compositions: what waits for the person first.
 namespace automedia.window
 
-fn hall_id() -> ui.Id { auto.look.id("hall") }
+fn hall_id() -> ui.Id { auto.look.id("work").child("hall") }
 /// The window's own number for something with a picture. It never changes while the window is open.
 fn Auto.number_of(mut t: Auto, id: str) -> u64 { if t.numbers.get_cloned(id) is .Some(n) { return n }; let n = t.numbers.len(); t.numbers.insert(id.clone(),n); n }
 /// The library came in.

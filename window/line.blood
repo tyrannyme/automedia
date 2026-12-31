@@ -56,15 +56,18 @@ fn link(place: Place, came: std.sync.Channel<Came>) -> bool needs { std.sys.Net,
 }
 /// Hears what changes in the library, whoever changes it.
 fn listen(port: u16, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) needs { std.sys.Net, std.sys.Clock, std.tasks.Tasks, Wake } {
+    let heard = false
     while !closing.load(.SeqCst) {
-        try { hear(port,host,closing,came)? } catch { _ => () }
+        try { hear(port,host,closing,came,mut heard)? } catch { _ => () }
         for _ in 0..10u64 { if closing.load(.SeqCst) { return }; std.sys.Clock.sleep(std.time.millis(100)) }
     }
 }
-fn hear(port: u16, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) needs { std.sys.Net, Wake } fails { std.sys.IoError } {
+fn hear(port: u16, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Channel<Came>, mut heard: bool) needs { std.sys.Net, Wake } fails { std.sys.IoError } {
     let fd = std.sys.Net.connect(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f000001 }, port },.None)?
     defer std.sys.Net.close_quiet(move fd)
     std.sys.Net.send(fd,"GET /events HTTP/1.1\r\nHost: 127.0.0.1:$port\r\n\r\n")?
+    // What changed while nobody listened is asked for. Asking also starts an engine that stopped.
+    if heard { let _ = came.send(.Back); Wake.wake(host) }; heard = true; defer { let _ = came.send(.Back); Wake.wake(host) }
     let got = std.bytes.Bytes.new()
     while !closing.load(.SeqCst) {
         if std.sys.Net.recv(fd,mut got)? == 0 { return }

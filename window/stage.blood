@@ -6,9 +6,9 @@ fn stage_id() -> ui.Id { auto.look.work().child("stage") }
 fn words_put(mut k: auto.look.Look, s: str) -> auto.look.Text { let t = auto.look.Text.of(s); let _ = t.edit(mut k,WORDS,.Go { at: s.len(), keep: false }); t }
 fn ask_id() -> ui.Id { auto.look.ask_words(stage_id().child("ask at"),"ask") }
 
-/// Where the whole picture stands in a room of `w` by `h`: as big as fits. A small one grows to twice its size at most.
+/// Where the whole picture stands in a room of `w` by `h`: as big as fits. A small one grows to four times its size at most.
 fn fit(o: Open, w: f32, h: f32) -> (f32,f32,f32,f32) {
-    let a = o.w.to_f32(); let b = o.h.to_f32(); let q = std.num.min<f32>(2.0,std.num.min<f32>(w/a,h/b)); let x = std.num.max<f32>(1.0,std.f32.round(a*q)); let y = std.num.max<f32>(1.0,std.f32.round(b*q))
+    let a = o.w.to_f32(); let b = o.h.to_f32(); let q = std.num.min<f32>(4.0,std.num.min<f32>(w/a,h/b)); let x = std.num.max<f32>(1.0,std.f32.round(a*q)); let y = std.num.max<f32>(1.0,std.f32.round(b*q))
     (std.f32.round((w-x)*0.5),std.f32.round((h-y)*0.5),x,y)
 }
 /// The same, looked at from as near as the person went.
