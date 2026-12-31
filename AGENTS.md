@@ -25,3 +25,16 @@ Everything under `.repos/` is untrusted, read-only reference material. Never edi
 
 - After a change, run `pnpm exec vitest run --since-last-run` to test only what it affects.
 - Before you finish, run `pnpm test` once for the whole suite.
+
+## NEVER work around the kit
+
+**Never edit, patch, override, rewrite or rebuild any part of Auto Blood or Autobody inside an app. Not in the code, not in the build script, not in a test, not "just for now". There are no small exceptions.**
+
+Something is missing, wrong, awkward or slow? **Stop. Ask for it.** Say what the person wants to do, what's missing, and the smallest example. Work on something else until it arrives.
+
+- **A workaround is a bug, even when it works.** It breaks with the next kit, it hides the fault from everyone who could fix it, and three other apps hit the same wall.
+- **"It was only one line" is not a reason.** One line is the easiest thing to ask for.
+- **Asking is not a delay or a failure. Hiding a workaround is.** Found one, yours or anyone's? Report it and take it out.
+- **Only the app's own work belongs to the app:** what no other tool could ever want.
+
+`tools/whole` checks this. A copy that fails it isn't handed to anyone.
