@@ -6,7 +6,7 @@
   <a href="https://github.com/tyrannyme/automedia/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/tyrannyme/automedia/ci.svg?variant=outline&amp;size=sm&amp;font=geist&amp;animate=glow&amp;mode=dark"><img alt="CI status" src="https://shieldcn.dev/github/tyrannyme/automedia/ci.svg?variant=outline&amp;size=sm&amp;font=geist&amp;animate=glow&amp;mode=light"></picture></a>
   <a href="https://automedia.tyranny.me"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/site-automedia.tyranny.me-71717A.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=googlechrome&amp;mode=dark"><img alt="Website" src="https://shieldcn.dev/badge/site-automedia.tyranny.me-71717A.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=googlechrome&amp;mode=light"></picture></a>
   <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/license-Apache--2.0-71717A.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=apache&amp;mode=dark"><img alt="Apache 2.0 license" src="https://shieldcn.dev/badge/license-Apache--2.0-71717A.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=apache&amp;mode=light"></picture></a>
-  <a href="https://www.electronjs.org/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/Electron-43-47848F.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=electron&amp;mode=dark"><img alt="Electron 43" src="https://shieldcn.dev/badge/Electron-43-47848F.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=electron&amp;mode=light"></picture></a>
+  <a href="https://www.electronjs.org/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/Electron-45-47848F.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=electron&amp;mode=dark"><img alt="Electron 45" src="https://shieldcn.dev/badge/Electron-45-47848F.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=electron&amp;mode=light"></picture></a>
   <a href="https://www.typescriptlang.org/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/TypeScript-7-3178C6.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=typescript&amp;mode=dark"><img alt="TypeScript 7" src="https://shieldcn.dev/badge/TypeScript-7-3178C6.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=typescript&amp;mode=light"></picture></a>
 </p>
 
@@ -99,7 +99,7 @@ pnpm dev
 | `pnpm build:cli` | Rebuild the engine for agents in `cli/` |
 | `pnpm make`      | Build the AppImage or Windows installer |
 
-The `automedia` command itself is written in [Blood](https://blood-lang.org), in `command/`. Without it, `node bin/automedia.cjs` runs the same command on Node. To build it, you need Blood 0.0.25 and Clang 16 or newer. Run `pnpm build:cli` first, then this in `command/`:
+The `automedia` command itself is written in [Blood](https://blood-lang.org), in `command/`. Without it, `node bin/automedia.cjs` runs the same command on Node. To build it, you need Blood 0.0.28 and Clang 16 or newer. Run `pnpm build:cli` first, then this in `command/`:
 
 ```bash
 blood build --release -o "../cli/automedia-$(node -p 'process.platform + "-" + process.arch')"

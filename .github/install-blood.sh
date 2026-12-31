@@ -3,8 +3,8 @@
 # toolchain against the release's checksums; this checks the installer.
 set -eu
 
-version=0.0.25
-installer_sha256=274a4dcb8b763c0f565110f77aa764f26b1d46dd071cbed569ecf195ede8adb3
+version=0.0.28
+installer_sha256=29e42b571c5a519500dd65a94a285d20ade25f9a953f78c935f139309b526251
 
 dir="$(mktemp -d)"
 curl -fsSL --retry 3 -o "$dir/install.sh" "https://github.com/anomalyco/blood/raw/v$version/tools/install/install.sh"

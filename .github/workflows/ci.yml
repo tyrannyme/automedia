@@ -27,7 +27,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.15.1
+          version: 12.31.0
 
       - uses: actions/setup-node@v4
         with:
@@ -63,7 +63,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.15.1
+          version: 12.31.0
 
       - uses: actions/setup-node@v4
         with:
@@ -72,6 +72,14 @@ jobs:
 
       - name: Install
         run: pnpm install --frozen-lockfile
+
+      # Windows encodes VP9 differently, and some of these runners have no AVX-512.
+      - name: Test video export
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD= pnpm exec playwright install chromium
+          pnpm exec vitest run src/engine/export-verify.test.ts src/engine/video-encoder.test.ts src/engine/chromium-vp9.integration.test.ts
 
       - name: Make
         run: pnpm make

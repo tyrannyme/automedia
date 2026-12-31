@@ -33,7 +33,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.15.1
+          version: 12.31.0
 
       - uses: actions/setup-node@v4
         with:
@@ -59,8 +59,7 @@ jobs:
         if: runner.os == 'Linux'
         run: pnpm check
 
-      # Windows tests are skipped: node-av's prebuilt FFmpeg crashes on some
-      # CPUs (e.g. AMD Zen 3) when exporting video with audio.
+      # CI tests what differs on Windows.
       - name: Test
         if: runner.os == 'Linux'
         run: pnpm test
@@ -125,7 +124,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.15.1
+          version: 12.31.0
 
       - uses: actions/setup-node@v4
         with:

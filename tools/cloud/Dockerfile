@@ -3,7 +3,7 @@ FROM node:24.22.1-bookworm-slim
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 WORKDIR /app
-RUN npm install --global pnpm@11.15.1
+RUN npm install --global pnpm@12.31.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Same install as the CI test job: the lockfile pins every tarball by integrity hash.
 RUN pnpm install --frozen-lockfile --ignore-scripts

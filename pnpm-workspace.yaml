@@ -11,5 +11,3 @@ allowBuilds:
   "@vgpu/adapter-node": false
   webgpu: false
   node-av: false
-overrides:
-  "@electron/rebuild": "4.2.0"

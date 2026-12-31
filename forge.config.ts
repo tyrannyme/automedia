@@ -29,14 +29,10 @@ function nodeAvBinaryPackage(platform: string, arch: string): string {
   return `@seydx/node-av-${platform}-${arch}${platform === "win32" ? "-msvc" : ""}`;
 }
 
-function copyRuntimePackages(
-  buildPath: string,
-  _electronVersion: string,
-  platform: string,
-  arch: string,
-  callback: (error?: Error | null) => void,
-): void {
-  void Promise.all(
+type CopiedApp = { buildPath: string; platform: string; arch: string };
+
+async function copyRuntimePackages({ buildPath, platform, arch }: CopiedApp): Promise<void> {
+  await Promise.all(
     [...runtimePackages, nodeAvBinaryPackage(platform, arch)].map((name) =>
       cp(
         path.join(process.cwd(), "node_modules", name),
@@ -44,7 +40,7 @@ function copyRuntimePackages(
         { recursive: true, dereference: true },
       ),
     ),
-  ).then(() => callback(), callback);
+  );
 }
 
 const config: ForgeConfig = {
