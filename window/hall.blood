@@ -75,6 +75,14 @@ fn Auto.opens(mut t: Auto, n: u64) {
 fn Auto.hung(mut t: Auto, mut k: auto.look.Look, touch: auto.look.Touch) {
     match t.hall.touch(k.clone(),hall_id(),touch) { .Open { n } => t.opens(n), .Menu { on, left, top } => k.open_at(if on { M_TILE } else { M_WALL },left,top), _ => () }
 }
+/// The engine draws first what is in sight and has no picture yet. `off` is how far the wall is scrolled.
+fn Auto.sees(mut t: Auto, off: f32, w: f32, h: f32) {
+    let l = t.hall.order(); if l.len() == 0 || w <= auto.look.size.WAY { return }
+    let room = w-auto.look.size.WAY; let cols = std.num.max<u64>(1,(room/t.hall.size).to_u64()); let z = room/cols.to_f32(); let row = (std.num.max<f32>(0.0,off)/z).to_u64()
+    let from = (if row > 1 { row-1 } else { 0 })*cols; let to = std.num.min<u64>(l.len(),(row+(h/z).to_u64()+2)*cols); let ids: Vec<str> = []
+    for r in t.rows { if !t.thumbs.contains(r.n) && !t.undrawn.contains(r.n) { for i in from..to { if l[i] == r.n { ids.push(r.id.clone()); break } } } }
+    if ids.len() == 0 || ids == t.seen { return }; t.seen = ids.clone(); t.call(.Nothing,"windowLook","{\"ids\":${ids_json(ids)}}")
+}
 fn Auto.walks(mut t: Auto, mut k: auto.look.Look, id: u32) {
     match id {
         LEFT => t.hall.step(mut k,hall_id(),-1,0), RIGHT => t.hall.step(mut k,hall_id(),1,0), UP => t.hall.step(mut k,hall_id(),0,-1), DOWN => t.hall.step(mut k,hall_id(),0,1)

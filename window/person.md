@@ -39,14 +39,13 @@ Everything 0.8.0 lets a person do, how often they need it, and its place in this
 | A layer’s name, start, length, speed, volume, mute | Sometimes | Click it, then Values shows it |
 | Markers: add, name, move, delete | Sometimes | They name the parts. Click a part's name; Menu and Search add one |
 | Add a picture, video or sound | Sometimes | Drop the file on the window. Menu and Search |
-| Add an empty block or empty music | Rarely | Menu and Search |
 | Undo, redo, for all of the above | Often | Screen, once there is something to undo. Ctrl Z |
 
 ## Make files
 
 | What | Often | Place |
 |---|---|---|
-| Export: MP4, WebM, GIF, WebP, PNG, MP3, WAV, OGG; quality | Often | One step: More tools, Export (Ctrl E). It offers what fits this composition first |
+| Export: MP4, WebM, GIF, WebP, PNG, MP3, WAV, OGG; quality | Often | One step: More tools, Export (Ctrl E). On the screen as a third answer once it is approved |
 | How far it is, stop it | Often | Screen: the line of words over the answers |
 | Play the finished file, show its folder, copy its path | Often | Screen: that same line, when it is done |
 | Earlier exports | Sometimes | One step: Export |
@@ -59,11 +58,10 @@ Everything 0.8.0 lets a person do, how often they need it, and its place in this
 | See all, open one | Always | One step: All compositions (Backspace). Arrows by the name go to the next one |
 | Search | Often | Ctrl K anywhere. On the wall, just type |
 | Sort: newest, name | Sometimes | The panel beside the wall |
-| Put in an order of your own | Rarely | Pull them on the wall |
+| Put in an order of your own | Rarely | Right click, Put first in my order |
 | New: empty, or from an example | Rarely | Menu and Search. Screen while the library is empty |
-| Copy, rename, delete | Rarely | Right click, Menu and Search. Delete can be undone |
+| Copy, rename, delete | Rarely | Right click, Menu and Search. Delete can be undone; What was deleted brings back older ones |
 | Go between the last two | Sometimes | Ctrl Tab |
-| Update Automedia | Rarely | A line of words when there is one. Menu |
 
 ## What I would leave out
 
@@ -75,5 +73,20 @@ Everything 0.8.0 lets a person do, how often they need it, and its place in this
 | "Claimed by" with a countdown | The window says "Your agent is working on this" and needs no more |
 | Resizing the timeline, hiding panels one by one | The tape is as high as what is on it. The Values panel opens and closes |
 | Light theme | The family has one look, dark |
+| An empty block or empty music, added by hand | Nobody can fill it without the editors. Say what to make |
 
 There was no built-in AI to remove.
+
+## When something is wrong
+
+| What | What a person sees |
+|---|---|
+| The composition can't be drawn | Why, in one line, and one answer: Tell your agent. It can't be approved |
+| A file of a layer is gone | Which one, over the answers. The rest plays |
+| An export is refused, fails or is stopped | Why, in the same line. No half file is left |
+| The browser that draws can't start | Why, and Try again |
+| The engine stops | Nothing: it is started again, and what was asked meanwhile is done |
+| The window is killed | It opens as it was, with the sentence that was being written |
+| Automedia is started twice | The open window comes forward, with the file it was given |
+| No graphics card | The processor draws. It is slower |
+| A film is too heavy to play | It plays at half size and is sharp when it stops. More tools says so |

@@ -49,3 +49,4 @@ ISSUES.md
 # Blood
 command/.blood/
 command/ir/
+__pycache__/

@@ -73,6 +73,8 @@ struct Auto {
     stale: bool = false                  // it was changed by someone
     old_rows: bool = false
     asking: bool = false
+    seen: Vec<str> = []                  // the engine was told that these are in sight
+    seek: Option<u64> = .None            // this one is brought into sight once the wall stands
     asking_rows: bool = false
     tape: auto.time.Time = auto.time.Time {}
     lanes: Vec<u64> = []                 // which lane each row of the tape is
@@ -125,7 +127,7 @@ fn Auto.to(mut t: Auto, id: str) {
 }
 fn Auto.to_wall(mut t: Auto, mut k: auto.look.Look) {
     t.wall = true; t.tape.playing = false; t.saying = .None; t.reading = ""; t.hall.choose_none(); if t.nth() is .Some(i) { t.hall.last = .Some(t.rows[i].n) }
-    t.hangs(); if t.hall.last is .Some(n) { t.hall.show(mut k,hall_id(),n); t.hall.choose(n,false,false); t.hall.choose_none() }     // the arrow keys begin there
+    t.hangs(); if t.hall.last is .Some(n) { t.seek = .Some(n); t.hall.choose(n,false,false); t.hall.choose_none() }     // the arrow keys begin there
 }
 /// Something is in the hand: what comes in waits.
 fn Auto.held(t: Auto) -> bool { t.tape.held() || t.pull is .Some(_) }

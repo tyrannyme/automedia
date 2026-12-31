@@ -28,6 +28,7 @@ pub struct Store {
     events: Vec<str>
     holders: Map<str,str>        // when each agent that takes remarks was last heard
     news: u64 = 0                // counts what happens to remarks: who waits for one looks again
+    wanted: Vec<str> = []        // pictures for the wall that somebody looks at now: they are drawn first
     picture: str = ""            // goes along with the answer that is being made
 }
 

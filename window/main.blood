@@ -85,6 +85,7 @@ struct Live {
     memory: str                          // the file that keeps how the window is
     path: Vec<u8>                        // room for the path of a dropped file
     file: str = ""                      // the file this window was started with
+    looked: u64 = 0                     // when it last looked which pictures are in sight
     kept: str = ""
     kept_at: u64 = 0
     choosing: Option<Pick> = .None       // the desktop asks for a file
@@ -248,7 +249,11 @@ fn Live.round(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channe
     l.send(mut w,calls,came,chores,reel)
     while came.try_recv() is .Ok(c) { l.hear(mut w,chores,move c) }
     l.files(mut w)
-    if w.app.tool.wall { if w.app.tool.hall.stands(w.place(hall_id())) { w.changed() } }
+    if w.app.tool.wall { if w.place(hall_id()) is .Some(r) {
+        if w.app.tool.hall.stands(.Some(r)) { w.changed() }
+        if w.app.tool.seek is .Some(n) { w.app.tool.seek = .None; w.app.tool.hall.show(mut w.app.look,hall_id(),n); w.changed() }
+        if w.app.look.now-l.looked >= 300000000 { l.looked = w.app.look.now; w.app.tool.sees(w.scene.scroll_of(hall_id().child("list")),r.w,r.h) }
+    } }
     if w.app.tool.settles(mut w.app.look) { w.changed() }
     l.send(mut w,calls,came,chores,reel)
     l.loads(mut w,tunes,paint,reel); l.clock(mut w,reel)
@@ -306,7 +311,8 @@ fn Live.measured(mut l: Live, mut w: auto.look.Opened<Auto>, reel: std.sync.Mute
     w.app.look.again(4)
     let secs = (now-l.first_ns).to_f64()/1000000000.0; if secs < l.measure { return }
     let (drawn,draw,opened,open,many,bytes,half,apart) = reel.with { mut r => (r.drawn,r.draw_ns,r.opened,r.open_ns,r.many,r.bytes,r.half,r.apart) }
-    let _ = try std.sys.Stdio.write_out("first picture ${(l.first_ns-l.began)/1000000} ms after the window; shown ${l.shows} in $secs s, skipped ${l.skipped}, longest wait ${l.most_ns/1000000} ms; drawn $drawn at ${if drawn > 0 { draw/drawn/1000 } else { 0 }} us by ${l.painters}; unpacked $opened at ${if opened > 0 { open/opened/1000 } else { 0 }} us; kept $many in ${bytes/1048576} MB; scale ${l.scale}; ${if half { "half" } else { "whole" }}, every $apart\n")
+    let said = "first picture ${(l.first_ns-l.began)/1000000} ms after the window; shown ${l.shows} in $secs s, skipped ${l.skipped}, longest wait ${l.most_ns/1000000} ms; drawn $drawn at ${if drawn > 0 { draw/drawn/1000 } else { 0 }} us by ${l.painters}; unpacked $opened at ${if opened > 0 { open/opened/1000 } else { 0 }} us; kept $many in ${bytes/1048576} MB; scale ${l.scale}; ${if half { "half" } else { "whole" }}, every $apart"
+    let _ = try std.sys.Stdio.write_out("$said\n"); if l.times != "" { l.log.push(said) }
     l.done = true
 }
 

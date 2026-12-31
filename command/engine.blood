@@ -60,10 +60,10 @@ pub fn length_of(got: std.bytes.Bytes) -> Option<u64> {
 }
 
 /// Connects to this computer. The system itself accepts that at once, however busy the engine is, so no connection
-/// within half a second means nothing listens. Windows would try a closed port for two seconds before saying so.
+/// within 150 milliseconds means nothing listens. Windows would try a closed port for two seconds before saying so.
 fn dial(port: u16) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
     let here = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f000001 }, port }
-    try { std.sys.Net.connect(here, .Some(std.os.Timespec { sec: 0, nsec: 500000000 }))? } catch {
+    try { std.sys.Net.connect(here, .Some(std.os.Timespec { sec: 0, nsec: 150000000 }))? } catch {
         std.sys.IoError { kind: .TimedOut, path } => fail std.sys.IoError { kind: .Other { code: std.os.ECONNREFUSED }, path }
         _ => ?
     }
@@ -108,9 +108,9 @@ pub fn connect(target: Target, install: Install)
         launch(target, install)?
         let end = std.sys.Clock.now() + 30000000000
         while std.sys.Clock.now() < end {
+            std.tasks.sleep(std.time.millis(20)) ?? ()   // it needs about as long to listen
             found = find(target.port)?
             if found.is_some() { break }
-            pause()
         }
     }
     let .Some(h) = found else { fail Failed { code: "engine_unavailable", message: "the engine did not start on port ${target.port}" } }

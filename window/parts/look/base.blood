@@ -315,6 +315,7 @@ fn key_of(s: str) -> Option<(ui.KeyIn,ui.Mods)> {
     let m = ui.Mods {}; let rest = s.clone()
     loop {
         if rest.starts_with("Ctrl ") { m.cmd = true; rest = rest[5..].clone() }
+        else if rest.starts_with("⌘ ") { m.cmd = true; rest = rest[4..].clone() }
         else if rest.starts_with("Shift ") { m.shift = true; rest = rest[6..].clone() }
         else { break }
     }

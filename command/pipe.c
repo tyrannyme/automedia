@@ -7,6 +7,7 @@
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
+#include <wchar.h>
 #include <bcrypt.h>
 typedef struct Pipe {
   HANDLE process, in, out, ready;

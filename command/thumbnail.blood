@@ -89,6 +89,14 @@ fn watch(mut w:Watch,mut store:automedia.library.Store,live:bool,now:u64)
         }
         if op!="delete_composition" {w.pending.push(Pending {id,due:now+500000000})}
     }
+    let wanted=std.mem.replace(mut store.wanted,[])
+    for n in 0..wanted.len() {
+        let id=wanted[wanted.len()-1-n]
+        if (w.pending.find_index {p => p.id==id}) is .Some(i) {
+            let item=w.pending.remove(i) ?? {continue}
+            w.pending.insert(0,item) ?? ()
+        }
+    }
     if w.pending.is_empty() || w.pending[0].due>now {return}
     for j in store.queue.items {
         if j.work.format=="thumbnail" && (j.state=="waiting" || j.state=="checking") {return}

@@ -44,8 +44,15 @@ fn commands<T: Tool>(t: T) -> Vec<Command> {
     let all = t.commands()
     if !has(all,SEARCH) { all.push(Command { id: SEARCH, name: "Search", key: "Ctrl K", also: "Ctrl F", tip: "Every command", icon: auto.look.icon.SEARCH, group: "Help" }) }     // a tool may bring its own, with better words
     all.push(Command { id: FULL, name: "Full screen", key: "F11", group: "View" })
+    if std.os.macos() {
+        for i in 0..all.len() {
+            all[i].key = shortcut(all[i].key)
+            all[i].also = shortcut(all[i].also)
+        }
+    }
     all
 }
+fn shortcut(s: str) -> str { if s.starts_with("Ctrl ") { "⌘ ${s[5..]}" } else { s.clone() } }
 fn has(all: Vec<Command>, id: u32) -> bool { for c in all { if c.id == id { return true } }; false }
 fn draw<T: Tool>(a: Both<T>, mut v: ui.View<Do>) {
     let k = a.look
@@ -407,7 +414,7 @@ fn Opened.window<T: Tool>(mut o: Opened<T>, what: u32) needs { ui.WindowHost, au
 }
 // Which edge or corner of the window a spot is on: a number for `window`, or 0.
 fn Opened.rim<T: Tool>(o: Opened<T>, x: f32, y: f32) -> u32 {
-    if o.off || o.app.look.big { return 0 }
+    if std.os.macos() || o.off || o.app.look.big { return 0 }
     let l = x < RIM; let r = x >= o.app.look.w-RIM; let t = y < RIM; let b = y >= o.app.look.h-RIM
     if t && l { 14 } else if t && r { 15 } else if b && l { 16 } else if b && r { 17 } else if l { 10 } else if r { 11 } else if t { 12 } else if b { 13 } else { 0 }
 }

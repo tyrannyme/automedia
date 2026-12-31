@@ -27,6 +27,7 @@ fn window_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { a
         }
         return "{\"compositions\":[${std.text.join(rows,",")}]}"
     }
+    if name == "windowLook" { store.wanted = req.field("ids")?.decode<Vec<str>>()?; return "{}" }
     let id = req.field("compositionId")?.as_str()?
     if name == "windowPutBack" {
         if !valid(id) || std.sys.Fs.exists(safe(root,id)?)? { fail conflict("$id is there") }
