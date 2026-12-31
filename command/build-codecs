@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Build on x86-64 Linux with GCC, GNU make, pkg-config and NASM. The windows
+# target also needs the x86_64-w64-mingw32 GCC and binutils toolchain.
+set -euo pipefail
+target=${1:?linux or windows}
+base=$(realpath -m "${2:-out/codecs}")
+here=$(cd "$(dirname "$0")" && pwd)
+src=$base/sources
+work=$base/build-$target
+prefix=$work/prefix
+dist=$base/$target
+mkdir -p "$src" "$prefix" "$dist/notices"
+jobs=${JOBS:-4}
+host=()
+cross=
+ff=()
+vpx=x86_64-linux-gcc
+suffix=
+case $target in
+  linux) ;;
+  windows)
+    cross=x86_64-w64-mingw32-
+    host=(--host=x86_64-w64-mingw32)
+    ff=(--enable-cross-compile --target-os=mingw32 --arch=x86_64 --cross-prefix="$cross" --extra-ldflags=-static)
+    vpx=x86_64-win64-gcc
+    suffix=.exe ;;
+  *) exit 2 ;;
+esac
+export PKG_CONFIG_LIBDIR=$prefix/lib/pkgconfig
+export CFLAGS="-Os -std=gnu17 -ffunction-sections -fdata-sections"
+export CPPFLAGS="-I$prefix/include"
+export LDFLAGS="-L$prefix/lib -Wl,--gc-sections"
+export SOURCE_DATE_EPOCH=1757462400
+export LC_ALL=C
+inputs=()
+declare -A archives
+while read -r digest path; do
+  archive=$src/${path##*/}
+  inputs+=("sources/${path##*/}")
+  name=${path##*/}
+  archives[${name%%_*}]=$archive
+  if [[ ! -s $archive ]]; then
+    curl -fsSL --retry 3 "https://deb.debian.org/debian/pool/main/$path" -o "$archive.tmp"
+    mv "$archive.tmp" "$archive"
+  fi
+  echo "$digest  $archive" | sha256sum -c -
+done <"$here/codecs.sha256"
+
+build() (
+  package=$1
+  dir=$work/$package
+  if [[ -f $dir/.done ]]; then return; fi
+  mkdir -p "$dir" "$dist/notices/$package"
+  cd "$dir"
+  if [[ ! -f configure ]]; then
+    tar xf "${archives[$package]}" --strip-components=1
+  fi
+  find . -maxdepth 1 -type f \( -iname 'COPYING*' -o -iname 'LICENSE*' -o -name PATENTS -o -name AUTHORS \) -exec cp {} "$dist/notices/$package/" \;
+  case $package in
+    zlib)
+      CC=${cross}gcc AR=${cross}ar RANLIB=${cross}ranlib ./configure --static --prefix="$prefix" ;;
+    libvpx)
+      CROSS=$cross ./configure --target="$vpx" --prefix="$prefix" --as=nasm --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-vp8 --disable-vp9-decoder --disable-avx512 --disable-webm-io --disable-libyuv --enable-small ;;
+    x264)
+      ./configure --prefix="$prefix" "${host[@]}" --cross-prefix="$cross" --enable-static --disable-cli --disable-opencl --bit-depth=8 --chroma-format=420 ;;
+    ffmpeg)
+      ./configure "${ff[@]}" --prefix="$prefix" --disable-autodetect --disable-everything --disable-doc --disable-debug --disable-ffplay --disable-ffprobe --disable-network --disable-avdevice --enable-small --enable-static --disable-shared \
+        --extra-cflags="-I$prefix/include -ffunction-sections -fdata-sections" --extra-ldflags="$LDFLAGS" --pkg-config=pkg-config --pkg-config-flags=--static \
+        --enable-gpl --enable-zlib --enable-libmp3lame --enable-libopus --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 \
+        --enable-protocol=file,pipe \
+        --enable-encoder=aac,gif,libmp3lame,libopus,libvorbis,libvpx_vp9,libwebp,libx264,pcm_f32le,pcm_s16le,png,rawvideo,wrapped_avframe \
+        --enable-decoder=aac,aac_latm,alac,flac,h264,hevc,mjpeg,mp3,mp3float,opus,pcm_f32le,pcm_s16le,pcm_s24le,pcm_s32le,pcm_u8,png,vorbis,vp8,vp9,webp,gif,av1 \
+        --enable-parser=aac,aac_latm,av1,flac,h264,hevc,mjpeg,mpegaudio,opus,png,vorbis,vp8,vp9 \
+        --enable-demuxer=aac,flac,gif,image2,image2pipe,jpeg_pipe,matroska,mov,mp3,ogg,pcm_f32le,png_pipe,wav,webp_pipe \
+        --enable-muxer=gif,image2,image2pipe,mp3,mp4,null,ogg,pcm_f32le,pcm_s16le,rawvideo,wav,webm,webp \
+        --enable-filter=adelay,aformat,amix,anull,apad,aresample,asetpts,atrim,atempo,colorspace,format,fps,null,palettegen,paletteuse,scale,setpts,split,trim,volume
+      make -j"$jobs" ffmpeg"$suffix"
+      cp "ffmpeg$suffix" "$dist/"
+      "${cross}strip" "$dist/ffmpeg$suffix"
+      cp config_components.h "$dist/notices/ffmpeg/"
+      touch .done
+      return ;;
+    *)
+      opts=()
+      case $package in
+        libwebp) opts=(--disable-libwebpmux --disable-libwebpdemux --disable-sdl --disable-png --disable-jpeg --disable-tiff --disable-gif --disable-wic) ;;
+        lame) opts=(--disable-frontend --disable-decoder --disable-gtktest --disable-nasm) ;;
+        opus) opts=(--disable-doc --disable-extra-programs) ;;
+        libvorbis) opts=(--disable-docs --disable-examples --disable-oggtest) ;;
+      esac
+      ./configure --prefix="$prefix" "${host[@]}" --disable-shared --enable-static "${opts[@]}" ;;
+  esac
+  make -j"$jobs"
+  make install
+  touch .done
+)
+for dep in zlib libogg libvorbis opus lame libwebp x264 libvpx ffmpeg; do build "$dep"; done
+# Keep the exact, unmodified inputs and the recipe together beside the binary.
+tar czf "$dist/codec-source.tar.gz" -C "$here" build-codecs codecs.sha256 -C "$base" "${inputs[@]}"
+wc -c "$dist/ffmpeg$suffix"
+

@@ -42,18 +42,31 @@ The last marker read (6,128,239,128) for frame 5 and the outer corner was clear.
 ```sh
 (cd command && blood build automedia.codec_probe.main -o ../out/encode)
 python3 command/tests/codec-bundle.py linux out
-python3 command/tests/codecs.py out/frames out/encode out/ffmpeg out
+bash command/build-codecs linux out/codecs
+DECODE_FFMPEG="$PWD/out/ffmpeg" python3 command/tests/codecs.py out/frames out/encode out/codecs/linux/ffmpeg out
 ```
 
-The proof invokes a private executable by path and streams compressed frames
-over stdin. The build tool extracts only the executable and notice from a
-digest-pinned imageio-ffmpeg 0.6.0 archive. No Python, Node or system FFmpeg is
-involved in the encoder itself. The comparison harness needs Python and Node.
-Use `windows` for the Windows bundle. These are local test builds only.
-Before distributing, provide the corresponding sources and license notices
-for the specific GPL builds. The executable reports GPL v3 or later on Linux.
-Linux x86-64 FFmpeg 7.0.2 adds 79,826,272 bytes. Windows x64 FFmpeg 7.1 adds
-87,638,016 bytes. The cost is shared by the following codecs.
+The command starts a separate program beside itself and streams frames
+over stdin. The general-purpose FFmpeg executable from the imageio-ffmpeg
+archive is an independent reference decoder in the tests only. Build the
+smaller encoder on x86-64 Linux with GCC, NASM, pkg-config, make, tar, curl
+and sha256sum. For Windows use the same command with `windows` and install
+the MinGW-w64 cross compiler. Both builds passed the eight-format check.
+
+| Target | Test decoder (bytes) | Private FFmpeg 8.1.2 (bytes) |
+|---|---:|---:|
+| Linux x86-64 | 79,826,272 | 9,267,008 |
+| Windows x64 | 87,638,016 | 12,829,696 |
+
+The codec program reports GPL v2 or later with x264 enabled. It depends
+only on system libraries. It has no networking, player or ffprobe. The build
+script lists the selected codecs, containers and filters. The generated
+`notices/ffmpeg/config_components.h` also lists implicit dependencies.
+Keep the entire notices directory and the matching `codec-source.tar.gz`
+with each build for distribution. The archive contains all upstream
+tarballs, their checksums and the build script. After unpacking in a fresh
+directory run `bash build-codecs linux .` or `bash build-codecs windows .`.
+No binaries or source archives are checked in.
 
 | File | Implementation | Tradeoff |
 |---|---|---|

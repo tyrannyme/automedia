@@ -20,7 +20,7 @@ def run(*cmd):
     return subprocess.check_output(list(map(str,cmd)),timeout=90)
 
 def decode(file,*args,before=()):
-    return run(ffmpeg,"-loglevel","error",*before,"-i",file,*args,"pipe:1")
+    return run(os.environ.get("DECODE_FFMPEG",ffmpeg),"-loglevel","error",*before,"-i",file,*args,"pipe:1")
 
 def clock(tmp):
     click = tmp/"click.wav"
