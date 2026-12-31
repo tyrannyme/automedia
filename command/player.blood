@@ -1,0 +1,53 @@
+/// For a window that plays a composition: its pictures one at a time from hidden browsers, and its sound as one file.
+namespace automedia.player
+
+/// What is drawn, and how big. `scale` 1 is the composition's own size.
+pub struct Film {
+    pub url: str
+    pub width: u64
+    pub height: u64
+    pub fps: u64
+    pub count: u64
+    pub alpha: bool
+    pub scale: f64 = 1.0
+}
+
+/// A hidden browser with one composition open in it. Give it back with `close`.
+pub struct Browser { page: automedia.devtools.Page }
+
+/// The browser this engine draws with. The first call on a new computer downloads it.
+pub fn program(library: str) -> str needs { std.sys.Env,std.sys.Process,std.sys.Fs }
+    fails { std.sys.IoError,automedia.engine.Failed,std.json.Bad } { automedia.render.browser(library)? }
+
+/// Nobody waits half an hour in a window, as an export does.
+const PATIENCE: u64 = 60
+
+pub fn open(program: str,film: Film) -> Browser needs { automedia.devtools.Pipe,std.sys.Clock }
+    fails { automedia.devtools.Error,std.json.Bad } {
+    let .Some(pipe) = automedia.devtools.Pipe.open(program) else { fail automedia.devtools.Error { message: "Could not start the hidden browser: $program" } }
+    errdefer automedia.devtools.Pipe.close(pipe)
+    let page = automedia.devtools.Page.new(pipe)
+    page.scale = film.scale
+    page.frame_seconds = PATIENCE
+    page.still_fonts = true
+    automedia.devtools.navigate(mut page,film.url,film.width,film.height,film.alpha)?
+    Browser { page }
+}
+
+/// Picture number `index`: PNG when it must be exact or see-through, else JPEG.
+pub fn Browser.picture(mut b: Browser,film: Film,index: u64,png: bool) -> Vec<u8> needs { automedia.devtools.Pipe,std.sys.Clock }
+    fails { automedia.devtools.Error,std.json.Bad,std.Malformed } {
+    automedia.devtools.capture(mut b.page,"$index/${film.fps}",index,png || film.alpha)?
+}
+
+pub fn Browser.close(b: Browser) needs { automedia.devtools.Pipe } { automedia.devtools.Pipe.close(b.page.pipe) }
+
+/// The whole sound as a WAV file in `scratch`, as an export would have it. "" when there is none.
+pub fn sound(program: str,here: str,library: str,id: str,url: str,scratch: str) -> str
+    needs { std.sys.Fs,std.sys.Clock,std.sys.Process,automedia.devtools.Pipe }
+    fails { std.sys.IoError,automedia.devtools.Error,automedia.engine.Failed,std.json.Bad,std.Malformed } {
+    let root = "$library/compositions"
+    let doc = automedia.library.get(root,id)?; let media = automedia.library.media(root,id)?
+    let work = automedia.render.Work { library: library.clone(),here: here.clone(),url: url.clone(),id: id.clone(),scratch: scratch.clone(),format: "wav",output: "",quality: 80,time: 0.0,workers: 1,frame_seconds: PATIENCE }
+    automedia.render.mix(work,program,if std.os.target() is .Windows { "$here/ffmpeg.exe" } else { "$here/ffmpeg" },doc,media)?
+}

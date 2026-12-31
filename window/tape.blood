@@ -1,0 +1,196 @@
+// Time, the way the family shows it: the needle stands in the middle and time slides under it. A plain stand-in until
+// the shared part is there; the window's side of it (what is on it, what a person did) stays.
+namespace automedia.window
+
+const FILM: f32 = 50.0            // how high the pictures on the tape are
+const FOOT: f32 = 48.0
+const LANE: f32 = 20.0
+const MOST: u64 = 4               // rows of layers, unless all are asked for
+
+fn grey(c: u32) -> ui.Color { ui.Color.from_rgb(c,1.0) }
+fn beyond() -> ui.Color { grey(0x1f1f20) }      // the tape before its start and after its end
+fn piece() -> ui.Color { grey(0x3b3b3e) }
+
+/// A time as people read it: 0:21.3
+fn clock_of(t: f64) -> str { let n = (t*10.0+0.0001).floor().to_u64(); let s = n/10%60; "${n/600}:${if s < 10 { "0" } else { "" }}$s.${n%10}" }
+/// A length: 0:48, or 2.4 s when it is short.
+fn length_of(t: f64) -> str {
+    if t < 10.0 { let n = (t*10.0).round().to_u64(); return if n%10 == 0 { "${n/10} s" } else { "${n/10}.${n%10} s" } }
+    let n = t.round().to_u64(); let s = n%60; "${n/60}:${if s < 10 { "0" } else { "" }}$s"
+}
+/// What a mark on the ruler says.
+fn mark_of(t: f64, step: f64) -> str {
+    if step < 1.0 { let n = (t*100.0).round().to_u64(); return if n%100 == 0 { "${n/100} s" } else if n%10 == 0 { "${n/100}.${n%100/10}" } else { "${n/100}.${if n%100 < 10 { "0" } else { "" }}${n%100}" } }
+    let n = t.round().to_u64(); let s = n%60; "${n/60}:${if s < 10 { "0" } else { "" }}$s"
+}
+fn steps(wide: f64) -> (f64,f64) {
+    for (a,b) in [(0.1f64,0.02f64),(0.2,0.05),(0.5,0.1),(1.0,0.2),(2.0,0.5),(5.0,1.0),(10.0,2.0),(30.0,5.0),(60.0,10.0),(300.0,60.0)] { if a*wide >= 52.0 { return (a,b) } }
+    (600.0,60.0)
+}
+
+/// Layers that never meet share a row, so no row stands empty.
+fn rows_of(l: Vec<Layer>, all: bool, but: Option<u64>) -> Vec<Vec<u64>> {
+    let rows: Vec<Vec<u64>> = []
+    if all {
+        let lanes: Vec<u64> = []; for x in l { if !lanes.contains(x.lane) { lanes.push(x.lane) } }; lanes.sort()
+        for n in lanes { let r: Vec<u64> = []; for i in 0..l.len() { if l[i].lane == n { r.push(i) } }; rows.push(r) }
+        return rows
+    }
+    for i in 0..l.len() {
+        let put = but == .Some(l[i].lane)
+        for r in 0..rows.len() {
+            if put { break }
+            let free = true; for j in rows[r] { if l[j].start < l[i].start+l[i].long-0.0001 && l[i].start < l[j].start+l[j].long-0.0001 { free = false } }
+            if free { rows[r].push(i); put = true }
+        }
+        if !put { rows.push([i]) }
+    }
+    rows
+}
+/// The lowest layer, when it goes from the start to the end, is what the pictures on the tape show already: no row for it.
+fn ground_lane(o: Open) -> Option<u64> {
+    if o.layers.len() == 0 { return .None }
+    let low = o.layers[0].lane; for x in o.layers { if x.lane < low { low = x.lane } }
+    let to = 0.0; for x in o.layers { if x.lane == low { if !(x.kind == "block" || x.kind == "video" || x.kind == "image") || x.start > to+0.05 { return .None }; to = std.num.max<f64>(to,x.start+x.long) } }
+    if to >= o.seconds-0.05 { .Some(low) } else { .None }
+}
+fn Auto.rows(t: Auto) -> Vec<Vec<u64>> {
+    let .Some(o) = t.open else { return [] }; if t.all { return rows_of(o.layers,true,.None) }
+    let r = rows_of(o.layers,false,ground_lane(o)); if r.len() > MOST { r = r.slice(0,MOST) }; r
+}
+/// Where the ruler ends and the pictures begin.
+fn Auto.film_top(t: Auto) -> f32 { if t.open is .Some(o) { if o.points.len() > 0 { 40.0 } else { 22.0 } } else { 22.0 } }
+fn Auto.tape_tall(t: Auto) -> f32 {
+    let .Some(o) = t.open else { return 0.0 }; if o.count < 2 { return 0.0 }
+    let n = t.rows().len().to_f32(); t.film_top()+FILM+4.0+(if n > 0.0 { n*LANE+4.0 } else { 0.0 })+FOOT
+}
+/// Points to a second.
+fn Auto.wide(t: Auto, w: f32) -> f64 { w.to_f64()/t.span }
+
+/// Which small pictures the tape shows now: the time in the middle of each, as the number of a picture.
+fn Auto.tape_wants(t: Auto, w: f32) -> Vec<u64> {
+    let .Some(o) = t.open else { return [] }; if o.count < 2 { return [] }
+    let p = t.wide(w); let tw = (FILM*o.w.to_f32()/o.h.to_f32()).to_f64(); let l: Vec<u64> = []
+    let a = std.f64.floor(std.num.max<f64>(0.0,t.time-t.span*0.5)*p/tw).to_u64(); let b = std.f64.ceil(std.num.min<f64>(o.seconds,t.time+t.span*0.5)*p/tw).to_u64()
+    let mid = (t.time*p/tw).to_u64(); let n = std.num.max<u64>(mid-std.num.min<u64>(a,mid),b-std.num.min<u64>(b,mid))
+    for d in 0..n+1 { for k in [mid+d,if d > 0 && mid >= d { mid-d } else { 99999999u64 }] { if k >= a && k < b { let i = o.small_at((k.to_f64()+0.5)*tw/p); if !l.contains(i) { l.push(i) } } } }
+    if t.again { for x in [t.time+t.span*0.5-o.seconds,-1.0] { if x > 0.0 { let e = std.num.min<u64>((x*p/tw).to_u64()+1,(o.seconds*p/tw).to_u64()+1); for k in 0..e { let i = o.small_at((k.to_f64()+0.5)*tw/p); if !l.contains(i) { l.push(i) } } } }; if t.time < t.span*0.5 { let first = std.num.max<f64>(0.0,o.seconds+t.time-t.span*0.5); let k = (first*p/tw).to_u64(); while k.to_f64()*tw/p < o.seconds { let i = o.small_at((k.to_f64()+0.5)*tw/p); if !l.contains(i) { l.push(i) }; k += 1 } } }
+    l
+}
+/// Small pictures stand on a grid of their own, so a closer look asks for few new ones.
+fn Open.small_at(o: Open, t: f64) -> u64 {
+    let f = std.num.min<f64>(o.count.to_f64()-1.0,std.num.max<f64>(0.0,t*o.fps.to_f64())); let grid = std.num.max<u64>(1,o.fps/8); let i = (f/grid.to_f64()).round().to_u64()*grid
+    std.num.min<u64>(i,o.count-1)
+}
+fn Auto.small_near(t: Auto, i: u64) -> ui.ImageId {
+    if t.small.get_cloned(i) is .Some(p) { return p }
+    let best = ui.ImageId.none(); let far = std.u64.MAX
+    for j in t.small.keys_view() { let p = t.small.get_cloned(j) ?? best; let d = if j > i { j-i } else { i-j }; if d < far { far = d; best = p } }
+    best
+}
+
+/// Where a time stands on the tape.
+@derive(Copy) struct Ruled { cx: f32, time: f64, p: f64 }
+fn Ruled.x(r: Ruled, s: f64) -> f32 { r.cx+((s-r.time)*r.p).to_f32() }
+fn box(mut v: ui.View<auto.look.Do>, x: f32, y: f32, a: f32, b: f32, c: ui.Color, r: f32) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x,y,a,b), fill: c, radius: r }) }
+
+fn Auto.tape(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32) {
+    let .Some(o) = t.open else { return }
+    let tall = t.tape_tall(); let foot = tall-FOOT; let p = t.wide(w); let cx = std.f32.round(w*0.5); let film = t.film_top()
+    let ruled = Ruled { cx, time: t.time, p }
+    let x0 = std.num.max<f32>(0.0,ruled.x(0.0)); let x1 = std.num.min<f32>(w,ruled.x(o.seconds)); let rows = t.rows()
+    let st = v.style(ui.Style { bg: .Some(beyond()), clip_children: true })
+    v.stack("tape",ui.Box { w: .Fixed(w), h: .Fixed(tall), style: st }) { mut v =>
+        v.stack("under",ui.Box { w: .Fixed(w), h: .Fixed(tall) }) { mut v =>
+            if t.again { box(mut v,0.0,0.0,w,foot,grey(0x232324),0.0) }
+            box(mut v,x0,0.0,x1-x0,foot,auto.look.color.ground(),0.0)
+            // the parts, by the names their marks have
+            for i in 0..o.points.len() {
+                let q = o.points[i]; let l = ruled.x(q.at); let r = if i+1 < o.points.len() { ruled.x(o.points[i+1].at) } else { x1 }
+                if r < 0.0 || l > w { continue }
+                let n = std.num.max<f32>(l,4.0); let room = r-n-12.0; if room > 16.0 { let s = auto.look.cut(mut v,q.name,auto.look.type.STRONG,room); auto.look.paint_words(mut v,s,auto.look.type.STRONG,auto.look.color.text(),n+5.0,4.0,room+4.0) }
+                if l > 0.0 { box(mut v,std.f32.round(l),2.0,1.0,film-4.0,grey(0x4a4a4d),0.0) }
+            }
+            let y = film-19.0; let (big,little) = steps(p); let every = (big/little).round().to_u64()
+            let i = std.f64.ceil(std.num.max<f64>(0.0,t.time-t.span*0.5)/little-0.000001).to_u64()
+            while i.to_f64()*little <= std.num.min<f64>(o.seconds,t.time+t.span*0.5)+0.000001 {
+                let at = i.to_f64()*little; let x = std.f32.round(ruled.x(at)); let main = i%every == 0
+                if main || little*p >= 4.0 { box(mut v,x,y+(if main { 12.0 } else { 15.0 }),1.0,if main { 6.0 } else { 3.0 },if main { auto.look.color.dim() } else { grey(0x4a4a4d) },0.0) }
+                if main && x1-x > 26.0 { auto.look.paint_words(mut v,mark_of(at,big),auto.look.type.SMALL,auto.look.color.soft(),x+4.0,y+1.0,60.0) }
+                i += 1
+            }
+            for r in 0..rows.len() { for j in rows[r] {
+                let q = o.layers[j]; let a = std.f32.round(ruled.x(q.start)); let b = std.num.max<f32>(a+3.0,std.f32.round(ruled.x(q.start+q.long))-1.0); if b < 0.0 || a > w { continue }
+                let y = film+FILM+4.0+r.to_f32()*LANE; let on = t.picked == q.id; let over = t.over == .Some(j)
+                box(mut v,a,y,b-a,LANE-2.0,if on { auto.look.color.picked() } else if over { grey(0x48484b) } else { piece() },3.0)
+                if q.color is .Some(c) { box(mut v,a,y,3.0,LANE-2.0,grey(c),1.0) }
+                if on { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(a,y,b-a,LANE-2.0), fill: ui.Color.clear(), radius: 3.0, border_w: 1.5, border_color: auto.look.color.answer() }) }
+                // the name stays in sight, and clear of the needle
+                let n = std.num.max<f32>(a,0.0); if q.start <= t.time && b > cx+46.0 && n+30.0 < cx+8.0 && n < cx && a < 0.0 { n = cx+3.0 }
+                let room = std.num.min<f32>(b,w)-n-14.0; if room > 18.0 { let s = auto.look.cut(mut v,q.name,auto.look.type.PLAIN,room); auto.look.paint_words(mut v,s,auto.look.type.PLAIN,if q.mute && q.kind != "block" { auto.look.color.dim() } else { auto.look.color.text() },n+7.0,y+1.5,room+4.0) }
+            } }
+        }
+        // the pictures: once, and faintly again on both sides while it repeats
+        for turn in [0i64,-1,1] {
+            if turn != 0 && !t.again { continue }
+            let from = ruled.x(turn.to_f64()*o.seconds); let to = from+(o.seconds*p).to_f32(); let a = std.num.max<f32>(0.0,from); let b = std.num.min<f32>(w,to); if b-a < 1.0 { continue }
+            let clip = v.style(ui.Style { clip_children: true, bg: .Some(auto.look.color.work()), opacity: if turn == 0 { 1.0 } else { 0.3 } })
+            auto.look.at(mut v,"film$turn",a,film) { mut v => v.stack("in",ui.Box { w: .Fixed(b-a), h: .Fixed(FILM), style: clip }) { mut v =>
+                let tw = FILM*o.w.to_f32()/o.h.to_f32(); let n = std.f32.floor((a-from)/tw).to_u64()
+                loop {
+                    let x = from+n.to_f32()*tw-a; if x >= b-a { break }
+                    let pic = t.small_near(o.small_at((n.to_f64()+0.5)*tw.to_f64()/p))
+                    if !pic.is_none() { let left = std.f32.round(x); auto.look.at(mut v,"p$n",left,0.0) { mut v => v.image("i",ui.Size { w: tw, h: FILM },pic) } }
+                    n += 1
+                }
+            } }
+        }
+        v.stack("over",ui.Box { w: .Fixed(w), h: .Fixed(tall) }) { mut v =>
+            if cx > x0 { box(mut v,x0,0.0,cx-x0,foot,beyond().with_alpha(0.58),0.0) }
+            box(mut v,0.0,foot,w,FOOT,auto.look.color.ground(),0.0); box(mut v,0.0,foot,w,1.0,auto.look.color.line(),0.0)
+            box(mut v,cx-1.0,0.0,2.0,foot+8.0,auto.look.color.answer(),0.0)
+            let now = clock_of(t.time); let ww = v.measure_text(now,auto.look.font(auto.look.type.ANSWER)); auto.look.paint_words(mut v,now,auto.look.type.ANSWER,auto.look.color.text(),cx-32.0-std.f32.ceil(ww),foot+15.0,ww+4.0)
+            auto.look.paint_words(mut v,length_of(o.seconds),auto.look.type.BODY,auto.look.color.soft(),cx+32.0,foot+15.0,80.0)
+            // all of it, along the very bottom
+            let y = tall-4.0; box(mut v,0.0,y,w,4.0,auto.look.color.field(),0.0); box(mut v,0.0,y,w*(t.time/o.seconds).to_f32(),4.0,auto.look.color.soft(),0.0)
+            for q in o.points { if q.at > 0.0 { box(mut v,std.f32.round(w*(q.at/o.seconds).to_f32()),y,2.0,4.0,auto.look.color.ground(),0.0) } }
+        }
+        auto.look.touched(mut v,k,TAPE)
+        auto.look.at(mut v,"play",cx-19.0,foot+4.0) { mut v =>
+            let d = auto.look.does(k,PLAY); d.side = .Above
+            auto.look.press(mut v,k,"it",ui.Box { w: .Fixed(38.0), h: .Fixed(36.0), justify: .Center },auto.look.Face { ground: .Some(auto.look.color.answer()), over: .Some(auto.look.color.answer_over()), down: .Some(auto.look.color.answer_down()), radii: auto.look.round(auto.look.corner.TOOL) },d) { mut v => auto.look.icon(mut v,"i",if t.play { auto.look.icon.PAUSE } else { auto.look.icon.PLAY },20.0,auto.look.color.on_answer()) }
+        }
+    }
+}
+
+/// What the mouse did on the tape.
+fn Auto.taped(mut t: Auto, mut k: auto.look.Look, q: auto.look.Touch) {
+    let .Some(o) = t.open else { return }
+    let p = t.wide(q.w); let cx = std.f32.round(q.w*0.5); let foot = t.tape_tall()-FOOT; let film = t.film_top()
+    let at = t.time+(q.x-cx).to_f64()/p
+    let over: Option<u64> = .None
+    let rows = t.rows(); let top = film+FILM+4.0
+    if q.y >= top && q.y < foot { let r = ((q.y-top)/LANE).to_u64(); if r < rows.len() { for j in rows[r] { if at >= o.layers[j].start && at < o.layers[j].start+o.layers[j].long { over = .Some(j) } } } }
+    match q.hand {
+        .Move => t.over = over
+        .Leave => t.over = .None
+        .Wheel => t.closer(std.f64.pow(1.0018,q.wheel.to_f64()))
+        .Down => { t.pull = .Some(Pull { x: q.x, time: t.time, line: q.y > foot+FOOT-14.0, was: t.play }); if q.y > foot+FOOT-14.0 { t.go((q.x/q.w).to_f64()*o.seconds) } }
+        .Drag => if t.pull is .Some(u) {
+            if u.line { t.go((q.x/q.w).to_f64()*o.seconds) } else if u.moved || std.f32.abs(q.x-u.x) > 3.0 { t.pull = .Some(Pull { moved: true, ..u }); t.go(u.time-(q.x-u.x).to_f64()/p) }
+        }
+        .Up => {
+            let .Some(u) = t.pull else { return }; t.pull = .None
+            if !u.moved && !u.line && q.y < foot { if over is .Some(j) { t.picked = o.layers[j].id.clone() } else { t.picked = ""; t.go(at) } }
+        }
+    }
+    let _ = k
+}
+/// Look closer (below 1) or wider at the time round the needle.
+fn Auto.closer(mut t: Auto, by: f64) { let .Some(o) = t.open else { return }; t.span = std.num.clamp(t.span*by,12.0/o.fps.to_f64(),std.num.max<f64>(2.0,o.seconds*2.2)) }
+/// The needle goes to a time, on a whole picture.
+fn Auto.go(mut t: Auto, s: f64) {
+    let .Some(o) = t.open else { return }; let fps = o.fps.to_f64()
+    let f = std.num.clamp((s*fps).round(),0.0,o.count.to_f64()-1.0); t.time = f/fps; t.moved = true
+}
+test "a time as people read it" { assert clock_of(21.34) == "0:21.3"; assert clock_of(60.0) == "1:00.0"; assert length_of(48.0) == "0:48"; assert length_of(2.4) == "2.4 s"; assert length_of(3.0) == "3 s" }

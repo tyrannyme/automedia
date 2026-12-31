@@ -1,0 +1,10 @@
+#!/bin/bash
+# window/start [--open ID ...]: run the window on a screen nobody sees, with a private library. It never opens on a real one.
+set -eu
+cd "$(dirname "$0")/.."
+home=$(getent passwd "$(id -u)" | cut -d: -f6)   # the hidden screen has a HOME of its own
+library=${AUTOMEDIA_TEST_LIBRARY:-$home/.cache/automedia-window-work/library}
+[[ -d $library ]] || python3 window/tests/library.py "$library"
+if [[ ${XDG_RUNTIME_DIR:-} != /tmp/ab.* ]]; then echo "window/start: run it inside window/tools/hidden, which has a screen of its own" >&2; exit 2; fi
+export AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH=${AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH:-$home/.cache/ms-playwright/chromium_headless_shell-1260/chrome-headless-shell-linux64/chrome-headless-shell}
+exec out/native/automedia-window --library "$library" --port "${AUTOMEDIA_TEST_PORT:-48991}" --mute "$@"

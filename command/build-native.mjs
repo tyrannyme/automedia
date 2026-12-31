@@ -15,7 +15,7 @@ execFileSync(process.execPath, ["command/stage-runtime.mjs", dist], { stdio: "in
 const temporary = await mkdtemp(path.join(dist, ".publish-"));
 const program = "automedia" + suffix;
 try {
-  execFileSync("blood", ["build", "automedia.native.main", "-o", path.join(temporary, program)], {
+  execFileSync("blood", ["build", "automedia.programs.native.main", "-o", path.join(temporary, program)], {
     cwd: "command",
     stdio: "inherit",
   });

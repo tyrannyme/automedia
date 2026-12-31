@@ -42,12 +42,12 @@ jobs:
 
       - name: Check
         working-directory: command
-        run: blood check && blood lint && blood test
+        run: for part in . programs; do (cd $part && blood check && blood lint); done; blood test
 
       - name: Build
         run: |
           pnpm build:cli
-          cd command && blood build --release -o "../cli/automedia-${{ env.SYSTEM }}"
+          cd command/programs && blood build --release -o "../../cli/automedia-${{ env.SYSTEM }}"
 
       - name: Test
         run: pnpm exec vitest run src/cli
@@ -64,8 +64,8 @@ jobs:
 
       - name: Write the code for Windows
         if: runner.os == 'Linux'
-        working-directory: command
-        run: blood build --release --emit ir --target x86_64-pc-windows-msvc -o ir
+        working-directory: command/programs
+        run: blood build --release --emit ir --target x86_64-pc-windows-msvc -o ../ir
 
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'

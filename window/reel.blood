@@ -1,0 +1,171 @@
+// The pictures of the composition that is open. Hidden browsers draw them, from where the needle is and on; they are kept
+// as the browser gave them, and the few that are about to be shown lie ready for the screen.
+namespace automedia.window
+
+shareable extern service Wake { fn wake(host: u64) = "window_wake" }
+
+/// Points for the screen, four bytes each.
+struct Dots { w: u64, h: u64, px: Vec<u8> }
+
+const READY: u64 = 6                    // so many lie ready ahead while it plays
+const AHEAD: f64 = 4.0                  // seconds drawn ahead while it stands still
+const ROOM: u64 = 536870912             // all kept pictures together
+const TINY: u64 = 100                   // how high the small ones on the tape are, for a screen of twice the points
+
+struct Reel {
+    film: Option<automedia.player.Film> = .None
+    turn: u64 = 0                       // which film this is: what is drawn of an older one is thrown away
+    at: u64 = 0
+    on: bool = false
+    again: bool = false
+    kept: Vec<Option<Vec<u8>>> = []
+    bytes: u64 = 0
+    many: u64 = 0                       // how many are kept
+    drawing: Vec<u64> = []
+    ready: Map<u64,Dots> = Map.new<u64,Dots>()
+    opening: Vec<u64> = []
+    small: Vec<u64> = []                // small ones the tape waits for, the most wanted first
+    shrinking: Vec<u64> = []
+    made: Set<u64> = Set.new<u64>()     // small ones the window has been given
+    bad: Option<str> = .None
+    failed: Vec<u64> = []
+    // for the measurements
+    drawn: u64 = 0
+    draw_ns: u64 = 0
+    opened: u64 = 0
+    open_ns: u64 = 0
+}
+fn Reel.load(mut r: Reel, move f: Option<automedia.player.Film>) {
+    let turn = r.turn+1; let n = if f is .Some(x) { x.count } else { 0 }
+    r = Reel { film: f, turn, at: if r.at < n { r.at } else { 0 }, on: r.on, again: r.again, kept: Vec.filled<Option<Vec<u8>>>(n,.None) }
+}
+fn Reel.count(r: Reel) -> u64 { r.kept.len() }
+/// How far picture `i` lies ahead of the needle, round the end when it repeats. .None: it lies behind.
+fn Reel.ahead(r: Reel, i: u64) -> Option<u64> { if i >= r.at { .Some(i-r.at) } else if r.again { .Some(i+r.count()-r.at) } else { .None } }
+fn Reel.after(r: Reel, i: u64, n: u64) -> Option<u64> { let j = i+n; if j < r.count() { .Some(j) } else if r.again && n < r.count() { .Some(j%r.count()) } else { .None } }
+fn Reel.missing(r: Reel, i: u64) -> bool { r.kept[i] is .None && !r.drawing.contains(i) && !r.failed.contains(i) }
+
+/// What a browser draws next: what is about to be seen, then the tape, then the rest.
+fn Reel.next(mut r: Reel) -> Option<u64> {
+    let .Some(f) = r.film else { return .None }
+    if r.bad is .Some(_) { return .None }
+    let near = std.num.min<u64>(r.count(),if r.on { 24 } else { 1 })
+    let one = r.look(0,near)
+    if one is .None { for i in r.small { if i < r.count() && r.missing(i) { one = .Some(i); break } } }
+    if one is .None {
+        let far = if r.on { r.count() } else { std.num.min<u64>(r.count(),(f.fps.to_f64()*AHEAD).to_u64()+1) }
+        // what fits: about as many as the room holds at the size they turned out to have
+        if r.many > 0 { far = std.num.min<u64>(far,std.num.max<u64>(near,ROOM*9/10/std.num.max<u64>(1,r.bytes/r.many))) }
+        one = r.look(near,far)
+    }
+    if one is .Some(i) { r.drawing.push(i) }
+    one
+}
+fn Reel.look(r: Reel, from: u64, to: u64) -> Option<u64> {
+    for n in from..to { let .Some(i) = r.after(r.at,n) else { return .None }; if r.missing(i) { return .Some(i) } }
+    .None
+}
+fn drop(mut l: Vec<u64>, i: u64) { for n in 0..l.len() { if l[n] == i { let _ = try l.remove(n); return } } }
+fn Reel.keep(mut r: Reel, turn: u64, i: u64, move data: Vec<u8>) {
+    if turn != r.turn { return }
+    drop(mut r.drawing,i); r.bytes += data.len(); r.many += 1; r.kept[i] = .Some(move data)
+    while r.bytes > ROOM { if !r.forget() { return } }
+}
+/// Let go of the picture that comes last.
+fn Reel.forget(mut r: Reel) -> bool {
+    let worst: Option<u64> = .None; let most: u64 = 0
+    for i in 0..r.count() {
+        if r.kept[i] is .None { continue }
+        let far = r.ahead(i) ?? (r.count()*2-i)
+        if far > most { most = far; worst = .Some(i) }
+    }
+    let .Some(i) = worst else { return false }
+    if r.kept[i].take() is .Some(d) { r.bytes -= d.len(); r.many -= 1; return true }
+    false
+}
+/// What is unpacked next, and whether it is a small one.
+fn Reel.unpack(mut r: Reel) -> Option<(u64,bool)> {
+    if r.film is .None { return .None }
+    let far = if r.on { READY } else { 1 }
+    for n in 0..far {
+        let .Some(i) = r.after(r.at,n) else { break }
+        if r.ready.contains(i) || r.opening.contains(i) { continue }
+        if r.kept[i] is .Some(_) { r.opening.push(i); return .Some((i,false)) }
+    }
+    for n in 0..r.small.len() { let i = r.small[n]; if i < r.count() && r.kept[i] is .Some(_) && !r.shrinking.contains(i) { r.shrinking.push(i); return .Some((i,true)) } }
+    .None
+}
+fn Reel.work(mut r: Reel) -> Option<(u64,automedia.player.Film,u64)> { if r.next() is .Some(i) { if r.film is .Some(f) { return .Some((r.turn,f.clone(),i)) } }; .None }
+fn Reel.parcel(mut r: Reel) -> Option<(u64,u64,bool,Vec<u8>)> { if r.unpack() is .Some((i,small)) { if r.kept[i] is .Some(d) { return .Some((r.turn,i,small,d.clone())) } }; .None }
+/// Whether the tape waits for others than before.
+fn Reel.asks(r: Reel, need: Vec<u64>) -> bool { for i in need { if !r.made.contains(i) && !r.small.contains(i) { return true } }; false }
+fn Reel.unmade(r: Reel, need: Vec<u64>) -> Vec<u64> { let l: Vec<u64> = []; for i in need { if !r.made.contains(i) { l.push(i) } }; l }
+/// Throws away what lies ready and has been passed.
+fn Reel.tidy(mut r: Reel) {
+    let gone: Vec<u64> = []; for i in r.ready.keys_view() { if (r.ahead(i) ?? 99999) > READY { gone.push(i) } }
+    for i in gone { let _ = r.ready.remove(i) }
+}
+
+/// What the browsers and the readers tell the window.
+enum Seen { Frame, Small { turn: u64, index: u64, dots: Dots }, Bad { turn: u64, why: str } }
+
+/// One browser at work, until the bell is taken away. The first keeps its browser; the others close theirs after a while without work.
+fn painter(program: str, host: u64, reel: std.sync.Mutex<Reel>, bell: std.sync.Channel<u8>, seen: std.sync.Channel<Seen>, others: std.sync.Channel<u8>) needs { automedia.devtools.Pipe, std.sys.Clock, Wake } {
+    let have: Option<automedia.player.Browser> = .None; let of: u64 = 0
+    loop {
+        let job: Option<(u64,automedia.player.Film,u64)> = reel.with { mut r => r.work() }
+        let .Some((turn,film,i)) = job else {
+            let gone = false; let _ = try { bell.recv()? } catch { _ => { gone = true; 0u8 } }
+            if gone { if have is .Some(b) { b.close() }; return }
+            continue
+        }
+        if of != turn { if have.take() is .Some(b) { b.close() }; of = turn }
+        let from = std.sys.Clock.now()
+        let got = try {
+            if have is .None { have = .Some(automedia.player.open(program,film)?) }
+            let .Some(b) = have.take() else { continue }
+            let bytes = try { b.picture(film,i,false)? } catch { e => { b.close(); fail e } }
+            have = .Some(b); (bytes,"")
+        } catch { automedia.devtools.Error { message } => (Vec.new<u8>(),message), _ => (Vec.new<u8>(),"The hidden browser gave no picture") }
+        let (bytes,why) = move got; let took = std.sys.Clock.now()-from
+        if why != "" { reel.with { mut r => if r.turn == turn { drop(mut r.drawing,i); r.failed.push(i); if r.many == 0 || r.failed.len() > 8 { r.bad = .Some(why.clone()) } } }; let _ = seen.try_send(.Bad { turn, why: why.clone() }); Wake.wake(host); continue }
+        reel.with { mut r => if r.turn == turn { r.drawn += 1; r.draw_ns += took }; r.keep(turn,i,bytes.clone()) }
+        let _ = others.try_send(1u8)
+    }
+}
+/// Unpacks what the browsers gave.
+fn reader(host: u64, reel: std.sync.Mutex<Reel>, bell: std.sync.Channel<u8>, seen: std.sync.Channel<Seen>) needs { std.sys.Clock, Wake } {
+    loop {
+        let job: Option<(u64,u64,bool,Vec<u8>)> = reel.with { mut r => r.parcel() }
+        let .Some((turn,i,small,data)) = job else { let _ = try { bell.recv()? } catch { _ => return }; continue }
+        let from = std.sys.Clock.now()
+        let dots = try { let p = image.decode(data,image.Caps { max_pixels: 67108864 })?; let q = if small && p.h.to_u64() > TINY { let w = std.num.max<u64>(1,p.w.to_u64()*TINY/p.h.to_u64()); image.resize(p,w.to_u32(),TINY.to_u32())? } else { p }; Dots { w: q.w.to_u64(), h: q.h.to_u64(), px: q.pixels } } catch { _ => Dots { w: 0, h: 0, px: [] } }
+        let took = std.sys.Clock.now()-from
+        if small {
+            reel.with { mut r => if r.turn == turn { drop(mut r.small,i); drop(mut r.shrinking,i); let _ = r.made.insert(i) } }
+            if dots.w > 0 { let _ = seen.send(.Small { turn, index: i, dots: move dots }) }
+        } else {
+            reel.with { mut r => if r.turn == turn { drop(mut r.opening,i); r.opened += 1; r.open_ns += took; r.ready.insert(i,dots.clone()); r.tidy() } }
+            let _ = seen.try_send(.Frame)
+        }
+        Wake.wake(host)
+    }
+}
+fn ring(bell: std.sync.Channel<u8>, n: u64) { for _ in 0..n { let _ = bell.try_send(1u8) } }
+
+// ---- tests
+fn film(count: u64) -> automedia.player.Film { automedia.player.Film { url: "", width: 16, height: 9, fps: 10, count, alpha: false } }
+test "a browser draws what is seen next, then the tape, then the rest" {
+    let r = Reel {}; r.load(.Some(film(100))); r.at = 50; r.small = [3]
+    assert r.next() == .Some(50); assert r.next() == .Some(3); assert r.next() == .Some(51)
+    r.at = 99; r.again = true; r.on = true
+    assert r.next() == .Some(99); assert r.next() == .Some(0); assert r.next() == .Some(1)
+}
+test "what an older film drew is thrown away" {
+    let r = Reel {}; r.load(.Some(film(3))); let old = r.turn; r.load(.Some(film(3))); r.keep(old,0,[1,2]); assert r.many == 0
+    r.keep(r.turn,1,[1,2]); assert r.many == 1 && r.bytes == 2
+}
+test "the picture that comes last goes first" {
+    let r = Reel {}; r.load(.Some(film(10))); let t = r.turn; for i in 0..10u64 { r.keep(t,i,[1]) }
+    r.at = 5; assert r.forget(); assert r.kept[0] is .None || r.kept[4] is .None; assert r.kept[5] is .Some(_)
+}

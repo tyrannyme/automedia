@@ -1,0 +1,86 @@
+namespace auto.look
+test "every way a key is written leads to that key" {
+    for (s,want) in [("A",ui.KeyIn.Char { ch: 'a' }),("F2",.F { n: 2 }),("Esc",.Escape),("↵",.Enter),("←",.Left),("Del",.Delete),("Home",.Home),("Space",.Space)] {
+        let .Some((k,_)) = key_of(s) else { assert false; return }
+        assert k == want; assert is_key(s,want,ui.Mods {})
+    }
+    assert is_key("Ctrl K",.Char { ch: 'k' },ui.Mods { cmd: true }) && !is_key("Ctrl K",.Char { ch: 'k' },ui.Mods {}) && !is_key("K",.Char { ch: 'k' },ui.Mods { cmd: true })
+}
+test "a slider's ends are its ends" {
+    assert Touch { hand: .Down, x: 0.0, y: 0.0, w: 100.0, h: 16.0, left: 0.0, top: 0.0 }.share() == 0.0
+    assert Touch { hand: .Drag, x: 100.0, y: 0.0, w: 100.0, h: 16.0, left: 0.0, top: 0.0 }.share() == 1.0
+}
+test "a box's own button reaches the tool, and no command at all does nothing" {
+    let k = Look { w: 960.0, h: 600.0 }; assert !k.command(77).off && k.command(0).off
+}
+test "nobody knows where the mouse is before it moves" { let k = Look { w: 960.0, h: 600.0 }; assert k.x < 0.0 && k.y < 0.0 }
+test "what went wrong stays under other news until the person closes it" {
+    let k = Look { w: 960.0, h: 600.0 }; k.keep("The file can't be read."); k.tell("Moved.","Undo",9)
+    assert k.heard() == 9 && k.told is .None                     // the word belongs to what is in sight
+    let .Some(l) = k.news() else { assert false; return }
+    assert l.word == "OK"; k.hush(); assert k.news() is .Some(_)
+    assert k.heard() == 0 && k.news() is .None
+}
+test "one of many is clicked, or pulled once the mouse is six points away" {
+    let k = Look { w: 960.0, h: 600.0 }; let t = Touch { hand: .Down, x: 10.0, y: 10.0, w: 80.0, h: 80.0, left: 700.0, top: 100.0 }
+    assert k.pull(t) is .Some(_); t.hand = .Drag; t.x = 13.0; assert k.pull(t) is .None
+    t.hand = .Up; t.clicks = 1; let .Some(u) = k.pull(t) else { assert false; return }; assert u.clicks == 1
+    t.hand = .Drag; t.x = 60.0; assert k.pull(t) is .None                 // no button is down
+    t.hand = .Down; let _ = k.pull(t); t.hand = .Drag; t.x = -300.0; let .Some(d) = k.pull(t) else { assert false; return }; assert d.at() == (400.0f32,110.0f32)
+    t.x = 60.0; assert k.pull(t) is .Some(_)                              // back again, but it has begun
+    t.hand = .Up; t.clicks = 1; let .Some(e) = k.pull(t) else { assert false; return }; assert e.clicks == 0
+    t.hand = .Down; t.right = true; let _ = k.pull(t); t.hand = .Drag; t.x = 0.0; assert k.pull(t) is .None
+}
+test "a dial says which way and how far" {
+    let t = Touch { hand: .Down, x: 132.0, y: 70.0, w: 140.0, h: 140.0, left: 0.0, top: 0.0 }
+    let (a,b) = t.dial(); assert std.f32.abs(a-90.0) < 0.01 && std.f32.abs(b-1.0) < 0.001
+    t.x = 70.0; t.y = 101.0; let (c,d) = t.dial(); assert std.f32.abs(c) < 0.01 && std.f32.abs(d-0.5) < 0.001
+    t.y = 900.0; assert t.dial().1 == 1.0
+}
+test "small pictures fill the width" {
+    assert mini_cols(261.0) == 3 && mini_cols(78.0) == 1 && mini_cols(40.0) == 1
+    assert std.f32.abs(mini_cell(261.0)-86.3333) < 0.001 && std.f32.abs(mini_tall(261.0,850)-(284.0*87.3333+1.0)) < 0.1 && mini_tall(261.0,3) < 90.0
+}
+test "only a list that scrolls reserves room for its bar" {
+    let id = list_in("objects")
+    let k = Look { w: 960.0, h: 600.0 }
+    assert k.list_wide(id,272.0) == 272.0
+    k.scrolls = [Scrolled { id, off: 0.0, most: 0.0, tall: 360.0 }]
+    assert k.list_wide(id,272.0) == 272.0
+    k.scrolls = [Scrolled { id, off: 0.0, most: 1.0, tall: 360.0 }]
+    assert k.list_wide(id,272.0) == 272.0-auto.look.size.WAY
+    assert k.list_wide(list_in("light"),272.0) == 272.0
+}
+test "a colour is read, written and mixed without changing" {
+    assert rgb("#d08a3c") == .Some(0xd08a3c) && rgb(" D08A3C ") == .Some(0xd08a3c) && rgb("fff") == .Some(0xffffff)
+    for s in ["","#","#12","#12345","#12345g","red","#1234567"] { assert rgb(s) is .None }
+    assert hexed(0xd08a3c) == "#d08a3c" && hexed(7) == "#000007"
+    let m: u64 = 1
+    for _ in 0..3000 { m = (m*48271)%0xffffff; let n = m.to_u32(); assert hue(n,Hue {}).rgb() == n }
+    let q = hue(0x808080,Hue { h: 0.6, s: 0.9, v: 0.9 }); assert q.h == 0.6 && q.s == 0.0 && q.rgb() == 0x808080      // grey keeps the hue it had
+    let b = hue(0,Hue { h: 0.6, s: 0.9, v: 0.9 }); assert b.h == 0.6 && b.s == 0.9 && b.rgb() == 0
+}
+test "group counts separate thousands and pad inner zeros" {
+    assert thousands(0) == "0" && thousands(999) == "999"
+    assert thousands(4155) == "4,155" && thousands(210468) == "210,468"
+    assert thousands(1000001) == "1,000,001"
+}
+fn cut_in_two(t: str, w: f32) -> (str,str) { two_of(t,w) { s => if s.len() > 5 { s.len().to_f32()*10.0+4.0 } else { s.len().to_f32()*10.0 } } }     // together a little wider than alone
+test "a long name takes two lines, and keeps its end" {
+    assert cut_in_two("Mushroom",104.0) == ("Mushroom","") && cut_in_two("Small Mushroom",104.0) == ("Small","Mushroom")
+    assert cut_in_two("oak_tree_large",104.0) == ("oak_tree_","large") && cut_in_two("Averylongword",104.0) == ("Averylongw","ord")
+    let (_,a) = cut_in_two("oak_tree_dead_large_snow_01",104.0); let (_,b) = cut_in_two("oak_tree_dead_large_snow_02",104.0); assert a != b && a.ends_with("01") && b.ends_with("02")
+    let whole = "Pine_Tree-Large dead/Snow.Winter é01"; let i: u64 = 0     // any name at any width
+    loop { for w in 0..60u64 { let (c,d) = cut_in_two(whole[0..i].clone(),w.to_f32()*7.0); assert c.len() > 0 || i == 0; let _ = d }; if i >= whole.len() { break }; i = whole.next_grapheme(i) }
+}
+test "a search finds a thing by all the words it goes by, in any order" {
+    let all = "Little World — Showcase Scenes"
+    for q in ["showcase","Little World — Showcase","showcase little","  world "] { assert says(all,q) }
+    assert !says(all,"little cat") && !says(all,"showcases")
+}
+test "a tall text knows which lines show, and where its bar can go" {
+    let at: Vec<(u64,u64)> = []; for i in 0..12u64 { at.push((i*10,i*10+9)) }
+    let t = Text.of("x"); assert t.seen(at,9) == (0u64,3u64,0u64) && t.seen(at,12) == (0u64,0u64,0u64)
+    t.at = 115; assert t.seen(at,9) == (11u64,3u64,3u64)
+    t.at = 0; t.top = 9; t.loose = true; assert t.seen(at,9) == (0u64,3u64,3u64)
+}

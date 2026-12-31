@@ -1,0 +1,10 @@
+// The engine is a package of its own, which the window links too. These are the programs made from it.
+Package {
+    name: "automedia.programs"
+    entry: "automedia.programs.main"
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "automedia", allow_ffi: true, caps: [.Fs,.Stdio,.Net,.Env,.Clock,.Scheduler,.Process,.Random] }
+        Dep { name: "auto.formats", allow_ffi: true }
+    ]
+}

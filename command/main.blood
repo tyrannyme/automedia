@@ -1,12 +1,6 @@
 /// The shipping relay and the self-contained native engine share one command parser.
 namespace automedia
 
-pub fn main() -> u8 {
-    provide { std.os.Libc,auto.formats.Reader,std.sys.Host, std.sys.ProcSys, std.tasks.PoolTasks } {
-        entry(std.os.args(),false)
-    }
-}
-
 pub fn entry(args:Vec<str>,native:bool) -> u8 needs {std.os.Libc,auto.formats.Reader, std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.tasks.Tasks } {
         try { run(args,native)? } catch {
             automedia.options.Wrong { message } => complain(message)
@@ -118,14 +112,4 @@ fn run_node(node: str, bundle: str, args: Vec<str>) -> u8 needs { std.sys.Env, s
     for a in args { words.push(a.clone()) }
     std.sys.exec_replace("/usr/bin/env", words, std.sys.Env.snapshot())?
     0
-}
-
-namespace automedia.native
-
-pub fn main() -> u8 {
-    provide { std.os.Libc,auto.formats.Reader,std.sys.Host,std.sys.ProcSys,std.tasks.PoolTasks,automedia.devtools.Pipe } {
-        let args=std.os.args()
-        if args.len()==2 && args[0]=="--render-worker" { return automedia.render.worker(args[1]) }
-        automedia.entry(args,true)
-    }
 }

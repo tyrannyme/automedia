@@ -194,7 +194,7 @@ NVENC path. Windows software fallback sizes can differ.
 for mode in node native; do
   python3 command/tests/gallery.py "$mode" out/gallery opener promo kinetic beat opener1080 opener4k
 done
-(cd command && blood build automedia.frame_probe.main -o ../out/frames)
+(cd command && blood build automedia.programs.frame_probe.main -o ../out/frames)
 python3 command/tests/quality.py out/gallery
 ```
 
@@ -269,7 +269,7 @@ Audio mixing currently precedes visual capture and costs time on Beat.
 
 ```sh
 mkdir -p out
-(cd command && blood build automedia.frame_probe.main -o ../out/frames)
+(cd command && blood build automedia.programs.frame_probe.main -o ../out/frames)
 python3 command/tests/frames.py out/frames 5
 ```
 
@@ -300,7 +300,7 @@ The last marker read (6,128,239,128) for frame 5 and the outer corner was clear.
 ## Encoding
 
 ```sh
-(cd command && blood build automedia.codec_probe.main -o ../out/encode)
+(cd command && blood build automedia.programs.codec_probe.main -o ../out/encode)
 python3 command/tests/rate.py out/encode out/codecs/linux/ffmpeg
 python3 command/tests/codec-bundle.py linux out
 bash command/build-codecs linux out/codecs
@@ -363,7 +363,7 @@ a clear NVENC defect. Those early settings were superseded by the gallery trials
 ## Concurrent edits
 
 ```sh
-(cd command && blood build automedia.server_probe.main -o ../out/server)
+(cd command && blood build automedia.programs.server_probe.main -o ../out/server)
 python3 command/tests/library.py out/server
 ```
 

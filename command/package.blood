@@ -1,6 +1,5 @@
 Package {
     name: "automedia"
-    entry: "automedia.main"
     deps: [Dep { name: "auto.formats", allow_ffi: true }, Dep { name: "zip", source: .Blood }, Dep { name: "image", source: .Blood }]
     // `automedia daemon` becomes the engine.
     ffi: Ffi { symbols: ["execve", "am_pipe_*"], common: Link { c_sources: ["pipe.c"] } }

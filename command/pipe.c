@@ -167,6 +167,10 @@ fail:
           !posix_spawn_file_actions_addclosefrom_np(&a, 5) &&
           !posix_spawn_file_actions_addopen(&a, 0, "/dev/null", O_RDONLY, 0) &&
           !posix_spawn_file_actions_addopen(&a, 1, "/dev/null", O_WRONLY, 0) &&
+          // What Chromium says about itself is noise, unless someone asks.
+          (getenv("AUTOMEDIA_BROWSER_LOG") ||
+           !posix_spawn_file_actions_addopen(&a, 2, "/dev/null", O_WRONLY,
+                                             0)) &&
           !posix_spawn(&p->process, app, &a, NULL, args, environ)) {
         posix_spawn_file_actions_destroy(&a);
         close(pair[1]);

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Finishes automedia.exe on Windows. Blood's Windows version is still experimental, so first, on Linux, it writes the
 # program as LLVM code for Windows:
-#   blood build --release --emit ir --target x86_64-pc-windows-msvc -o ir
+#   (in command/programs) blood build --release --emit ir --target x86_64-pc-windows-msvc -o ir
 # This then needs Clang and Microsoft's C++ build tools, in Git Bash.
 # Usage: .github/build-windows.sh path/to/ir path/to/automedia.exe
 set -eu

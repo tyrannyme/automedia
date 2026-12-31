@@ -1,0 +1,79 @@
+# What a person can do, and where it is
+
+Everything 0.8.0 lets a person do, how often they need it, and its place in this window.
+**Screen**: always in sight. **One step**: a click or a key away, under More tools, in the Values panel or on the thing itself. **Menu and Search**: named there, with its key. Everything in the first two is also in Search.
+
+## Look and play: every time
+
+| What | Often | Place |
+|---|---|---|
+| Play, pause | Always | Screen: the button under the needle, Space |
+| Go to a time | Always | Screen: pull the tape, click on it, or press on the line at the very bottom |
+| One picture back or on | Often | ← and →, Menu and Search |
+| To the start, to the end | Often | Home and End, Menu and Search |
+| Look closer at time, see more of it | Often | The wheel on the tape, + and − |
+| See the parts and layers | Often | Screen: under the needle. All layers is one step |
+| Repeat | Sometimes | One step: More tools. R |
+| See whether the end meets the start | Sometimes | Screen: while it repeats, the tape shows the end before the start |
+| Sound on or off | Sometimes | One step: More tools |
+| Picture at its real size, bigger, whole again | Sometimes | The wheel on the picture. Menu and Search |
+| Full screen | Sometimes | F11, Menu and Search |
+
+## Say it: the reason to open the window
+
+| What | Often | Place |
+|---|---|---|
+| Say what to change, about a spot, a moment or a stretch | Always | Screen: click the picture, or Say what to change. **New: 0.8.0 had no way to tell an agent anything** |
+| Approve | Always | Screen. **New** |
+| Read what was said, and what the agent did about it | Often | One step: More tools, Remarks |
+| See what agents did, and go there | Sometimes | One step: More tools, What happened |
+
+## Change by hand
+
+| What | Often | Place |
+|---|---|---|
+| Change a value the composition offers | Often | One step: Values (V) |
+| Name, size, pictures a second, length, ground | Sometimes | One step: Values |
+| Move a layer, pull its ends, put it on another row | Sometimes | On the tape. Edges snap; Alt doesn't |
+| Delete, delete and close the gap, copy, cut in two at the needle | Sometimes | Right click on the layer, Del, Menu and Search |
+| A layer’s name, start, length, speed, volume, mute | Sometimes | Click it, then Values shows it |
+| Markers: add, name, move, delete | Sometimes | They name the parts. Click a part's name; Menu and Search add one |
+| Add a picture, video or sound | Sometimes | Drop the file on the window. Menu and Search |
+| Add an empty block or empty music | Rarely | Menu and Search |
+| Undo, redo, for all of the above | Often | Screen, once there is something to undo. Ctrl Z |
+
+## Make files
+
+| What | Often | Place |
+|---|---|---|
+| Export: MP4, WebM, GIF, WebP, PNG, MP3, WAV, OGG; quality | Often | One step: More tools, Export (Ctrl E). It offers what fits this composition first |
+| How far it is, stop it | Often | Screen: the line of words over the answers |
+| Play the finished file, show its folder, copy its path | Often | Screen: that same line, when it is done |
+| Earlier exports | Sometimes | One step: Export |
+| Save a project file, open one | Rarely | Menu and Search. Drop it on the window |
+
+## The library
+
+| What | Often | Place |
+|---|---|---|
+| See all, open one | Always | One step: All compositions (Backspace). Arrows by the name go to the next one |
+| Search | Often | Ctrl K anywhere. On the wall, just type |
+| Sort: newest, name | Sometimes | The panel beside the wall |
+| Put in an order of your own | Rarely | Pull them on the wall |
+| New: empty, or from an example | Rarely | Menu and Search. Screen while the library is empty |
+| Copy, rename, delete | Rarely | Right click, Menu and Search. Delete can be undone |
+| Go between the last two | Sometimes | Ctrl Tab |
+| Update Automedia | Rarely | A line of words when there is one. Menu |
+
+## What I would leave out
+
+| What 0.8.0 has | Why |
+|---|---|
+| The code editor (HTML, CSS, script) and the music editor, with their conflict view | Agents write the code. The person says what to change. "Show the files" opens the folder for whoever wants their own editor |
+| Tabs of open projects | Going to one is instant, and Ctrl Tab goes back. Tabs only fill the bar |
+| The clip colours you choose by hand | Colours stay as agents set them; there is one less thing to set |
+| "Claimed by" with a countdown | The window says "Your agent is working on this" and needs no more |
+| Resizing the timeline, hiding panels one by one | The tape is as high as what is on it. The Values panel opens and closes |
+| Light theme | The family has one look, dark |
+
+There was no built-in AI to remove.

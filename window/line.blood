@@ -1,0 +1,113 @@
+// What runs beside the drawing and speaks with the engine. The window only asks and listens: the engine alone writes.
+namespace automedia.window
+
+/// Something asked of the engine. `tag` says what the answer is for.
+struct Call { tag: str, name: str, input: str }
+enum Came {
+    Answer { tag: str, value: std.json.Value }
+    /// The engine said no, or could not.
+    Wrong { tag: str, code: str, why: str }
+    Changed { id: str, what: str, who: str }
+    /// It answers again after it was gone.
+    Back
+    Lost { why: str }
+    /// The whole sound of a composition, for the turn it was asked in.
+    Sound { turn: u64, pcm: Vec<i16>, peaks: Vec<f32> }
+}
+
+/// Where the engine is, and which library it has.
+struct Place { target: automedia.engine.Target, install: automedia.engine.Install }
+
+fn answered(body: str) -> Result<std.json.Value,(str,str)> {
+    try {
+        let v = std.json.Value.parse(body)?
+        let e = v.get("error") ?? .Null; if !(e is .Null) { return .Err((automedia.library.string(e,"code"),automedia.library.string(e,"message"))) }
+        .Ok(v.get("data") ?? .Null)
+    } catch { _ => .Err(("internal","The engine’s answer can’t be read.")) }
+}
+fn ask(port: u16, name: str, input: str) -> Result<std.json.Value,(str,str)> needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
+    answered(automedia.engine.request(port,"POST /api/$name","Content-Type: application/json\r\n",input)?.body)
+}
+
+/// Answers the window's calls in their order. The engine is started when it is not there.
+fn line(place: Place, host: u64, calls: std.sync.Channel<Call>, came: std.sync.Channel<Came>) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, Wake } {
+    let port = place.target.port; let lost = !link(place,came); Wake.wake(host)
+    loop {
+        let c = try { calls.recv()? } catch { _ => return }
+        for again in 0..2u64 {
+            let r = try { if c.name == "#open" { opened(port,c.input)? } else { ask(port,c.name,c.input)? } } catch { _ => .Err(("engine_unavailable","The engine stopped.")) }
+            match r {
+                .Ok(value) => { if lost { lost = false; let _ = came.send(.Back) }; let _ = came.send(.Answer { tag: c.tag.clone(), value }); break }
+                .Err((code,why)) => {
+                    if code == "engine_unavailable" && again == 0 { lost = !link(place,came); if !lost { continue } }
+                    let _ = came.send(.Wrong { tag: c.tag.clone(), code, why }); break
+                }
+            }
+        }
+        Wake.wake(host)
+    }
+}
+fn link(place: Place, came: std.sync.Channel<Came>) -> bool needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
+    try { automedia.engine.connect(place.target,place.install)?; true } catch { automedia.engine.Failed { message, .. } => { let _ = came.send(.Lost { why: message }); false } }
+}
+/// All of one composition at once.
+fn opened(port: u16, id: str) -> Result<std.json.Value,(str,str)> needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
+    let me = "{\"compositionId\":${std.json.encode(id)}}"; let all: Vec<str> = []
+    for (key,name) in [("about","getComposition"),("media","getMedia"),("controls","listControls")] {
+        match ask(port,name,me)? { .Ok(x) => all.push("\"$key\":${x.encode()}"), .Err(e) => { return .Err(e) } }
+    }
+    .Ok(std.json.Value.parse("{${std.text.join(all,",")}}") ?? .Null)
+}
+
+/// Hears what changes in the library, whoever changes it.
+fn listen(port: u16, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) needs { std.sys.Net, std.sys.Clock, std.tasks.Tasks, Wake } {
+    while !closing.load(.SeqCst) {
+        try { hear(port,host,closing,came)? } catch { _ => () }
+        for _ in 0..10u64 { if closing.load(.SeqCst) { return }; std.sys.Clock.sleep(std.time.millis(100)) }
+    }
+}
+fn hear(port: u16, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Channel<Came>) needs { std.sys.Net, Wake } fails { std.sys.IoError } {
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f000001 }, port },.Some(std.os.Timespec { sec: 0, nsec: 500000000 }))?
+    defer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.send(fd,"GET /events HTTP/1.1\r\nHost: 127.0.0.1:$port\r\n\r\n")?
+    let got = std.bytes.Bytes.new()
+    while !closing.load(.SeqCst) {
+        if std.sys.Net.recv(fd,mut got)? == 0 { return }
+        loop {
+            let n = got.len(); let at = std.bytes.find_byte(got.view_of(),10,n,0); if at >= n { break }
+            let one = std.text.from_utf8_lossy(got.view_range(0,at)); got.consume(at+1)
+            if !one.starts_with("data: ") { continue }
+            let v = std.json.Value.parse(one[6..one.len()].clone()) ?? .Null
+            let _ = came.send(.Changed { id: automedia.library.string(v,"compositionId"), what: automedia.library.string(v,"type"), who: "" }); Wake.wake(host)
+        }
+    }
+}
+
+/// Makes the sound, away from the drawing.
+struct Tune { turn: u64, id: str, url: str }
+fn tuner(program: str, aside: str, here: str, library: str, host: u64, tunes: std.sync.Channel<Tune>, came: std.sync.Channel<Came>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, automedia.devtools.Pipe, Wake } {
+    loop {
+        let q = try { tunes.recv()? } catch { _ => return }
+        while tunes.try_recv() is .Ok(later) { q = later }
+        let pcm = try {
+            let dir = "$aside/automedia-window-${std.sys.Clock.wall().ns}"; std.sys.Fs.make_dir_all(dir)?; defer emptied(dir)
+            let path = automedia.player.sound(program,here,library,q.id,q.url,dir)?
+            if path == "" { Vec.new<i16>() } else { sixteen(std.sys.Fs.read(path)?) }
+        } catch { _ => Vec.new<i16>() }
+        let peaks = peaks_of(pcm); let _ = came.send(.Sound { turn: q.turn, pcm: move pcm, peaks }); Wake.wake(host)
+    }
+}
+fn emptied(dir: str) needs { std.sys.Fs } { for e in (try { std.sys.Fs.list(dir)? } catch { _ => return }) { let _ = try std.sys.Fs.remove("$dir/${e.name}") }; let _ = try std.sys.Fs.remove(dir) }
+/// The engine's WAV holds stereo floats after 44 bytes.
+fn sixteen(b: [u8]) -> Vec<i16> {
+    if b.len() < 44 { return [] }
+    let n = (b.len()-44)/4; let l = Vec.with_capacity<i16>(n)
+    for i in 0..n { l.push((std.num.clamp(std.f32.from_bits(std.bytes.load_u32_le(b,44+i*4)),-1.0,1.0)*32767.0).to_i16()) }
+    l
+}
+const PEAK: u64 = 480            // samples to a peak: a hundred of them make a second
+fn peaks_of(pcm: Vec<i16>) -> Vec<f32> {
+    let n = pcm.len()/2/PEAK; let l = Vec.with_capacity<f32>(n)
+    for i in 0..n { let most: i32 = 0; for j in 0..PEAK*2 { let x = pcm[i*PEAK*2+j].to_i32(); let y = if x < 0 { -x } else { x }; if y > most { most = y } }; l.push(most.to_f32()/32768.0) }
+    l
+}

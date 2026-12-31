@@ -1,0 +1,229 @@
+// The window: all it remembers, what a person can do in it, and what comes of that.
+namespace automedia.window
+
+// Commands. The base keeps 1 to 9 for itself.
+const PLAY: u32 = 10; const STEP_BACK: u32 = 11; const STEP_ON: u32 = 12; const START: u32 = 13; const END: u32 = 14; const REPEAT: u32 = 15; const CLOSER: u32 = 16; const WIDER: u32 = 17; const WHOLE: u32 = 18
+const SAY: u32 = 20; const APPROVE: u32 = 21; const EXPORT: u32 = 22; const VALUES: u32 = 23
+const TOOLS: u32 = 30; const LAYERS: u32 = 31; const LIBRARY: u32 = 32; const BEFORE: u32 = 33; const AFTER: u32 = 34
+const UNDO: u32 = 40; const REDO: u32 = 41
+const SEND: u32 = 50; const CANCEL: u32 = 51; const WORDS: u32 = 52
+// What only this window's own parts send.
+const TAPE: u32 = 100; const STAGE: u32 = 101; const OPEN: u32 = 102
+const M_TIME: u32 = 200; const M_VIEW: u32 = 201
+
+/// Something on the tape.
+struct Layer { id: str, kind: str, name: str, color: Option<u32> = .None, start: f64, long: f64, lane: u64 = 0, mute: bool = false }
+/// A marker: it names the part that begins there.
+struct Point { id: str, at: f64, name: str }
+struct Open { id: str, name: str = "", w: u64 = 16, h: u64 = 9, fps: u64 = 30, count: u64 = 1, seconds: f64 = 0.0, clear: bool = false, layers: Vec<Layer> = [], points: Vec<Point> = [], controls: Vec<std.json.Value> = [], seen: str = "" }
+/// One composition in the library.
+struct Row { id: str, name: str, w: u64, h: u64, fps: u64, seconds: f64 }
+@derive(Copy) struct Pull { x: f32, time: f64, line: bool = false, was: bool = false, moved: bool = false }
+/// What is being said, about the picture that was up: at a spot when one was clicked, from 0 to 1.
+struct Saying { text: auto.look.Text, at: Option<(f32,f32)> = .None, time: f64 = 0.0 }
+
+struct Auto {
+    place: str = ""                      // the address of the engine
+    trouble: str = ""
+    rows: Vec<Row> = []
+    ready: bool = false                  // the library is known
+    // the open one
+    open: Option<Open> = .None
+    turn: u64 = 0                        // counts what was opened
+    time: f64 = 0.0
+    play: bool = false
+    again: bool = true
+    moved: bool = false                  // the person went to another time: the sound follows
+    span: f64 = 15.0
+    picked: str = ""
+    over: Option<u64> = .None
+    pull: Option<Pull> = .None
+    saying: Option<Saying> = .None
+    // pictures
+    shown: ui.ImageId = ui.ImageId.none()
+    shown_at: Option<u64> = .None
+    small: Map<u64,ui.ImageId> = Map.new<u64,ui.ImageId>()
+    late: bool = false                   // the browsers don't keep up
+    peaks: Vec<f32> = []
+    // how it stands
+    tools: bool = false
+    all: bool = false
+    calls: Vec<Call> = []
+}
+
+fn whole(v: std.json.Value, key: str) -> u64 { automedia.library.num(v,key).round().to_u64() }
+fn Open.of(v: std.json.Value) -> Open {
+    let a = v.get("about") ?? .Null; let m = v.get("media") ?? .Null
+    let o = Open { id: automedia.library.string(a,"id"), name: automedia.library.string(a,"name"), w: std.num.max<u64>(1,whole(a,"width")), h: std.num.max<u64>(1,whole(a,"height")), fps: std.num.max<u64>(1,whole(a,"fps")), seconds: automedia.library.num(a,"durationSeconds"), clear: automedia.library.string(a,"background") == "transparent", seen: automedia.library.string(a,"updatedAt") }
+    o.count = std.num.clamp((o.seconds*o.fps.to_f64()).round(),1.0,864000.0).to_u64()
+    for t in rows_in(m,"tracks") {
+        let kind = automedia.library.string(t,"kind"); let name = automedia.library.string(t,"name"); if name == "" { name = automedia.library.string(t,"asset") }
+        o.layers.push(Layer { id: automedia.library.string(t,"id"), kind, name, color: auto.look.rgb(automedia.library.string(t,"color")), start: automedia.library.num(t,"start"), long: automedia.library.num(t,"duration"), lane: automedia.library.num(t,"lane").to_u64(), mute: automedia.library.flag(t,"mute") })
+    }
+    o.layers.sort_by { a, b => if a.lane != b.lane { if a.lane < b.lane { .Less } else { .Greater } } else if a.start < b.start { .Less } else if a.start > b.start { .Greater } else { .Equal } }
+    for p in rows_in(m,"markers") { o.points.push(Point { id: automedia.library.string(p,"id"), at: automedia.library.num(p,"timeSeconds"), name: automedia.library.string(p,"label") }) }
+    o.points.sort_by { a, b => if a.at < b.at { .Less } else if a.at > b.at { .Greater } else { .Equal } }
+    o.controls = rows_in(v.get("controls") ?? .Null,"controls"); o
+}
+fn rows_in(v: std.json.Value, key: str) -> Vec<std.json.Value> { let l: Vec<std.json.Value> = []; if (v.get(key) ?? .Null) is .List { items } { for x in items.view_of() { l.push(x.clone()) } }; l }
+fn is_still(o: Open) -> bool { o.count < 2 }
+
+fn Auto.at(t: Auto) -> u64 { if t.open is .Some(o) { std.num.min<u64>((t.time*o.fps.to_f64()+0.001).floor().to_u64(),o.count-1) } else { 0 } }
+fn Auto.nth(t: Auto) -> Option<u64> { let .Some(o) = t.open else { return .None }; for i in 0..t.rows.len() { if t.rows[i].id == o.id { return .Some(i) } }; .None }
+fn Auto.call(mut t: Auto, tag: str, name: str, input: str) { t.calls.push(Call { tag: tag.clone(), name: name.clone(), input: input.clone() }) }
+fn Auto.to(mut t: Auto, id: str) { t.play = false; t.call("open","#open",id) }
+
+/// A composition came in: the first time, or as someone changed it.
+fn Auto.take(mut t: Auto, move o: Open) {
+    let same = if t.open is .Some(x) { x.id == o.id } else { false }
+    if !same { t.time = 0.0; t.picked = ""; t.saying = .None; t.span = std.num.clamp(o.seconds*1.1,2.0,16.0) }
+    t.time = std.num.min<f64>(t.time,(o.count-1).to_f64()/o.fps.to_f64()); t.turn += 1; t.open = .Some(o)
+}
+
+impl auto.look.Tool for Auto {
+    fn commands(t: Auto) -> Vec<auto.look.Command> {
+        let none = t.open is .None; let still = if t.open is .Some(o) { is_still(o) } else { true }; let at = t.nth() ?? 0
+        [
+            auto.look.Command { id: PLAY, name: if t.play { "Pause" } else { "Play" }, key: "Space", icon: if t.play { auto.look.icon.PAUSE } else { auto.look.icon.PLAY }, group: "Time", off: still }
+            auto.look.Command { id: STEP_BACK, name: "One picture back", key: "←", icon: auto.look.icon.LEFT, group: "Time", off: still }
+            auto.look.Command { id: STEP_ON, name: "One picture on", key: "→", icon: auto.look.icon.RIGHT, group: "Time", off: still }
+            auto.look.Command { id: START, name: "To the start", key: "Home", group: "Time", off: still }
+            auto.look.Command { id: END, name: "To the end", key: "End", group: "Time", off: still }
+            auto.look.Command { id: REPEAT, name: "Repeat", key: "R", tip: "Start over at the end", icon: auto.look.icon.TURN, group: "Time", on: t.again, off: still }
+            auto.look.Command { id: CLOSER, name: "Look closer at time", key: "+", also: "=", group: "Time", off: still }
+            auto.look.Command { id: WIDER, name: "See more time", key: "-", group: "Time", off: still }
+            auto.look.Command { id: LAYERS, name: "All layers", key: "L", tip: "Each layer on a row of its own", icon: auto.look.icon.VERSIONS, group: "Time", on: t.all, off: still }
+            auto.look.Command { id: SAY, name: "Say what to change", key: "S", tip: "Your agent gets it, with the picture and the time", icon: auto.look.icon.WRITE, group: "Composition", off: none, on: t.saying is .Some(_) }
+            auto.look.Command { id: APPROVE, name: "Approve", key: "A", tip: "It is good as it is. Your agent is told", icon: auto.look.icon.APPROVE, group: "Composition", off: none }
+            auto.look.Command { id: EXPORT, name: "Export", key: "Ctrl E", tip: "Make a file of it", icon: auto.look.icon.FOLDER, group: "Composition", off: none }
+            auto.look.Command { id: VALUES, name: "Values", key: "V", tip: "Size, length and what the composition lets you change", icon: auto.look.icon.FACTS, group: "Composition", off: none }
+            auto.look.Command { id: LIBRARY, name: "All compositions", key: "Backspace", icon: auto.look.icon.GRID, group: "Go to" }
+            auto.look.Command { id: BEFORE, name: "Previous composition", key: "Ctrl ←", icon: auto.look.icon.LEFT, group: "Go to", off: none || at == 0 }
+            auto.look.Command { id: AFTER, name: "Next composition", key: "Ctrl →", icon: auto.look.icon.RIGHT, group: "Go to", off: none || at+1 >= t.rows.len() }
+            auto.look.Command { id: TOOLS, name: if t.tools { "Fewer tools" } else { "More tools" }, key: "M", icon: auto.look.icon.TOOLS, group: "View", on: t.tools }
+            auto.look.Command { id: UNDO, name: "Undo", key: "Ctrl Z", icon: auto.look.icon.UNDO, group: "Edit", off: true }
+            auto.look.Command { id: REDO, name: "Redo", key: "Ctrl Shift Z", icon: auto.look.icon.REDO, group: "Edit", off: true }
+        ]
+    }
+    fn bar(t: Auto, k: auto.look.Look) -> auto.look.Bar {
+        let _ = k; let b = auto.look.Bar { mark: auto.look.icon.MARK_AUTOMEDIA, color: auto.look.color.tool("automedia"), undo: UNDO, redo: REDO, before: BEFORE, after: AFTER, things: "Compositions" }
+        if t.open is .Some(o) { b.name = o.name.clone(); b.detail = if is_still(o) { "${o.w} × ${o.h}" } else { length_of(o.seconds) } }
+        b
+    }
+    fn draw(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
+        v.col("all",ui.Box { h: .Fill }) { mut v =>
+            t.stage(k,mut v,k.w,k.h-auto.look.size.BAR-t.tape_tall())
+            t.tape(k,mut v,k.w)
+        }
+    }
+    fn ask(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) { let _ = t; let _ = k; let _ = v }
+    fn on(mut t: Auto, mut k: auto.look.Look, move d: auto.look.Do) {
+        match move d {
+            .Run { id } => t.run(mut k,id)
+            .Touch { id: TAPE, touch } => t.taped(mut k,touch)
+            .Touch { id: STAGE, touch } => t.staged(mut k,touch)
+            .Nth { id: OPEN, n } => if n < t.rows.len() { let id = t.rows[n].id.clone(); t.to(id) }
+            .Edit { id: WORDS, edit } => if t.saying is .Some(s) { let q = s.clone(); let done = q.text.edit(mut k,WORDS,edit); t.saying = .Some(q); if done { t.run(mut k,SEND) } }
+            .Back => t.saying = .None
+            _ => ()
+        }
+    }
+    fn menu(t: Auto, k: auto.look.Look, which: u32) -> Vec<auto.look.Item> {
+        let _ = t
+        match which {
+            auto.look.MENU => [k.item(auto.look.SEARCH), auto.look.line(), k.item(SAY), k.item(APPROVE), k.item(EXPORT), k.item(VALUES), auto.look.line(), auto.look.Item { name: "Time", sub: M_TIME }, auto.look.Item { name: "View", sub: M_VIEW }, auto.look.line(), k.item(UNDO), k.item(REDO), auto.look.line(), k.item(LIBRARY), k.item(BEFORE), k.item(AFTER)]
+            M_TIME => [k.item(PLAY), k.item(STEP_BACK), k.item(STEP_ON), k.item(START), k.item(END), k.item(REPEAT), auto.look.line(), k.item(CLOSER), k.item(WIDER)]
+            M_VIEW => [k.item(TOOLS), k.item(LAYERS), k.item(auto.look.FULL)]
+            _ => []
+        }
+    }
+    fn find(t: Auto, words: str) -> Vec<auto.look.Found> {
+        let l: Vec<auto.look.Found> = []
+        for i in 0..t.rows.len() { if auto.look.says("${t.rows[i].name} ${t.rows[i].id}",words) { l.push(auto.look.Found { id: OPEN, n: i, name: t.rows[i].name.clone(), detail: length_of(t.rows[i].seconds) }) } }
+        l
+    }
+}
+
+fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
+    let .Some(o) = t.open else { return }
+    match id {
+        PLAY => { t.play = !t.play; if t.play && !t.again && t.at()+1 >= o.count { t.time = 0.0 }; t.moved = true; k.hush() }
+        STEP_BACK | STEP_ON => { t.play = false; let i = t.at(); let n = if id == STEP_ON { if i+1 < o.count { i+1 } else if t.again { 0 } else { i } } else if i > 0 { i-1 } else if t.again { o.count-1 } else { 0 }; t.go(n.to_f64()/o.fps.to_f64()) }
+        START => t.go(0.0)
+        END => t.go(o.seconds)
+        REPEAT => t.again = !t.again
+        CLOSER => t.closer(0.7)
+        WIDER => t.closer(1.4)
+        LAYERS => t.all = !t.all
+        TOOLS => t.tools = !t.tools
+        SAY => if t.saying is .Some(_) { t.saying = .None } else { t.play = false; t.saying = .Some(Saying { text: auto.look.Text.of(""), time: t.time }); k.focus_on(auto.look.ask_words(asked(),"ask")) }
+        CANCEL => t.saying = .None
+        BEFORE | AFTER => if t.nth() is .Some(i) { let j = if id == AFTER { i+1 } else if i > 0 { i-1 } else { 0 }; if j < t.rows.len() { let to = t.rows[j].id.clone(); t.to(to) } }
+        _ => ()
+    }
+}
+fn asked() -> ui.Id { auto.look.id("all").child("stage").child("ask at") }
+
+// ---- the picture
+/// Where the whole picture stands in a room of `w` by `h`: as big as fits. A small one grows to twice its size at most.
+fn fit(o: Open, w: f32, h: f32) -> (f32,f32,f32,f32) {
+    let a = o.w.to_f32(); let b = o.h.to_f32(); let q = std.num.min<f32>(2.0,std.num.min<f32>(w/a,h/b)); let x = std.f32.round(a*q); let y = std.f32.round(b*q)
+    (std.f32.round((w-x)*0.5),std.f32.round((h-y)*0.5),x,y)
+}
+/// How big the browsers draw it, so that a point of the picture is a point of the screen. Never more than there is.
+fn Auto.sharp(t: Auto, k: auto.look.Look) -> f64 {
+    let .Some(o) = t.open else { return 1.0 }; let (_,_,w,_) = fit(o,k.w,k.h-auto.look.size.BAR-t.tape_tall()); std.num.min<f64>(1.0,(w*k.scale).to_f64()/o.w.to_f64())
+}
+fn Auto.stage(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32, h: f32) {
+    let st = v.style(ui.Style { bg: .Some(auto.look.color.work()), clip_children: true })
+    v.stack("stage",ui.Box { w: .Fixed(w), h: .Fixed(h), style: st }) { mut v =>
+        let .Some(o) = t.open else {
+            v.col("none",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => auto.look.words(mut v,"t",if t.trouble != "" { t.trouble.clone() } else { "Opening…" },auto.look.type.HINT,auto.look.color.soft()) }
+            return
+        }
+        let (x,y,a,b) = fit(o,w,h)
+        if !t.shown.is_none() { auto.look.at(mut v,"picture",x,y) { mut v => v.image("i",ui.Size { w: a, h: b },t.shown) } }
+        else { v.col("wait",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => auto.look.words(mut v,"t",if t.trouble != "" { t.trouble.clone() } else { "Drawing the first picture…" },auto.look.type.HINT,auto.look.color.soft()) } }
+        auto.look.touched(mut v,k,STAGE)
+        auto.look.back(mut v,k,"back",LIBRARY,"All compositions")
+        v.row("right",ui.Box { h: .Hug, justify: .End, pad: ui.Insets { top: auto.look.gap.EDGE } }) { mut v => v.col("tools",ui.Box { w: .Hug, h: .Hug, gap: auto.look.gap.EDGE, align: .End }) { mut v =>
+            auto.look.edge(mut v,k,"more",.Right,[[auto.look.Handle { id: TOOLS, on: t.tools, sub: if t.tools { "" } else { "Values, layers, repeat" } }]])
+            if t.tools {
+                let l: Vec<auto.look.Handle> = [auto.look.Handle { id: VALUES, sub: "${o.w} × ${o.h}" }]
+                if !is_still(o) { l.push(auto.look.Handle { id: LAYERS, on: t.all, sub: if o.layers.len() == 1 { "1 layer" } else { "${o.layers.len()} layers" } }); l.push(auto.look.Handle { id: REPEAT, on: t.again, sub: if t.again { "On" } else { "Off" } }) }
+                auto.look.edge(mut v,k,"all",.Right,[l,[auto.look.Handle { id: EXPORT, sub: "Video, GIF, picture" }]])
+            }
+        } }
+        if t.saying is .Some(s) {
+            let q = auto.look.Ask { id: WORDS, text: s.text.clone(), hint: "What should change?", ways: [], under: if s.at is .Some(_) { "About this spot at ${clock_of(s.time)}" } else if is_still(o) { "About the whole picture" } else { "At ${clock_of(s.time)}. Click a spot to point at it" }, send: SEND, cancel: CANCEL }
+            let tall = auto.look.ask_tall(mut v,q); let (px,py) = s.at ?? (0.5,0.5); let sx = x+a*px; let sy = y+b*py
+            if s.at is .Some(_) { auto.look.at(mut v,"spot",sx-9.0,sy-9.0) { mut v => auto.look.chip(mut v,"n",1) } }
+            auto.look.at(mut v,"ask at",std.num.clamp(sx+16.0,8.0,w-auto.look.size.NOTE-60.0),std.num.clamp(sy-20.0,52.0,h-tall-12.0)) { mut v => auto.look.ask(mut v,k,"ask",q) }
+        } else {
+            auto.look.dock(mut v,k,if t.trouble != "" { "" } else if t.late { "Drawing ahead…" } else if t.play { "" } else { "Click what you want changed" }) { mut v =>
+                auto.look.answer(mut v,k,"say",auto.look.icon.WRITE,"Say what to change",.Mark,auto.look.does(k,SAY))
+                auto.look.answer(mut v,k,"approve",auto.look.icon.APPROVE,"Approve",.Plain,auto.look.does(k,APPROVE))
+            }
+        }
+    }
+}
+/// A click on the picture says: this, here.
+fn Auto.staged(mut t: Auto, mut k: auto.look.Look, q: auto.look.Touch) {
+    let .Some(o) = t.open else { return }
+    if !(q.hand is .Down) || q.right || q.middle { return }
+    let (x,y,a,b) = fit(o,q.w,q.h); if q.x < x || q.y < y || q.x > x+a || q.y > y+b { return }
+    let was = if t.saying is .Some(s) { s.text.clone() } else { auto.look.Text.of("") }
+    t.play = false; t.saying = .Some(Saying { text: was, at: .Some(((q.x-x)/a,(q.y-y)/b)), time: t.time }); k.focus_on(auto.look.ask_words(asked(),"ask"))
+}
+
+// ---- tests
+fn tried() -> Auto {
+    let t = Auto {}; t.rows = [Row { id: "a", name: "One", w: 16, h: 9, fps: 10, seconds: 2.0 },Row { id: "b", name: "Two", w: 16, h: 9, fps: 10, seconds: 2.0 },Row { id: "c", name: "Three", w: 16, h: 9, fps: 10, seconds: 2.0 }]
+    t.take(Open { id: "b", name: "Two", w: 1600, h: 900, fps: 10, count: 20, seconds: 2.0, layers: [Layer { id: "x", kind: "block", name: "Main", start: 0.0, long: 2.0 }] }); t
+}
+test "every command has its place and its key" { assert auto.look.faults(tried()) == [] }
+test "steps go picture by picture, and round the end only while it repeats" {
+    let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }
+    t.run(mut k,STEP_ON); assert t.at() == 1; t.run(mut k,START); t.run(mut k,STEP_BACK); assert t.at() == 19
+    t.again = false; t.run(mut k,STEP_ON); assert t.at() == 19
+}
