@@ -1,0 +1,210 @@
+// What a person says about a composition from the window, and what agents answer. The words and states are those of the
+// other Auto tools, so an agent that knows one knows them all. command/REMARKS.md has the rules.
+namespace automedia.library
+
+@derive(std.Json)
+pub struct Answer { by: str, at: str, text: str }
+
+@derive(std.Json)
+pub struct Remark {
+    id: str
+    createdAt: str
+    updatedAt: str
+    state: str = "waiting"
+    text: str = ""
+    view: std.json.Value
+    marks: Vec<std.json.Value>
+    picks: Vec<std.json.Value>
+    picture: Option<bool>
+    takenBy: Option<str>
+    takenAt: Option<str>
+    answers: Vec<Answer>
+}
+/// The person's verdict, on the composition as it was at `seen`.
+@derive(std.Json)
+struct Review { verdict: str, at: str, seen: str }
+
+const PERSON: str = "person"
+const KEEPS: i64 = 1800                  // seconds an agent keeps what it took
+
+fn missing(message: str) -> automedia.engine.Failed { automedia.engine.Failed { code: "not_found", message: message.clone() } }
+fn conflict(message: str) -> automedia.engine.Failed { automedia.engine.Failed { code: "conflict", message: message.clone() } }
+fn wrong(message: str) -> automedia.engine.Failed { automedia.engine.Failed { code: "invalid_input", message: message.clone() } }
+
+/// Fields that aren't there are left out, not null.
+fn encoded(r: Remark) -> str { std.json.encode(r).replace(",\"picture\":null","").replace(",\"takenBy\":null","").replace(",\"takenAt\":null","") }
+fn store_remark(root: str, id: str, r: Remark) needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed } {
+    std.sys.Fs.make_dir_all(safe(root,"$id/.remarks")?)?
+    std.sys.Fs.write_durable(safe(root,"$id/.remarks/${r.id}.json")?,"${encoded(r)}\n",.Ordered)?
+}
+/// Oldest first. A file that can't be read is left alone. An agent that hasn't been heard for half an hour loses what it took.
+fn remarks_of(mut store: Store, id: str) -> Vec<Remark> needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, automedia.engine.Failed } {
+    let l: Vec<Remark> = []; let folder = safe(store.root,"$id/.remarks")?
+    if !std.sys.Fs.exists(folder)? { return l }
+    let old = date(std.sys.Clock.wall().ns-KEEPS*1000000000)
+    for f in std.sys.Fs.list(folder)? {
+        if !f.name.ends_with(".json") { continue }
+        let r = std.json.decode<Remark>(std.sys.Fs.read_text("$folder/${f.name}") ?? "") ?? { continue }
+        if "${r.id}.json" != f.name { continue }
+        if r.takenBy is .Some(by) {
+            let last = store.holders.get_cloned(by) ?? (r.takenAt.clone() ?? "")
+            if last < old { r.takenBy = .None; r.takenAt = .None; store_remark(store.root,id,r)?; store.news += 1 }
+        }
+        l.push(r)
+    }
+    l.sort_by { a, b => if a.createdAt < b.createdAt { .Less } else if a.createdAt > b.createdAt { .Greater } else if a.id < b.id { .Less } else { .Greater } }
+    l
+}
+/// The person approved it, and nothing was changed since.
+fn approved(root: str, doc: Composition) -> bool needs { std.sys.Fs } {
+    let r = std.json.decode<Review>(std.sys.Fs.read_text("$root/${doc.id}/.review.json") ?? "") ?? { return false }
+    r.verdict == "ready" && r.seen == doc.updatedAt
+}
+fn uuid() -> str needs { std.sys.Random } fails { std.os.Errno } {
+    let b = std.sys.Random.bytes(16)?; b[6] = b[6]&15|64; b[8] = b[8]&63|128; let h = std.enc.hex_str(b)
+    "${h[0..8]}-${h[8..12]}-${h[12..16]}-${h[16..20]}-${h[20..32]}"
+}
+fn cut_to(s: str, n: u64) -> str fails { automedia.engine.Failed } { if s.len() > n { fail wrong("the text is longer than $n bytes") }; s.clone() }
+
+/// The composition a remark belongs to.
+fn holder_of(mut store: Store, remark: str) -> (str,Remark) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, automedia.engine.Failed } {
+    if remark.len() == 36 && !remark.contains("/") {
+        for id in order(store.root)?.ids { if std.sys.Fs.exists("${store.root}/$id/.remarks/$remark.json")? { for r in remarks_of(mut store,id)? { if r.id == remark { return (id.clone(),r.clone()) } } } }
+    }
+    fail missing("remark $remark does not exist")
+}
+
+/// What agents can do: remarkList, remarkWait, remarkShow and remarkAnswer.
+fn remark_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { std.sys.Fs, std.sys.Clock }
+    fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
+    let root = store.root.clone(); let only = req.str_or("compositionId","")?
+    let ids: Vec<str> = if only == "" { order(root)?.ids } else { let _ = get(root,only)?; [only.clone()] }
+    if name == "remarkList" {
+        let state = req.str_or("state","waiting")?; let rows: Vec<str> = []
+        for id in ids {
+            let doc = get(root,id) ?? { continue }
+            for r in remarks_of(mut store,id)? {
+                if state != "all" && r.state != state { continue }
+                let taken = if r.takenBy is .Some(by) { ",\"takenBy\":${std.json.encode(by)}" } else { "" }
+                rows.push("{\"id\":\"${r.id}\",\"composition\":{\"id\":\"$id\",\"name\":${std.json.encode(doc.name)}},\"state\":\"${r.state}\",\"createdAt\":\"${r.createdAt}\",\"text\":${std.json.encode(r.text)},\"view\":${r.view.encode()},\"marks\":${r.marks.len()},\"answers\":${r.answers.len()}$taken}")
+            }
+        }
+        return "{\"remarks\":[${std.text.join(rows,",")}]}"
+    }
+    let who = req.field("holder")?.as_str()?.trim().clone(); if who == "" || who == PERSON { fail wrong("holder is your own name, as in claim_composition") }
+    store.holders.insert(who.clone(),now())
+    if name == "remarkWait" {
+        let first: Option<(str,Remark)> = .None; let at = ""
+        for id in ids { for r in remarks_of(mut store,id)? { if r.state == "waiting" && r.takenBy is .None && (at == "" || r.createdAt < at) { at = r.createdAt.clone(); first = .Some((id.clone(),r.clone())) } } }
+        if first is .Some((id,r)) { return shown(mut store,id,r,who)? }
+        if only != "" { if approved(root,get(root,only)?) { return "{\"approved\":true}" } }
+        return "{}"
+    }
+    let (id,r) = holder_of(mut store,req.field("remark")?.as_str()?)?
+    if name == "remarkShow" { return shown(mut store,id,r,who)? }
+    if name != "remarkAnswer" { fail missing("unknown operation $name") }
+    if r.answers.len() >= 100 { fail wrong("the remark already has 100 answers") }
+    let text = cut_to(req.field("text")?.as_str()?.trim().clone(),4000)?; if text == "" { fail wrong("text is empty") }
+    let at = now(); r.answers.push(Answer { by: who.clone(), at: at.clone(), text }); r.updatedAt = at
+    r.state = if req.bool_or("done",false)? { "done" } else { "answered" }; r.takenBy = .None; r.takenAt = .None
+    store_remark(root,id,r)?; store.news += 1
+    record(mut store,id,"answer_remark","{\"remark\":\"${r.id}\",\"by\":${std.json.encode(who)}}")?
+    "{\"id\":\"${r.id}\",\"state\":\"${r.state}\"}"
+}
+/// All of one remark, with its picture. A free one is taken for who asks.
+fn shown(mut store: Store, id: str, r: Remark, who: str) -> str needs { std.sys.Fs, std.sys.Clock }
+    fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
+    let q = r.clone(); let doc = get(store.root,id)?
+    if q.state == "waiting" && q.takenBy is .None { q.takenBy = .Some(who.clone()); q.takenAt = .Some(now()); store_remark(store.root,id,q)?; store.news += 1; announce(mut store,id,"remark","{\"remark\":\"${q.id}\"}") }
+    let picture = "${store.root}/$id/.remarks/${q.id}.png"; if (q.picture ?? false) && std.sys.Fs.exists(picture)? { store.picture = picture }
+    let body = encoded(q); let next = "Make the change, then call remark_answer with this remark and what you did. Marks are in percent of the picture, across then down."
+    "{\"remark\":${body[0..body.len()-1]},\"composition\":{\"id\":\"$id\",\"name\":${std.json.encode(doc.name)}},\"next\":${std.json.encode(next)}}}"
+}
+
+/// What the window does for the person. Not offered to agents; it can change with any version.
+fn window_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed, std.os.Errno } {
+    let root = store.root.clone()
+    if name == "windowLibrary" {
+        let rows: Vec<str> = []
+        for id in order(root)?.ids {
+            let doc = try { load_document(root,id)? } catch { _ => continue }; let row = std.json.encode(doc)
+            let waiting = 0u64; let answered = 0u64; for r in remarks_of(mut store,id)? { if r.state == "waiting" { waiting += 1 } else if r.state == "answered" { answered += 1 } }
+            rows.push("${row[0..row.len()-1]},\"lease\":${std.json.encode(lease(store,id))},\"approved\":${approved(root,doc)},\"waiting\":$waiting,\"answered\":$answered}")
+        }
+        return "{\"folder\":${std.json.encode(root)},\"compositions\":[${std.text.join(rows,",")}]}"
+    }
+    let id = req.field("compositionId")?.as_str()?
+    if name == "windowPutBack" {
+        if !valid(id) || std.sys.Fs.exists(safe(root,id)?)? { fail conflict("$id is there") }
+        let found = ""; let trash = "$root/.trash"
+        if std.sys.Fs.exists(trash)? { for f in std.sys.Fs.list(trash)? { if f.kind is .Dir && f.name.starts_with("$id-") && f.name > found { found = f.name.clone() } } }
+        if found == "" { fail missing("$id is not in the trash") }
+        std.sys.Fs.rename("$trash/$found",safe(root,id)?)?
+        let ids: Vec<str> = []; for x in order(root)?.ids { if x != id { ids.push(x.clone()) } }
+        ids.insert(std.num.min<u64>(req.u64_or("index",0)?,ids.len()),id.clone()) ?? ()
+        let edit = begin(root)?; stage(mut edit,".order.json",std.json.encode_pretty(Order { ids }))?; commit(edit)?
+        announce(mut store,id,"create_composition","{}"); return std.json.encode(get(root,id)?)
+    }
+    let doc = load_document(root,id)?
+    if name == "windowRemarks" {
+        let rows: Vec<str> = []; for r in remarks_of(mut store,id)? { rows.push(encoded(r)) }
+        return "{\"remarks\":[${std.text.join(rows,",")}],\"folder\":${std.json.encode("$root/$id")},\"approved\":${approved(root,doc)},\"lease\":${std.json.encode(lease(store,id))}}"
+    }
+    if name == "windowApprove" {
+        let yes = req.str_or("verdict","ready")? == "ready"; let closed: Vec<str> = []
+        if yes {
+            if req.str_or("seen",doc.updatedAt)? != doc.updatedAt { fail conflict("It changed since you looked. Look again, then approve it.") }
+            std.sys.Fs.write_durable(safe(root,"$id/.review.json")?,"${std.json.encode(Review { verdict: "ready", at: now(), seen: doc.updatedAt.clone() })}\n",.Ordered)?
+            for x in remarks_of(mut store,id)? {
+                if x.state == "done" { continue }
+                let r = x.clone()
+                let was = encoded(r); r.state = "done"; r.takenBy = .None; r.takenAt = .None; r.updatedAt = now(); store_remark(root,id,r)?
+                closed.push("{\"to\":$was,\"was\":\"${r.updatedAt}\"}")
+            }
+        } else { let f = safe(root,"$id/.review.json")?; if std.sys.Fs.exists(f)? { std.sys.Fs.remove(f)? } }
+        store.news += 1; record(mut store,id,if yes { "approve" } else { "take_back_approval" },"{\"by\":\"person\"}")?
+        return "{\"approved\":$yes,\"closed\":[${std.text.join(closed,",")}]}"
+    }
+    if name != "windowRemark" { fail missing("unknown operation $name") }
+    let act = req.field("act")?.as_str()?; let file = ""
+    if act == "make" {
+        let at = now(); let r = Remark { id: uuid()?, createdAt: at.clone(), updatedAt: at, text: cut_to(req.str_or("text","")?.trim().clone(),4000)?, view: value(req,"view")?, marks: values(req,"marks")?, picks: values(req,"picks")?, picture: .None, takenBy: .None, takenAt: .None, answers: [] }
+        if r.text == "" && r.marks.len() == 0 { fail wrong("say something, or mark something") }
+        if r.marks.len() > 60 || r.picks.len() > 60 { fail wrong("too many marks") }
+        file = req.str_or("picture","")?
+        if file != "" {
+            let png = std.sys.Fs.read(file)?; if png.len() < 8 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G' || png.len() > 67108864 { fail wrong("the picture is not a PNG") }
+            std.sys.Fs.make_dir_all(safe(root,"$id/.remarks")?)?; std.sys.Fs.write_atomic(safe(root,"$id/.remarks/${r.id}.png")?,png)?; r.picture = .Some(true)
+        }
+        return spoken(mut store,id,r)?
+    }
+    if act == "restore" {
+        let to = req.field("to")?.decode<Remark>()?; let (at,r) = holder_of(mut store,to.id)?
+        if at != id || r.updatedAt != req.field("was")?.as_str()? { fail conflict("Something else happened to this remark since") }
+        return spoken(mut store,id,to)?
+    }
+    let remark = req.field("remark")?.as_str()?
+    if act == "put back" {
+        if remark.len() != 36 || remark.contains("/") || !std.sys.Fs.exists("$root/$id/.remarks/$remark.gone")? { fail missing("remark $remark is not there") }
+        std.sys.Fs.rename("$root/$id/.remarks/$remark.gone","$root/$id/.remarks/$remark.json")?; let (_,r) = holder_of(mut store,remark)?; return spoken(mut store,id,r)?
+    }
+    let (at,r) = holder_of(mut store,remark)?; if at != id { fail missing("remark $remark is of another composition") }
+    match act {
+        // it stays beside the others under another name, so that it can be put back
+        "delete" => { std.sys.Fs.rename("$root/$id/.remarks/$remark.json","$root/$id/.remarks/$remark.gone")?; store.news += 1; announce(mut store,id,"remark","{\"remark\":\"$remark\"}"); return "{\"remark\":${encoded(r)}}" }
+        "write back" => {
+            let text = cut_to(req.field("text")?.as_str()?.trim().clone(),4000)?; if text == "" { fail wrong("text is empty") }; if r.answers.len() >= 100 { fail wrong("the remark is full") }
+            r.answers.push(Answer { by: PERSON, at: now(), text }); r.state = "waiting"
+        }
+        "done" => { r.state = "done"; r.takenBy = .None; r.takenAt = .None }
+        "reopen" => { r.state = "waiting"; r.takenBy = .None; r.takenAt = .None }
+        _ => fail wrong("unknown act $act")
+    }
+    r.updatedAt = now(); spoken(mut store,id,r)?
+}
+fn spoken(mut store: Store, id: str, r: Remark) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
+    store_remark(store.root,id,r)?; store.news += 1; announce(mut store,id,"remark","{\"remark\":\"${r.id}\"}"); "{\"remark\":${encoded(r)}}"
+}
+fn value(req: std.json.Cursor, key: str) -> std.json.Value fails { std.json.Bad } { if req.get_field(key)? is .Some(v) { v.decode<std.json.Value>()? } else { .Null } }
+fn values(req: std.json.Cursor, key: str) -> Vec<std.json.Value> fails { std.json.Bad } { if req.get_field(key)? is .Some(v) { v.decode<Vec<std.json.Value>>()? } else { [] } }

@@ -1,14 +1,16 @@
 // Chromium reserves descriptors 3 and 4 for DevTools. Process.spawn_io
 // exposes only the three standard streams. Keep all protocol logic in Blood.
 #define _GNU_SOURCE
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
 #include <bcrypt.h>
-typedef struct {
+typedef struct Pipe {
   HANDLE process, in, out, ready;
+  struct Pipe *next;
 } Pipe;
 #else
 #include <errno.h>
@@ -20,9 +22,10 @@ typedef struct {
 #include <sys/wait.h>
 #include <unistd.h>
 extern char **environ;
-typedef struct {
+typedef struct Pipe {
   pid_t process;
   int in, out;
+  struct Pipe *next;
 } Pipe;
 #endif
 
@@ -84,6 +87,36 @@ static int response_pipe(Pipe *p, HANDLE *output, SECURITY_ATTRIBUTES *sa) {
 }
 #endif
 
+// Every browser that runs, so that a program that closes needn't wait for one
+// that is busy or silent.
+static Pipe *live;
+static atomic_flag busy = ATOMIC_FLAG_INIT;
+static int stopped;
+static void lock(void) {
+  while (atomic_flag_test_and_set(&busy)) {
+  }
+}
+static void unlock(void) { atomic_flag_clear(&busy); }
+static Pipe *opened(Pipe *p);
+
+static void end(Pipe *p) {
+#ifdef _WIN32
+  TerminateProcess(p->process, 1);
+#else
+  kill(p->process, SIGKILL);
+#endif
+}
+
+// Ends them all at once, and lets no more begin. Whoever reads from one is
+// told that it closed, and still has to close its handle.
+void am_pipe_stop(void) {
+  lock();
+  stopped = 1;
+  for (Pipe *p = live; p; p = p->next)
+    end(p);
+  unlock();
+}
+
 Pipe *am_pipe_open(const char *path, size_t n) {
   if (!n || n > 32767 || memchr(path, 0, n))
     return NULL;
@@ -139,7 +172,7 @@ Pipe *am_pipe_open(const char *path, size_t n) {
   p->process = pi.hProcess;
   CloseHandle(input);
   CloseHandle(output);
-  return p;
+  return opened(p);
 fail:
   if (input)
     CloseHandle(input);
@@ -178,7 +211,7 @@ fail:
         p->in = p->out = pair[0];
         struct timeval timeout = {60, 0};
         setsockopt(p->in, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
-        return p;
+        return opened(p);
       }
       posix_spawn_file_actions_destroy(&a);
     }
@@ -189,6 +222,16 @@ fail:
 #endif
   free(p);
   return NULL;
+}
+
+static Pipe *opened(Pipe *p) {
+  lock();
+  p->next = live;
+  live = p;
+  if (stopped)
+    end(p);
+  unlock();
+  return p;
 }
 
 int32_t am_pipe_write(Pipe *p, const char *data, size_t size) {
@@ -252,6 +295,13 @@ uint64_t am_pipe_read(Pipe *p, char *data, size_t size, uint32_t wait_ms) {
 }
 
 void am_pipe_close(Pipe *p) {
+  lock();
+  for (Pipe **at = &live; *at; at = &(*at)->next)
+    if (*at == p) {
+      *at = p->next;
+      break;
+    }
+  unlock();
 #ifdef _WIN32
   CloseHandle(p->in);
   CloseHandle(p->out);

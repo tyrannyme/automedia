@@ -1,0 +1,110 @@
+[
+  {
+    "name": "remark_list",
+    "description": "List what the person said about compositions in the window. Takes none of it.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "compositionId": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "answered",
+            "done",
+            "all"
+          ],
+          "description": "waiting when left out."
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "remark_wait",
+    "description": "Wait for the next thing the person says, and take it. Answers with the remark and a picture of what they saw, with approved when the composition you name is approved, or with nothing when the time is over: then call it again.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "holder": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Your own name, the same as in claim_composition."
+        },
+        "compositionId": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "waitSeconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300,
+          "description": "45 when left out."
+        }
+      },
+      "required": [
+        "holder"
+      ]
+    }
+  },
+  {
+    "name": "remark_show",
+    "description": "Show one remark with its picture and answers. Takes it if nobody has it.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "remark": {
+          "type": "string",
+          "description": "The remark's id."
+        },
+        "holder": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Your own name, the same as in claim_composition."
+        }
+      },
+      "required": [
+        "remark",
+        "holder"
+      ]
+    }
+  },
+  {
+    "name": "remark_answer",
+    "description": "Tell the person what you did about a remark, or ask them back. With done there is nothing for them to look at.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "remark": {
+          "type": "string",
+          "description": "The remark's id."
+        },
+        "holder": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Your own name, the same as in claim_composition."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "done": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "remark",
+        "holder",
+        "text"
+      ]
+    }
+  }
+]

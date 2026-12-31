@@ -8,6 +8,8 @@ pub shareable extern service Pipe {
     fn write(h: Handle, data: [u8]) -> i32 = "am_pipe_write"
     fn read(h: Handle, mut data: [u8], timeout: u32) -> u64 = "am_pipe_read"
     fn close(h: Handle) = "am_pipe_close"
+    /// Ends every browser this program runs, and lets no more begin: for a program that closes.
+    fn stop() = "am_pipe_stop"
 }
 
 pub struct Error { message: str }
@@ -18,6 +20,7 @@ pub struct Page {
     sequence: u64 = 0
     frame_seconds: u64 = 1800
     still_fonts: bool = false
+    deaf: bool = false               // sound files are not loaded and not waited for
     script_error: bool = false
     tail: std.bytes.Bytes
     scratch: std.bytes.Bytes
@@ -148,6 +151,7 @@ pub fn navigate(mut page: Page, url: str, width: u64, height: u64, alpha: bool)
     call(mut page,"Emulation.setDeviceMetricsOverride","{$size,\"mobile\":false,\"deviceScaleFactor\":1$viewport}")?
     if alpha { call(mut page,"Emulation.setDefaultBackgroundColorOverride",r#"{"color":{"r":0,"g":0,"b":0,"a":0}}"#)? }
     call(mut page,"Page.addScriptToEvaluateOnNewDocument","{\"source\":${std.json.encode(WATCH)}}")?
+    if page.deaf { call(mut page,"Page.addScriptToEvaluateOnNewDocument","{\"source\":${std.json.encode(DEAF)}}")? }
     let nav = call(mut page,"Page.navigate","{\"url\":${std.json.encode(url)}}")?
     if std.json.Cursor.new(nav.view_of()).field("result")?.opt_str("errorText")? is .Some(message) { fail Error { message } }
     let end = std.sys.Clock.now()+page.frame_seconds*1000000000
@@ -182,6 +186,13 @@ pub fn capture(mut page: Page, time: str, index: u64, png: bool) -> Vec<u8>
     fail Error { message: "frame $index was never drawn" }
 }
 
+
+// Who only wants pictures needn't wait until a sound file stands at each of them.
+const DEAF: str = r#"Object.defineProperties(HTMLAudioElement.prototype, {
+  src: { get() { return this.dataset.src ?? ""; }, set(url) { this.dataset.src = url; } },
+  readyState: { get: () => 4 },
+  currentTime: { get() { return this.automediaTime ?? 0; }, set(time) { this.automediaTime = time; } },
+})"#
 
 const NUDGE: str = r#"(() => {
   let marker = document.getElementById("automedia-frame-marker");

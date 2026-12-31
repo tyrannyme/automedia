@@ -8,6 +8,10 @@ linear struct Client {
     rpc:str=""
     tool:str=""
     waiting: str = ""
+    wish: str = ""               // waits for a remark, with this input,
+    until: u64 = 0               // until then,
+    picture: str = ""
+    news: u64 = 0                // and looked when so much had happened
     stream: bool = false
     started: u64
 }
@@ -54,6 +58,15 @@ fn response(mut client: Client,status: str,body: str,headers: str) {
     client.output.push_str("HTTP/1.1 $status\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\n$headers\r\n$body")
 }
 
+/// An answer to an agent carries its picture, if it has one.
+fn answer_with(mut store: automedia.library.Store,mut client: Client,data: str) needs { std.sys.Fs } {
+    let path=std.mem.replace(mut store.picture,"")
+    if !path.is_empty() && !client.rpc.is_empty() {
+        client.picture=std.enc.base64_str(std.sys.Fs.read(path) ?? [],.Standard)
+    }
+    answer(mut client,"200 OK",data,false)
+}
+
 fn api(mut store: automedia.library.Store,mut client: Client,req: Request)
     needs {auto.formats.Reader, std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random } {
     if req.method!="POST" {
@@ -83,7 +96,14 @@ fn api(mut store: automedia.library.Store,mut client: Client,req: Request)
             job_json(store.queue,store.queue.items[k])
         } else if name=="listExportJobs" { jobs(store.queue,"") }
         else { automedia.library.run(mut store,name,input)? }
-        answer(mut client,"200 OK",data,false)
+        if name=="remarkWait" && data=="{}" && client.until==0 {
+            let seconds=args.f64_or("waitSeconds",45.0)?.clamp(0.0,300.0)
+            client.wish=input.clone()
+            client.until=std.sys.Clock.now()+(seconds*1000000000.0).to_u64()
+            client.news=store.news
+            return
+        }
+        answer_with(mut store,mut client,data)
         return
     } catch {
         automedia.engine.Failed {code,message} => automedia.engine.Failed {code,message}
@@ -133,6 +153,17 @@ fn route(mut store: automedia.library.Store,mut client: Client,req: Request,heal
 
 fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
     needs {auto.formats.Reader, std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Net } fails { std.sys.IoError,std.Malformed } {
+    if !c.wish.is_empty() {
+        let late=std.sys.Clock.now()>=c.until
+        // what an agent took comes free by itself, so look every half minute all the same
+        if !late && c.news==store.news && std.sys.Clock.now()-c.started<30000000000 { return true }
+        c.news=store.news
+        c.started=std.sys.Clock.now()
+        let data=automedia.library.run(mut store,"remarkWait",c.wish) ?? "{}"
+        if data=="{}" && !late { return true }
+        c.wish=""
+        answer_with(mut store,mut c,data)
+    }
     if !c.waiting.is_empty() {
         let k = lookup(store.queue,c.waiting) ?? {
             answer(mut c,"500 Internal Server Error",r#"{"code":"internal","message":"The render result is unavailable. Retry the request."}"#,true)
@@ -185,7 +216,7 @@ fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
         c.input = std.bytes.Bytes.new()
         route(mut store,mut c,req,health)
         c.started=std.sys.Clock.now()
-        if !c.waiting.is_empty() { return true }
+        if !c.waiting.is_empty() || !c.wish.is_empty() { return true }
     }
     if c.stream && c.output.len()>8388608 { return false }
     c.sent += try { std.sys.Net.send_from(c.fd,c.output,c.sent)? } catch {

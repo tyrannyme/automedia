@@ -1,0 +1,49 @@
+# What the person says, and what you answer
+
+A person looks at a composition in Automedia's window, points at something and says what to change.
+That is a remark. The same words and states are used by the other Auto tools.
+
+## For an agent
+
+| Tool | What it does |
+|---|---|
+| `remark_wait` | Waits for the next remark and takes it. Comes back at once when there is one. `{}` means nothing was said in that time: call it again. |
+| `remark_list` | Lists remarks. Takes none. |
+| `remark_show` | One remark, with its picture and all answers. |
+| `remark_answer` | Says what you did, or asks back. |
+
+Give your name as `holder`, the same one as in `claim_composition`. What you took is yours for 30 minutes
+after the engine last heard from you with that name. Then it is free again.
+
+A remark has:
+
+- `text`: what they said. It may be empty when a mark says it all.
+- `view`: `time` in seconds and `frame`, the moment they mean. With `to` it is about a stretch of time.
+- `marks`: where they pointed, `at` in percent of the picture, across then down. `n` is the number on the picture.
+- `picks`: the layers that were picked, `id` and `name`.
+- the picture they saw, with the marks on it.
+
+| State | Who has the next word |
+|---|---|
+| `waiting` | the agent. `takenBy` says who works on it |
+| `answered` | the person: they look, and write back or close it |
+| `done` | nobody |
+
+When the person approves the composition you wait for, `remark_wait` answers `{"approved":true}`. Approving closes all of its
+remarks. Any change to the composition after that takes the approval back.
+
+## For the window
+
+`window…` operations exist only for the window of the same version. They aren't offered as tools and can change at any time.
+
+- `windowLibrary`: every composition with its lease, its remarks and whether it is approved.
+- `windowRemarks`: all remarks of one.
+- `windowRemark`: `act` is `make`, `write back`, `done`, `reopen`, `delete`, `put back` or `restore`. `restore` takes a step
+  back and is refused when something else happened to the remark since.
+- `windowApprove`: `verdict` is `ready` or `none`. `seen` is the `updatedAt` the person looked at. Gives `closed`, what it closed, for undo.
+- `windowPutBack`: gets a composition out of the trash, at `index`.
+
+## On disk
+
+`<composition>/.remarks/<id>.json` and `<id>.png`. A deleted remark is called `<id>.gone`. The approval is `<composition>/.review.json`, and stands
+while its `seen` is the composition's `updatedAt`. Nothing here goes into an export or a saved project.

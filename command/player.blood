@@ -20,7 +20,7 @@ pub fn program(library: str) -> str needs { std.sys.Env,std.sys.Process,std.sys.
     fails { std.sys.IoError,automedia.engine.Failed,std.json.Bad } { automedia.render.browser(library)? }
 
 /// Nobody waits half an hour in a window, as an export does.
-const PATIENCE: u64 = 60
+const PATIENCE: u64 = 20
 
 pub fn open(program: str,film: Film) -> Browser needs { automedia.devtools.Pipe,std.sys.Clock }
     fails { automedia.devtools.Error,std.json.Bad } {
@@ -30,6 +30,7 @@ pub fn open(program: str,film: Film) -> Browser needs { automedia.devtools.Pipe,
     page.scale = film.scale
     page.frame_seconds = PATIENCE
     page.still_fonts = true
+    page.deaf = true
     automedia.devtools.navigate(mut page,film.url,film.width,film.height,film.alpha)?
     Browser { page }
 }

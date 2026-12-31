@@ -65,6 +65,13 @@ Authoring with MCP
   const create = manifest.tools.tools.find((t) => t.name === "create_composition");
   create.description =
     "Create a composition and its documents. Unless using an example, call create_block next for HTML, CSS and JavaScript files.";
+  manifest.tools.tools.push(...JSON.parse(await readFile("command/remark-tools.json", "utf8")));
+  manifest.usage += `
+
+What the person says
+  A person looks at compositions in Automedia's window, and says there what to
+  change. Ask with remark_wait, make the change, and tell them what you did
+  with remark_answer. Give the same holder name as in claim_composition.`;
   await writeFile(path.join(dest, "automedia.json"), JSON.stringify(manifest));
   await save("catalog.json", JSON.stringify(api.runtimeCatalog));
   await save("types.json", JSON.stringify({ types: api.getRuntimeTypes() }));

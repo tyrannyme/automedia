@@ -1,0 +1,139 @@
+"""What a person says in the window and what agents answer, over HTTP and MCP: python3 command/tests/remarks.py PROGRAM"""
+import base64, http.client, json, subprocess, sys, tempfile, threading, time
+from pathlib import Path
+
+program = Path(sys.argv[1]).resolve()
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+
+
+def ask(port, path, body, headers={}):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=90)
+    c.request("POST", path, json.dumps(body), {"content-type": "application/json", "accept": "application/json, text/event-stream", **headers})
+    text = c.getresponse().read().decode()
+    c.close()
+    return text
+
+
+class Engine:
+    def __init__(self, library, port):
+        self.port, self.library = port, library
+        self.p = subprocess.Popen([program, "daemon", "--library", library, "--port", str(port)], stderr=subprocess.PIPE)
+        for _ in range(200):
+            try:
+                self.api("listCompositions")
+                return
+            except OSError:
+                time.sleep(0.02)
+        raise SystemExit("the engine did not start")
+
+    def raw(self, op, **input):
+        return json.loads(ask(self.port, "/api/" + op, input))
+
+    def api(self, op, **input):
+        r = self.raw(op, **input)
+        assert r["ok"], (op, r)
+        return r["data"]
+
+    def refuses(self, op, code, **input):
+        r = self.raw(op, **input)
+        assert not r["ok"] and r["error"]["code"] == code, (op, r)
+
+    def tool(self, name, **input):
+        text = ask(self.port, "/mcp", dict(jsonrpc="2.0", id=1, method="tools/call", params=dict(name=name, arguments=input)))
+        return json.loads(next(l for l in text.splitlines() if l.startswith("data: "))[6:])["result"]
+
+    def stop(self):
+        self.p.kill()
+        self.p.wait()
+
+
+with tempfile.TemporaryDirectory() as folder:
+    folder = Path(folder)
+    e = Engine(folder / "library", 48993)
+    try:
+        one = e.api("createComposition", name="One")["id"]
+        two = e.api("createComposition", name="Two")["id"]
+        say = lambda id=one, **more: e.api("windowRemark", compositionId=id, act="make", view=dict(time=1.5), **more)["remark"]
+        act = lambda r, act, id=one, **more: e.api("windowRemark", compositionId=id, act=act, remark=r["id"], **more)["remark"]
+        kept = lambda id=one: e.api("windowRemarks", compositionId=id)
+
+        # nobody has said anything
+        assert e.api("remarkList") == dict(remarks=[]) and e.api("remarkWait", holder="ada", waitSeconds=0) == {}
+        e.refuses("windowRemark", "invalid_input", compositionId=one, act="make", text="  ")
+        e.refuses("remarkWait", "invalid_input", holder="person")
+
+        # an agent waits, the person speaks, the agent has it at once, with the picture
+        (folder / "seen.png").write_bytes(PNG)
+        got = {}
+        waits = threading.Thread(target=lambda: got.update(e.tool("remark_wait", holder="ada", compositionId=one, waitSeconds=60)))
+        waits.start()
+        time.sleep(0.4)
+        assert waits.is_alive()
+        began = time.time()
+        first = say(text="Make it red", marks=[dict(n=1, at=[25, 50])], picture=str(folder / "seen.png"))
+        waits.join(5)
+        assert not waits.is_alive() and time.time() - began < 2, "the wait must end when something is said"
+        q = got["structuredContent"]["remark"]
+        assert q["id"] == first["id"] and q["text"] == "Make it red" and q["view"]["time"] == 1.5 and q["marks"][0]["at"] == [25, 50] and q["takenBy"] == "ada"
+        assert [c["type"] for c in got["content"]] == ["text", "image"] and base64.b64decode(got["content"][1]["data"]) == PNG
+
+        # taken: another agent doesn't get it, but can look at it
+        assert e.api("remarkWait", holder="ben", waitSeconds=0) == {}
+        assert e.api("remarkShow", holder="ben", remark=first["id"])["remark"]["takenBy"] == "ada"
+        rows = e.tool("remark_list")["structuredContent"]["remarks"]
+        assert len(rows) == 1 and rows[0]["composition"] == dict(id=one, name="One") and rows[0]["marks"] == 1
+        assert [x.get("remarks") for x in e.api("workspaceStatus")["compositions"]].count(1) == 1
+
+        # answered, written back, answered with done
+        assert e.tool("remark_answer", holder="ada", remark=first["id"], text="Red now")["structuredContent"]["state"] == "answered"
+        r = act(first, "write back", text="Darker")
+        assert r["state"] == "waiting" and [a["by"] for a in r["answers"]] == ["ada", "person"]
+        assert e.api("remarkWait", holder="ada", waitSeconds=0)["remark"]["id"] == first["id"]
+        assert e.api("remarkAnswer", holder="ada", remark=first["id"], text="Done", done=True)["state"] == "done"
+        assert act(first, "reopen")["state"] == "waiting" and act(first, "done")["state"] == "done"
+        e.refuses("remarkAnswer", "invalid_input", holder="ada", remark=first["id"], text=" ")
+        e.refuses("remarkShow", "not_found", holder="ada", remark="nothing")
+
+        # deleted, put back, and any step taken back while nothing else happened
+        second = say(text="Slower")
+        was = act(second, "delete")
+        assert [x["id"] for x in kept()["remarks"]] == [first["id"]]
+        assert act(was, "put back")["text"] == "Slower" and len(kept()["remarks"]) == 2
+        now = act(second, "done")
+        back = lambda now: dict(compositionId=one, act="restore", to=second, was=now["updatedAt"])
+        assert e.api("windowRemark", **back(now))["remark"]["state"] == "waiting"
+        e.refuses("windowRemark", "conflict", **back(now))
+        e.refuses("windowRemark", "not_found", compositionId=two, act="done", remark=second["id"])
+
+        # approving closes what is open, tells who waits, and stands until something changes
+        seen = e.api("getComposition", compositionId=one)["updatedAt"]
+        e.refuses("windowApprove", "conflict", compositionId=one, seen="2020-01-01T00:00:00.000Z")
+        r = e.api("windowApprove", compositionId=one, seen=seen)
+        assert r["approved"] and [x["to"]["id"] for x in r["closed"]] == [second["id"]] and kept()["approved"]
+        assert e.api("remarkWait", holder="ada", compositionId=one, waitSeconds=0) == dict(approved=True)
+        assert not e.api("windowApprove", compositionId=one, verdict="none")["approved"] and not kept()["approved"]
+        e.api("windowRemark", compositionId=one, act="restore", **{k: r["closed"][0][k] for k in ("to", "was")})
+        e.api("windowApprove", compositionId=one)
+        time.sleep(0.005)
+        e.api("updateSettings", compositionId=one, name="One more")
+        assert not kept()["approved"], "a change takes the approval back"
+        rows = {x["id"]: x for x in e.api("windowLibrary")["compositions"]}
+        assert rows[one]["waiting"] == 0 and rows[one]["approved"] is False and rows[one]["name"] == "One more"
+
+        # a deleted composition comes back where it was, with what was said
+        order = [x["id"] for x in e.api("listCompositions")]
+        e.api("deleteComposition", compositionId=one)
+        e.refuses("windowRemarks", "not_found", compositionId=one)
+        assert e.api("windowPutBack", compositionId=one, index=order.index(one))["name"] == "One more"
+        assert [x["id"] for x in e.api("listCompositions")] == order and len(kept()["remarks"]) == 2
+        e.refuses("windowPutBack", "conflict", compositionId=one)
+
+        # killed: all of it is there after
+        e.stop()
+        e = Engine(folder / "library", 48993)
+        assert [x["text"] for x in kept()["remarks"]] == ["Make it red", "Slower"]
+        names = [t["name"] for t in json.loads(next(l for l in ask(e.port, "/mcp", dict(jsonrpc="2.0", id=1, method="tools/list")).splitlines() if l.startswith("data: "))[6:])["result"]["tools"]]
+        assert "remark_wait" in names and not any(n.startswith("window") for n in names)
+    finally:
+        e.stop()
+print("remarks: ok")

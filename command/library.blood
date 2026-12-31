@@ -26,11 +26,14 @@ pub struct Store {
     root: str
     claims: Map<str,Lease>
     events: Vec<str>
+    holders: Map<str,str>        // when each agent that takes remarks was last heard
+    news: u64 = 0                // counts what happens to remarks: who waits for one looks again
+    picture: str = ""            // goes along with the answer that is being made
 }
 
 pub fn open(root: str) -> Store needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
     recover(root)?
-    Store { root: root.clone(),claims:Map.new<str,Lease>(),events:[] }
+    Store { root: root.clone(),claims:Map.new<str,Lease>(),holders:Map.new<str,str>(),events:[] }
 }
 
 fn date(ns: i64) -> str {
@@ -140,6 +143,8 @@ pub fn run(mut store: Store, name: str, input: str) -> str
     recover(root)?
     let req = std.json.Cursor.new(input)
     let rt = store.runtime.clone()
+    if name.starts_with("remark") {return remark_op(mut store,name,req)?}
+    if name.starts_with("window") {return window_op(mut store,name,req)?}
     if name=="reorderCompositions" {return ordering(mut store,req)?}
     if name=="importProject" || name=="duplicateComposition" {return install(mut store,req,name=="duplicateComposition")?}
     if name=="listExamples" { return std.sys.Fs.read_text("$rt/examples.json")? }
@@ -190,8 +195,11 @@ pub fn run(mut store: Store, name: str, input: str) -> str
                 rows.push("${row[0..row.len()-1]},\"lease\":$claim}")
             } else {
                 let log = activity(root,id)?
+                let open:u64=0
+                for r in remarks_of(mut store,id)? {if r.state=="waiting" {open+=1}}
+                let said="${if open>0 {",\"remarks\":$open"} else {""}}${if approved(root,doc) {",\"approved\":true"} else {""}}"
                 let last = if log.is_empty() { "null" } else { log[log.len()-1].encode() }
-                rows.push("{\"compositionId\":\"$id\",\"name\":${std.json.encode(doc.name)},\"updatedAt\":\"${doc.updatedAt}\",\"lease\":$claim,\"lastActivity\":$last}")
+                rows.push("{\"compositionId\":\"$id\",\"name\":${std.json.encode(doc.name)},\"updatedAt\":\"${doc.updatedAt}\",\"lease\":$claim,\"lastActivity\":$last$said}")
             }
         }
         let result = "[${std.text.join(rows,",")}]"
