@@ -85,3 +85,25 @@ noise in the bright letters. With adaptive quantization off and CRF 14 at
 quality 80 the letters looked cleaner. The test MP4 grew from 22,104 bytes
 at CRF 20 to 55,609 bytes with audio. This synthetic example did not reproduce
 a clear NVENC defect. A real failing composition still needs checking.
+
+## Concurrent edits
+
+```sh
+(cd command && blood build automedia.server_probe.main -o ../out/server)
+python3 command/tests/library.py out/server
+```
+
+One daemon owns an advisory library lock. It checks an etag before staging
+file contents, composition metadata and activity together. The last durable
+write in the staging directory publishes a replay plan. Reopening discards
+an unpublished edit or finishes the renames before clients can read. Claims
+live in memory. Events follow the commit. This covers process termination,
+not power loss, external editors, or a second implementation that ignores the
+lock. The test uses a disposable library and the OS picks the loopback port.
+
+On both Linux and Windows 24 concurrent clients won exactly one lease and
+one write per round over eight rounds, 8 successes out of 192 attempts.
+The listener got 11 events in order. Nine activity entries excluded the two
+presence changes. A second daemon refused the library. On each system 24
+kills during staging and publication yielded 18 old and six new revisions.
+After each restart metadata, history, order, file and revision agreed.

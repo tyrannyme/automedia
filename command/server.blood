@@ -1,0 +1,180 @@
+namespace automedia.server
+
+linear struct Client {
+    fd: std.os.Fd
+    input: std.bytes.Bytes
+    output: std.bytes.Bytes
+    sent: u64 = 0
+    stream: bool = false
+    started: u64
+}
+
+fn close(move client: Client) needs { std.sys.Net } {
+    let Client { fd,.. } = move client
+    std.sys.Net.close_quiet(move fd)
+}
+
+struct Request {
+    method: str
+    path: str
+    headers: Map<str,str>
+    body: str
+}
+
+fn parse(input: std.bytes.Bytes) -> Option<Request> fails { std.Malformed } {
+    let n = input.len()
+    let end = std.bytes.find_byte(input.view_of(),0,n,'\n')
+    if end==n { return .None }
+    let head = std.text.from_utf8_lossy(input.view_range(0,if n<65536 { n } else { 65536 }))
+    let split = head.find("\r\n\r\n") ?? { return .None }
+    let lines = head[0..split].clone().split("\r\n")
+    let words = lines[0].split(" ")
+    if words.len()!=3 { fail std.Malformed { at:0 } }
+    let headers = Map.new<str,str>()
+    for i in 1..lines.len() {
+        let pair = lines[i].split_once(":") ?? { fail std.Malformed {at:0} }
+        headers.insert(std.text.ascii_lower_str(pair.before),pair.after.trim().clone())
+    }
+    let size = std.num.parse_u64(headers.get("content-length") ?? "0") ?? { fail std.Malformed { at:0 } }
+    if size>536870912 || headers.contains("transfer-encoding") { fail std.Malformed {at:0} }
+    let start = split+4
+    if n < start+size { return .None }
+    .Some(Request { method:words[0].clone(),path:words[1].clone(),headers,body:input.to_str_range(start,start+size)? })
+}
+
+fn local(host: str) -> bool {
+    let parts = host.split(":")
+    (parts[0]=="localhost" || parts[0]=="127.0.0.1") && (parts.len()==1 || parts.len()==2 && (std.num.parse_u64(parts[1]) ?? 65536)<=65535)
+}
+
+fn response(mut client: Client,status: str,body: str,headers: str) {
+    client.output.push_str("HTTP/1.1 $status\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\n$headers\r\n$body")
+}
+
+fn api(mut store: automedia.library.Store,mut client: Client,req: Request)
+    needs { std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    if req.method!="POST" {
+        response(mut client,"405 Method Not Allowed",r#"{"ok":false,"error":{"code":"method_not_allowed","message":"POST"}}"#,"")
+        return
+    }
+    let name = req.path[5..req.path.len()].clone()
+    let input = if req.body.is_empty() { "{}" } else { req.body.clone() }
+    let problem = try {
+        let data = automedia.library.run(mut store,name,input)?
+        response(mut client,"200 OK","{\"ok\":true,\"data\":$data}","")
+        return
+    } catch {
+        automedia.engine.Failed {code,message} => automedia.engine.Failed {code,message}
+        std.sys.IoError {kind,path} => automedia.engine.Failed {code:"internal",message:"$path: ${kind.message()}"}
+        _ => automedia.engine.Failed {code:"invalid_input",message:"invalid request"}
+    }
+    let status = if problem.code=="not_found" { "404 Not Found" } else if problem.code=="internal" { "500 Internal Server Error" } else { "400 Bad Request" }
+    response(mut client,status,"{\"ok\":false,\"error\":${std.json.encode(problem)}}","")
+}
+
+fn route(mut store: automedia.library.Store,mut client: Client,req: Request,health: str)
+    needs { std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let events = req.path=="/events"
+    let origin = req.headers.get("origin") ?? ""
+    let host = req.headers.get("host") ?? ""
+    let has_origin = !origin.is_empty()
+    let allowed = origin.starts_with("http://") && local(origin[7..origin.len()].clone())
+    if !local(host) || has_origin && !allowed && !(events && origin=="null") {
+        response(mut client,"403 Forbidden",r#"{"code":"forbidden","message":"Origin not allowed"}"#,"Vary: Origin\r\n")
+    } else if req.method=="GET" && req.path=="/health" {
+        response(mut client,"200 OK",health,"")
+    } else if req.method=="GET" && events {
+        let cors = if has_origin { "Vary: Origin\r\nAccess-Control-Allow-Origin: $origin\r\n" } else { "" }
+        client.output.push_str("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n$cors\r\n:\n\n")
+        client.stream = true
+    } else if req.path.starts_with("/api/") {
+        api(mut store,mut client,req)
+    } else {
+        response(mut client,"404 Not Found",r#"{"code":"not_found","message":"Not found"}"#,"")
+    }
+}
+
+fn step(mut store: automedia.library.Store,mut c: Client,health: str) -> bool
+    needs { std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Net } fails { std.sys.IoError,std.Malformed } {
+    if !c.stream && std.sys.Clock.now()-c.started>60000000000 { return false }
+    if c.output.is_empty() {
+        let got = try { std.sys.Net.recv(c.fd,mut c.input)? } catch {
+            std.sys.IoError {kind:.WouldBlock,..} => return true
+            _ => return false
+        }
+        if c.stream || got==0 || c.input.len()>536936448 { return false }
+        let .Some(req) = parse(c.input)? else { return true }
+        c.input = std.bytes.Bytes.new()
+        route(mut store,mut c,req,health)
+    }
+    if c.stream && c.output.len()>8388608 { return false }
+    c.sent += try { std.sys.Net.send_from(c.fd,c.output,c.sent)? } catch {
+        std.sys.IoError {kind:.WouldBlock,..} => return true
+        _ => return false
+    }
+    if c.sent<c.output.len() { return true }
+    c.sent=0
+    c.output.clear()
+    c.stream
+}
+
+pub fn serve(library: str,port: u16,version: str,idle: u64)
+    needs { std.sys.Fs,std.sys.Net,std.sys.Process,std.sys.Stdio,std.sys.Clock,std.sys.Random }
+    fails { std.sys.IoError,automedia.engine.Failed,std.json.Bad,std.Malformed } {
+    let root = std.path.join(library,"compositions")
+    std.sys.Fs.make_dir_all(root)?
+    let lock = std.sys.Fs.open("$root/.lock",.ReadWriteCreateNoFollow)?
+    defer std.sys.Fs.close_quiet(move lock)
+    std.sys.Fs.lock(lock,.ExclusiveNonBlocking)?
+    let store = automedia.library.open(root)?
+    let socket = std.sys.Net.listen(std.sys.SocketAddr.localhost(port),std.sys.ListenOptions {reuse_addr:false})?
+    defer std.sys.Net.close_quiet(move socket)
+    std.sys.Net.set_nonblocking(socket,true)?
+    let actual = std.sys.Net.local_port(socket)?
+    let pid = std.sys.Process.pid()
+    let health = "{\"ok\":true,\"name\":\"automedia\",\"version\":${std.json.encode(version)},\"pid\":$pid,\"library\":${std.json.encode(library)},\"busy\":false}"
+    std.sys.Stdio.eprintln("automedia: engine $version serving $library at http://127.0.0.1:$actual")
+    let clients = Vec.new_linear<Client>()
+    defer { Vec.drain_with(move clients) { move c => close(move c) } }
+    let last = std.sys.Clock.now()
+    loop {
+        while clients.len_linear()<256 {
+            let fd = std.sys.Net.accept_nonblocking(socket) ?? { break }
+            last = std.sys.Clock.now()
+            clients.push_linear(Client {fd:move fd,started:last,input:std.bytes.Bytes.new(),output:std.bytes.Bytes.new()})
+        }
+        let next = Vec.new_linear<Client>()
+        while clients.len_linear()>0 {
+            let c = clients.pop_linear() ?? { break }
+            if step(mut store,mut c,health) ?? false { next.push_linear(move c) } else { close(move c) }
+        }
+        Vec.drain_with(move clients) { move c => close(move c) }
+        clients = move next
+        if !store.events.is_empty() {
+            for i in 0..clients.len_linear() {
+                if clients[i].stream {
+                    for event in store.events { clients[i].output.push_str("data: $event\n\n") }
+                }
+            }
+            store.events.clear()
+        }
+        if clients.len_linear()==0 && idle>0 && std.sys.Clock.now()-last>idle { break }
+        std.sys.Clock.sleep(std.time.millis(1))
+    }
+}
+
+namespace automedia.server_probe
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len()!=1 { return 2 }
+        try {
+            automedia.server.serve(args[0],0,"0.2.0",60000000000)?
+            0
+        } catch {
+            std.sys.IoError {kind,path} => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 }
+            _ => 1
+        }
+    }
+}

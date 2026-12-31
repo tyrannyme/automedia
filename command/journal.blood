@@ -1,0 +1,73 @@
+namespace automedia.library
+
+// One writer per library. Only a complete plan can be published. A rename
+// consumes the staged file, so replay after a kill skips completed steps.
+@derive(std.Json)
+struct Change { path: str, kind: str }
+
+struct Edit { root: str, changes: Vec<Change> }
+
+fn invalid(message: str) -> automedia.engine.Failed {
+    automedia.engine.Failed { code: "invalid_path", message: message.clone() }
+}
+
+fn safe(root: str, relative: str) -> str needs { std.sys.Fs } fails { automedia.engine.Failed, std.sys.IoError } {
+    let path = root.clone()
+    for word in relative.split("/") {
+        if word.is_empty() || word=="." || word==".." || word.contains("\\") || word.contains(":") || word.contains("\x00") || word.ends_with(".") || word.ends_with(" ") {
+            fail invalid("path escapes the composition")
+        }
+        path.push("/$word")
+        if std.sys.Fs.exists(path)? && std.sys.Fs.lstat(path)?.kind is .Symlink {
+            fail invalid("path crosses a symbolic link")
+        }
+    }
+    path
+}
+
+fn recover(root: str) needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
+    let folder = safe(root,".edit")?
+    if !std.sys.Fs.exists(folder)? { return }
+    let plan = safe(folder,"plan.json")?
+    if std.sys.Fs.exists(plan)? {
+        let changes = std.json.decode<Vec<Change>>(std.sys.Fs.read_text(plan)?)?
+        for i in 0..changes.len() {
+            let target = safe(root,changes[i].path)?
+            if changes[i].path.starts_with(".edit/") || changes[i].path==".lock" { fail invalid("invalid edit destination") }
+            match changes[i].kind {
+                "mkdir" => std.sys.Fs.make_dir_all(target)?
+                "delete" => { if std.sys.Fs.exists(target)? { std.sys.Fs.remove(target)? } }
+                "write" => {
+                    let staged = safe(folder,"$i")?
+                    if std.sys.Fs.exists(staged)? {
+                        std.sys.Fs.make_dir_all(std.path.parent(target) ?? root.clone())?
+                        std.sys.Fs.rename(staged,target)?
+                    } else if !std.sys.Fs.exists(target)? { fail invalid("incomplete edit") }
+                }
+                _ => fail invalid("unknown edit step")
+            }
+        }
+        std.sys.Fs.remove(plan)?
+    }
+    std.sys.Fs.remove_tree(folder)?
+}
+
+fn begin(root: str) -> Edit needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
+    recover(root)?
+    std.sys.Fs.create_dir_mode("$root/.edit",448)?
+    Edit { root: root.clone(), changes: [] }
+}
+
+fn stage(mut edit: Edit, path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed } {
+    let target = safe(edit.root,path)?
+    if std.sys.Fs.exists(target)? && !(std.sys.Fs.lstat(target)?.kind is .File) { fail invalid("expected a file") }
+    let slot = edit.changes.len()
+    std.sys.Fs.write_durable("${edit.root}/.edit/$slot",bytes,.Ordered)?
+    edit.changes.push(Change { path: path.clone(),kind:"write" })
+}
+
+fn commit(edit: Edit) needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
+    std.sys.Fs.write_durable("${edit.root}/.edit/plan.json",std.json.encode(edit.changes),.Stable)?
+    recover(edit.root)?
+}
+

@@ -1,0 +1,231 @@
+namespace automedia.library
+
+@derive(std.Json)
+struct Composition {
+    version: u64 = 3
+    id: str
+    name: str
+    width: u64 = 800
+    height: u64 = 600
+    fps: u64 = 30
+    durationSeconds: f64 = 3.0
+    background: str = "transparent"
+    createdAt: str
+    updatedAt: str
+}
+
+@derive(std.Json)
+struct Lease { holder: str, until: str }
+
+@derive(std.Json)
+struct Order { ids: Vec<str> }
+
+pub struct Store {
+    root: str
+    claims: Map<str,Lease>
+    events: Vec<str>
+}
+
+pub fn open(root: str) -> Store needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
+    recover(root)?
+    Store { root: root.clone(),claims:Map.new<str,Lease>(),events:[] }
+}
+
+fn date(ns: i64) -> str {
+    let iso = std.time.format_rfc3339(std.time.Timestamp { ns: ns/1000000*1000000+1 })
+    "${iso[0..23]}Z"
+}
+
+fn now() -> str needs { std.sys.Clock } { date(std.sys.Clock.wall().ns) }
+
+fn valid(id: str) -> bool {
+    if id.is_empty() || id.starts_with("-") || id.ends_with("-") || id.contains("--") { return false }
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        if !(c>='0' && c<='9' || c>='a' && c<='z' || c=='-') { return false }
+    }
+    true
+}
+
+fn get(root: str, id: str) -> Composition needs { std.sys.Fs }
+    fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
+    if !valid(id) { fail invalid("invalid composition id") }
+    let path = safe(root,"$id/composition.json")?
+    if !std.sys.Fs.exists(path)? { fail automedia.engine.Failed { code:"not_found",message:"composition $id does not exist" } }
+    let doc = std.json.decode<Composition>(std.sys.Fs.read_text(path)?)?
+    if doc.id!=id || doc.version!=3 { fail invalid("invalid composition") }
+    doc
+}
+
+fn order(root: str) -> Order needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed } {
+    let path = safe(root,".order.json")?
+    let result = std.json.decode<Order>(std.sys.Fs.read_text(path) ?? "") ?? Order { ids: [] }
+    for file in std.sys.Fs.list(root)? {
+        if file.kind is .Dir && valid(file.name) && !result.ids.contains(file.name) {
+            result.ids.push(file.name.clone())
+        }
+    }
+    result
+}
+
+fn lease(store: Store,id: str) -> Option<Lease> needs { std.sys.Clock } {
+    if store.claims.get_view(id) is .Some(item) && item.until > now() { return .Some(item.to_owned()) }
+    .None
+}
+
+fn announce(mut store: Store,id: str,operation: str,detail: str) {
+    store.events.push("{\"type\":\"$operation\",\"compositionId\":\"$id\",\"payload\":$detail}")
+}
+
+fn publish(mut store: Store, edit: Edit, doc: Composition, operation: str, detail: str)
+    needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed } {
+    let next = edit.clone()
+    let id = doc.id.clone()
+    stage(mut next,"$id/composition.json","${std.json.encode_pretty(doc)}\n")?
+    let path = "$id/.agent-activity.jsonl"
+    let full = safe(store.root,path)?
+    let log = std.bytes.Bytes.new()
+    if std.sys.Fs.exists(full)? { std.sys.Fs.read_into(full,mut log)? }
+    if log.len()>0 && log.byte(log.len()-1)!='\n' { log.push_byte('\n') }
+    log.push_str("{\"at\":\"${doc.updatedAt}\",\"operation\":\"$operation\",\"compositionId\":\"$id\",\"detail\":$detail}\n")
+    stage(mut next,path,log.view_of())?
+    commit(next)?
+    announce(mut store,id,operation,detail)
+}
+
+fn activity(root: str,id: str) -> Vec<std.json.Value> needs { std.sys.Fs }
+    fails { std.sys.IoError, automedia.engine.Failed, std.Malformed } {
+    let path = safe(root,"$id/.agent-activity.jsonl")?
+    let items: Vec<std.json.Value> = []
+    if std.sys.Fs.exists(path)? {
+        for line in std.sys.Fs.read_text(path)?.lines() {
+            let entry = std.json.Value.parse(line) ?? { continue }
+            if (entry.get("operation") ?? .Null).is_str() && (entry.get("at") ?? .Null).is_str() {
+                items.push(move entry)
+            }
+        }
+    }
+    items
+}
+
+fn normalized(raw: str) -> str fails { automedia.engine.Failed } {
+    let path = raw.replace("\\","/")
+    if path.starts_with("/") { fail invalid("path must be relative to the composition") }
+    let parts: Vec<str> = []
+    for part in path.split("/") {
+        if part=="" || part=="." { continue }
+        if part==".." {
+            if parts.is_empty() { fail invalid("path escapes the composition") }
+            parts.pop() ?? ""
+        } else { parts.push(part.clone()) }
+    }
+    if parts.is_empty() || parts[0].starts_with(".") { fail invalid("invalid project path") }
+    std.text.join(parts,"/")
+}
+
+fn file_result(path: str, bytes: [u8]) -> str {
+    let binary = std.bytes.find_byte_opt(bytes,0).is_some()
+    let encoding = if binary { "base64" } else { "utf8" }
+    let content = if binary { std.enc.base64_str(bytes,.Standard) } else { std.text.from_utf8_lossy(bytes) }
+    let etag = std.enc.hex_32(std.crypto.sha256(bytes))
+    "{\"path\":${std.json.encode(path)},\"encoding\":\"$encoding\",\"content\":${std.json.encode(content)},\"etag\":\"$etag\"}"
+}
+
+pub fn run(mut store: Store, name: str, input: str) -> str
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { std.sys.IoError, automedia.engine.Failed, std.json.Bad, std.Malformed, std.os.Errno } {
+    let root = store.root.clone()
+    recover(root)?
+    let req = std.json.Cursor.new(input)
+    if name=="createComposition" {
+        let id = "c${std.enc.hex_str(std.sys.Random.bytes(6)?)}"
+        let title = req.str_or("name","Untitled")?
+        let stamp = now()
+        let doc = Composition { id:id.clone(),name:title.clone(),createdAt:stamp.clone(),updatedAt:stamp }
+        let edit = begin(root)?
+        for folder in ["assets","blocks","music","exports"] {
+            edit.changes.push(Change {path:"$id/$folder",kind:"mkdir"})
+        }
+        stage(mut edit,"$id/media.json","{\n  \"tracks\": [],\n  \"markers\": []\n}\n")?
+        stage(mut edit,"$id/controls.json","{\n  \"controls\": []\n}\n")?
+        let list = order(root)?
+        list.ids.insert(0,id.clone()) ?? ()
+        stage(mut edit,".order.json","${std.json.encode_pretty(list)}\n")?
+        publish(mut store,edit,doc,"create_composition","{\"name\":${std.json.encode(title)}}")?
+        return std.json.encode(doc)
+    }
+    if name=="listCompositions" || name=="workspaceStatus" {
+        let only = req.str_or("compositionId","")?
+        let ids: Vec<str> = if only.is_empty() { order(root)?.ids } else { [only.clone()] }
+        let rows: Vec<str> = []
+        for id in ids {
+            let doc = try { get(root,id)? } catch { _ => { if only.is_empty() { continue }; fail automedia.engine.Failed { code:"not_found",message:"composition $id does not exist" } } }
+            let claim = std.json.encode(lease(store,id))
+            if name=="listCompositions" {
+                let row = std.json.encode(doc)
+                rows.push("${row[0..row.len()-1]},\"lease\":$claim}")
+            } else {
+                let log = activity(root,id)?
+                let last = if log.is_empty() { "null" } else { log[log.len()-1].encode() }
+                rows.push("{\"compositionId\":\"$id\",\"name\":${std.json.encode(doc.name)},\"updatedAt\":\"${doc.updatedAt}\",\"lease\":$claim,\"lastActivity\":$last}")
+            }
+        }
+        let result = "[${std.text.join(rows,",")}]"
+        return if name=="listCompositions" { result } else { "{\"exports\":[],\"compositions\":$result}" }
+    }
+    let id = req.field("compositionId")?.as_str()?
+    let doc = get(root,id)?
+    match name {
+        "getComposition" => std.json.encode(doc)
+        "getActivity" => std.json.encode(activity(root,id)?)
+        "claimComposition" | "releaseComposition" => {
+            let holder = req.field("holder")?.as_str()?
+            if holder.is_empty() { fail invalid("holder required") }
+            let claim = name=="claimComposition"
+            if lease(store,id) is .Some(old) && holder!=old.holder {
+                if claim { fail automedia.engine.Failed {code:"composition_busy",message:"$id is claimed by ${old.holder} until ${old.until}. Claim another composition or wait."} }
+                fail automedia.engine.Failed {code:"forbidden",message:"$id is claimed by ${old.holder}"}
+            }
+            let detail = "{\"holder\":${std.json.encode(holder)}}"
+            if claim {
+                let ttl = req.f64_or("ttlSeconds",120.0)?.round().clamp(30.0,600.0).to_i64()
+                let item = Lease { holder,until:date(std.sys.Clock.wall().ns+ttl*1000000000) }
+                store.claims.insert(id.clone(),item.clone())
+                announce(mut store,id,"claim_composition",detail)
+                std.json.encode(item)
+            } else {
+                store.claims.remove(id)
+                announce(mut store,id,"release_composition",detail)
+                "{\"ok\":true,\"compositionId\":\"$id\"}"
+            }
+        }
+        "readFile" | "writeFile" => {
+            let path = normalized(req.field("path")?.as_str()?)?
+            let rel = "$id/$path"
+            let full = safe(root,rel)?
+            let exists = std.sys.Fs.exists(full)?
+            if name=="readFile" {
+                if !exists { fail automedia.engine.Failed { code:"not_found",message:"$path does not exist" } }
+                return file_result(path,std.sys.Fs.read(full)?)
+            }
+            if path=="composition.json" { fail automedia.engine.Failed {code:"forbidden",message:"composition.json cannot be written as a loose file"} }
+            let parts = path.split("/")
+            if parts.len()==3 && parts[0]=="music" && (parts[2]=="script.js" || parts[2]=="style.css" || parts[2]=="index.html") {
+                fail automedia.engine.Failed {code:"forbidden",message:"music runtime files are managed and cannot be written"}
+            }
+            let expected = req.field("expectedEtag")?.as_str()?
+            if exists && expected!=std.enc.hex_32(std.crypto.sha256(std.sys.Fs.read(full)?)) {
+                fail automedia.engine.Failed {code:"revision_conflict",message:"etag does not match the file on disk. Read the file again and retry; another writer updated it."}
+            }
+            if !exists && !expected.is_empty() { fail automedia.engine.Failed {code:"revision_conflict",message:"file does not exist; expectedEtag must be empty"} }
+            let content = req.field("content")?.as_str()?
+            let bytes = if req.field("encoding")?.as_str()?=="base64" { std.enc.base64_decode_vec(content,.Standard)? } else { std.bytes.of_str(content) }
+            let edit = begin(root)?
+            stage(mut edit,rel,bytes)?
+            doc.updatedAt = now()
+            publish(mut store,edit,doc,"write_file","{\"path\":${std.json.encode(path)}}")?
+            file_result(path,bytes)
+        }
+        _ => fail automedia.engine.Failed { code:"not_found",message:"unknown operation $name" }
+    }
+}
