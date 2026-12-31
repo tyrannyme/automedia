@@ -7,8 +7,9 @@ namespace automedia.library
 @derive(std.Json, Eq)
 pub struct Home { id: str, project: str = "", by: str = "name" }
 /// `sorted`: they were sorted by their names once. `apart`: the projects that were taken apart here. Other tools may still have them.
+/// `mixed`: folders from which agents worked on more than one project, so that a folder says nothing about the next composition.
 @derive(std.Json)
-struct Homes { sorted: bool = false, homes: Vec<Home> = [], apart: Vec<str> = [] }
+struct Homes { sorted: bool = false, homes: Vec<Home> = [], apart: Vec<str> = [], mixed: Vec<str> = [] }
 pub struct Projects { at: Homes, book: auto.projects.Book }
 
 /// One step, and turned round the way back. None is for one that isn't there.
@@ -177,10 +178,23 @@ fn sorts(mut p: Projects, mut s: Step, store: Store, all: Vec<(str,str)>) needs 
 fn titles_of(root: str) -> Vec<(str,str)> needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed } {
     let l: Vec<(str,str)> = []; for id in order(root)?.ids { let doc = get(root,id) ?? { continue }; l.push((id.clone(),doc.name.clone())) }; l
 }
-/// A new composition: into the project it was made for, or the one its name speaks of.
-fn settles(mut store: Store, id: str, title: str, project: Option<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, automedia.engine.Failed } {
+/// The project of the folder an agent works in. The nearest folder counts, and one with work for several projects gives no answer.
+fn Projects.here(p: Projects, folder: str) -> Option<auto.projects.Project> {
+    let .Some(x) = p.book.infer(folder) else { return .None }; if p.at.apart.contains(x.id) { return .None }
+    for m in p.at.mixed { if folder == m || std.path.is_under_in(std.path.host_flavor(),folder,m) { if p.book.infer(m) is .Some(q) { if q.id == x.id { return .None } } } }; .Some(x)
+}
+/// An agent said what it works on in this folder: the next one from there needs no word about it. What the person chose for a folder stays.
+/// Not every folder can belong to a project, the person's own for one: then it is as if nothing was said.
+fn learns(mut p: Projects, store: Store, at: str, folder: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random } {
+    let .Some(x) = p.project(at) else { return }; if folder == "" || p.at.mixed.contains(folder) { return }
+    for q in p.book.list() { for i in 0..q.folders.len() { if q.folders[i] == folder { if q.id != x.id && (q.folder_by.get(i) ?? "person") == "agent" { p.at.mixed.push(folder.clone()) }; return } } }
+    let known = if p.book.infer(folder) is .Some(q) { q.id == x.id } else { false }; if !known { let _ = try { let _ = auto.projects.set(store.book,x.name,folder,"agent")?; true } catch { _ => false } }
+}
+/// A new composition: into the project it was made for, or the one its name speaks of, or the one of the folder it is made from.
+fn settles(mut store: Store, id: str, title: str, project: Option<str>, folder: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random } fails { std.sys.IoError, automedia.engine.Failed } {
     let p = projects_of(store)
-    if project is .Some(name) { let at = asked_for(mut p,store,name,"agent")?; p.at.puts(id,at,"agent") } else { let at = p.speaks(title); if at == "" { return }; p.at.puts(id,at,"name") }
+    if project is .Some(name) { let at = asked_for(mut p,store,name,"agent")?; p.at.puts(id,at,"agent"); learns(mut p,store,at,folder) }
+    else { let at = p.speaks(title); if at != "" { p.at.puts(id,at,"name") } else if p.here(folder) is .Some(x) { p.at.puts(id,x.id,"folder") } else { return } }
     keep_projects(mut store,p.at)?
 }
 /// A copy lives where the first one does.
@@ -194,7 +208,7 @@ fn project_op(mut store: Store, name: str, req: std.json.Cursor) -> str needs { 
         let counts = Map.new<str,u64>(); let none = 0u64
         for id in order(root)?.ids { if p.of(id) is .Some(x) { counts.insert(x.id.clone(),(counts.get_cloned(x.id) ?? 0)+1) } else { none += 1 } }
         let rows: Vec<str> = []; for x in p.book.list() { if !p.at.apart.contains(x.id) { rows.push("{\"name\":${std.json.encode(x.name)},\"compositions\":${counts.get_cloned(x.id) ?? 0}}") } }
-        return "{\"projects\":[${std.text.join(rows,",")}],\"withoutProject\":$none}"
+        return "{\"projects\":[${std.text.join(rows,",")}],\"withoutProject\":$none${if p.here(req.str_or("folder","")?) is .Some(x) { ",\"here\":${std.json.encode(x.name)}" } else { "" }}}"
     }
     let asked = req.bool_or("asked",false)?; let wants = req.field("project")?.decode<Option<str>>()? ?? ""
     if name == "renameProject" {

@@ -197,6 +197,6 @@ fn install(mut store:Store,req:std.json.Cursor,duplicate:bool) -> str
     edit.changes.push(Change {path:id.clone(),kind:"install"})
     commit(edit)?
     announce(mut store,id,op,detail)
-    if duplicate {settles_beside(mut store,id,old)?} else if !replace {settles(mut store,id,doc.name,.None)?}
+    if duplicate {settles_beside(mut store,id,old)?} else if !replace {settles(mut store,id,doc.name,.None,"")?}
     if duplicate {told(root,doc)} else {"{\"composition\":${told(root,doc)},\"catalogMismatch\":$mismatch$backup}"}
 }

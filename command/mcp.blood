@@ -103,10 +103,11 @@ fn mcp(mut store:automedia.library.Store,mut c:Client,req:Request)
         args.insert("ids",ids)
         args.remove("compositionIds")
     }
+    let cwd=""; std.enc.push_percent_decode(mut cwd,req.headers.get("x-automedia-cwd") ?? "")?
+    // where an agent works says which project it works on
+    if cwd!="" && (op=="createComposition" || op=="listProjects") { args.insert("folder",std.json.Value.parse(std.json.encode(cwd))?) }
     if op=="importProject" || op=="saveProject" || op=="importAsset" || op=="startExport" {
         if args.get_cloned("path") is .Some(path) {
-            let cwd=""
-            std.enc.push_percent_decode(mut cwd,req.headers.get("x-automedia-cwd") ?? "")?
             if cwd.is_empty() { cwd=std.sys.Fs.resolve(".")? }
             let full=automedia.options.absolute(path.as_str() ?? "",cwd)
             args.remove("path")

@@ -78,7 +78,7 @@ Authoring with MCP
     type: "string",
     maxLength: 64,
     description:
-      "The project it belongs to, by name: what the person is working on, such as a game or a product. list_projects has the names. A new name makes a new project.",
+      "The project it belongs to, by name: what the person is working on, such as a game or a product. list_projects has the names. A new name makes a new project. Left out, it goes where its name says, or to the project you last named from the folder you work in.",
   };
   const settings = manifest.tools.tools.find((t) => t.name === "update_settings");
   settings.description =

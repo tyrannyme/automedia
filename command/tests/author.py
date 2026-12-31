@@ -15,8 +15,8 @@ with tempfile.TemporaryDirectory() as folder:
         port = str(sock.getsockname()[1])
     command = [str(Path(sys.argv[1]).resolve()), "--library", folder, "--port", port]
 
-    def run(*args, stdin=None, status=0):
-        p = subprocess.run(command + list(args), text=True, capture_output=True, timeout=20, input=stdin)
+    def run(*args, stdin=None, status=0, cwd=folder):
+        p = subprocess.run(command + list(args), cwd=cwd, text=True, capture_output=True, timeout=20, input=stdin)
         assert p.returncode == status, (args, p.returncode, p.stdout, p.stderr)
         return p.stderr if status else p.stdout
 
@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as folder:
             for name, project in (("One", "Lamp"), ("Two", "Lamp"), ("Lamp · three", None)):
                 made = json.loads(run("create", "--input", json.dumps({"name": name, "kind": "film", **({"project": project} if project else {})}), "--json"))
                 assert made["project"] == "Lamp", made
-            assert json.loads(run("list_projects", "--json")) == {"projects": [{"name": "Lamp", "compositions": 3}], "withoutProject": 2}
+            assert json.loads(run("list_projects", "--json")) == {"projects": [{"name": "Lamp", "compositions": 3}], "withoutProject": 2, "here": "Lamp"}
             both = {"compositionIds": [item["compositionId"], poster["compositionId"]], "project": "Harbour"}
             assert json.loads(run("set_project", "--input", json.dumps(both), "--json")) == {"project": "Harbour", "moved": 2}
             assert json.loads(run("rename_project", "--input", '{"project":"harbour","name":"Port"}', "--json")) == {"project": "Port"}
@@ -69,6 +69,18 @@ with tempfile.TemporaryDirectory() as folder:
                 seen += [c["compositionId"] for c in page["result"]]
                 more = {"after": page["next"]} if "next" in page else None
             assert seen == ids
+            # the folder an agent works in says which project it works on, until it works on two from there
+            beds = Path(folder, "work", "garden", "beds")
+            (beds / "north").mkdir(parents=True)
+
+            def made(cwd, **given):
+                return json.loads(run("create", "--input", json.dumps({"name": "New", "kind": "film", **given}), "--json", cwd=cwd)).get("project")
+
+            assert made(beds.parent, project="Garden") == "Garden" == made(beds.parent) == made(beds / "north")
+            assert made(beds, project="Beds") == "Beds" == made(beds / "north") and made(beds.parent) == "Garden"
+            assert made(beds.parent, name="Lamp · four") == "Lamp", "its name says more than the folder"
+            assert made(beds.parent, project="Shed") == "Shed" and made(beds.parent) is None and made(beds / "north") == "Beds"
+            assert "here" not in json.loads(run("list_projects", "--json", cwd=beds.parent))
             assert "again" in run("list", "--input", '{"limit":2,"after":"missing"}', status=1) and "500" in run("list", "--input", '{"limit":0}', status=1)
             with subprocess.Popen(command + ["mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as relay:
                 def ask(method, params):

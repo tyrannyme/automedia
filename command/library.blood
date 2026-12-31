@@ -218,7 +218,7 @@ pub fn run(mut store: Store, name: str, input: str) -> str
         list.ids.insert(0,id.clone()) ?? ()
         stage(mut edit,".order.json","${std.json.encode_pretty(list)}\n")?
         publish(mut store,edit,doc,"create_composition","{\"name\":${std.json.encode(title)}}")?
-        settles(mut store,id,title,req.opt_str("project")?)?
+        settles(mut store,id,title,req.opt_str("project")?,req.str_or("folder","")?)?
         let made = get(root,id)?; let answer = homed(told(root,made),projects_of(store),id)
         // nobody has to say it, but an agent that didn't is asked once
         return if made.kind is .None { "${answer[0..answer.len()-1]},\"next\":\"Say what it is meant to be: update_settings with kind image, film or sound.\"}" } else { answer }
