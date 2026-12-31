@@ -101,7 +101,6 @@ struct Auto {
     leaves: bool = false                 // the wall was left for what is open: its picture travels
     typed: str = ""                      // the letters of the word that may be on its way
     typed_from: Option<Before> = .None
-    by_key: bool = false                 // and a key did that
     said_key: u64 = 0                    // when S opened the box to say something in
     was: std.json.Value = .Null                    // how the window was when it closed the last time
     draft: Option<Draft> = .None
@@ -146,7 +145,7 @@ fn Auto.goes_back(mut t: Auto) { if t.wall { t.wall = false; t.leaves = !t.fresh
 fn Auto.to_wall(mut t: Auto, mut k: auto.look.Look) {
     let leaves = !t.wall; t.wall = true; t.tape.playing = false; t.saying = .None; t.reading = ""; t.hall.choose_none(); if t.nth() is .Some(i) { t.hall.last = .Some(t.rows[i].n) }
     t.hangs(); if t.hall.last is .Some(n) { t.seek = .Some(n); t.hall.choose(n,false,false); t.hall.choose_none() }     // the arrow keys begin there
-    if leaves && !k.cuts && !k.still { if t.open is .Some(o) { t.went = t.square(k,o); t.went_for = 0 } }
+    if leaves && !k.cuts && !k.still && !k.by_keys() { if t.open is .Some(o) { t.went = t.square(k,o); t.went_for = 0 } }
 }
 /// Something is in the hand: what comes in waits.
 fn Auto.held(t: Auto) -> bool { t.tape.held() || t.pull is .Some(_) }
@@ -394,7 +393,7 @@ fn Auto.begins(mut t: Auto, mut k: auto.look.Look) {
         first = t.typed.clone(); t.tools = b.tools; t.panel = b.panel; t.tape.loops = b.loops; t.loud = b.loud; t.zoom = b.zoom; t.cx = b.cx; t.cy = b.cy; if t.tape.all != b.all { t.tape.all = b.all; t.fills() }
         if t.group != b.group { t.turns_back(.Back) }; k.hush()
     } } }
-    t.typed = ""; t.says(mut k,.None); t.by_key = true; if first != "" { if t.saying is .Some(s) { let q = s.clone(); q.text = words_put(mut k,"${q.text.text}$first"); t.saying = .Some(q) } }
+    t.typed = ""; t.says(mut k,.None); if first != "" { if t.saying is .Some(s) { let q = s.clone(); q.text = words_put(mut k,"${q.text.text}$first"); t.saying = .Some(q) } }
 }
 
 fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
@@ -427,7 +426,7 @@ fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
     let .Some(o) = t.open else { return }
     match id {
         VALUES | REMARKS | EXPORT => { if id == REMARKS { k.settled() }; t.panel = if t.panel == id { 0 } else { id }; if t.panel != 0 { t.last_panel = t.panel }; if t.panel == EXPORT { if t.format == "" { t.format = best(o) }; t.asks_made(o.id) } }
-        SAY => if t.saying is .Some(_) { t.saying = .None } else { t.says(mut k,.None); t.by_key = k.by_key; if k.by_key { t.said_key = k.pressed_at } }
+        SAY => if t.saying is .Some(_) { t.saying = .None } else { t.says(mut k,.None); if k.by_key { t.said_key = k.pressed_at } }
         CANCEL => t.saying = .None
         SEND => if t.saying is .Some(s) { if s.text.is_empty() && s.at is .None { return }; if s.about != "" { let r = s.about.clone(); t.judges("write back",r,s.text.text.trim().clone()) } else { t.wants.push(.Send { said: s.clone() }) } }
         // in the middle of a sentence it sends that, and in a field it only leaves it

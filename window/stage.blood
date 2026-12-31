@@ -8,13 +8,13 @@ fn words_put(mut k: auto.look.Look, s: str) -> auto.look.Text { let t = auto.loo
 fn small_id() -> ui.Id { stage_id().child("small").child("i") }
 /// The wall's picture travels to the stage, or back. The kit can't yet take it to a place that is partly outside the window,
 /// where the square round a wide picture is: such a one stands there at once.
-fn Auto.flies(t: Auto, mut k: auto.look.Look, o: Open, from: ui.Id, to: ui.Id) { if t.square(k,o) is .Some(_) { k.fly(t.thumb_of(o.id),from,to) } }
+fn Auto.flies(t: Auto, mut k: auto.look.Look, o: Open, from: ui.Id, to: ui.Id) { if t.square(k,o) is .Some(_) { let _ = k.fly(t.thumb_of(o.id),from,to) } }
 fn Auto.square(t: Auto, k: auto.look.Look, o: Open) -> Option<(f32,f32,f32)> {
     let h = k.h-auto.look.size.BAR-t.tape_tall(k); let (_,_,a,b) = fit(o,k.w,h); let side = std.num.max<f32>(a,b); if side > h || side > k.w { return .None }
     .Some((std.f32.round((k.w-side)*0.5),std.f32.round((h-side)*0.5),side))
 }
-/// The picture appears where the wall's one has landed: not while that one is still on its way, or it would be there twice.
-fn landed(k: auto.look.Look) -> f32 { if k.lands(small_id()) >= 0.7 { 1.0 } else { 0.0 } }
+/// The picture appears once the wall's one has landed, or it would be there twice.
+fn landed(k: auto.look.Look) -> f32 { if k.landed(small_id()) { 1.0 } else { 0.0 } }
 fn Auto.thumb_of(t: Auto, id: str) -> ui.ImageId { if t.numbers.get_cloned(id) is .Some(n) { t.thumbs.get_cloned(n) ?? ui.ImageId.none() } else { ui.ImageId.none() } }
 fn ask_id() -> ui.Id { auto.look.ask_words(stage_id().child("ask at"),"ask") }
 
@@ -121,8 +121,7 @@ fn Auto.asks(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, s: Saying
     // on the other side of the spot where there is no room for it
     let wide = auto.look.size.NOTE; let left = if sx+16.0+wide > w-60.0 { sx-16.0-wide } else { sx+16.0 }
     let ax = std.num.clamp(left,8.0,std.num.max<f32>(8.0,w-wide-8.0)); let ay = std.num.clamp(sy-20.0,52.0,std.num.max<f32>(52.0,h-tall-12.0))
-    // one that a key opened stands there at once: while a box fades in, what is typed would be lost
-    if t.by_key { auto.look.at(mut v,"ask at",ax,ay) { mut v => auto.look.ask(mut v,k,"ask",q) } } else { auto.look.rises(mut v,"ask at",ax,ay) { mut v => auto.look.ask(mut v,k,"ask",q) } }
+    auto.look.rises(mut v,"ask at",ax,ay) { mut v => auto.look.ask(mut v,k,"ask",q) }
 }
 /// A remark, opened where it was made.
 fn Auto.reads_out(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, s: Said, n: u64, at: (f32,f32,f32,f32), w: f32, h: f32) {
@@ -152,7 +151,7 @@ fn Auto.says(mut t: Auto, mut k: auto.look.Look, at: Option<(f32,f32)>) {
     let was = if t.saying is .Some(s) { s.clone() } else { Saying { text: auto.look.Text.of("") } }; let (a,b) = t.tape.stretch ?? (t.tape.now,0.0)
     if was.about == "" { was.time = if t.tape.stretch is .Some(_) { a } else { t.at_time() }; was.to = b; if at is .Some(p) { was.at = .Some(p) } }
     if t.trouble is .Some(q) { if q.what == .Page && was.text.is_empty() { was.text = words_put(mut k,"It can’t be drawn: ${q.why}") } }
-    if t.saying is .None { t.by_key = false }; t.reading = ""; t.tape.playing = false; t.saying = .Some(was); k.focus_on(ask_id())
+    t.reading = ""; t.tape.playing = false; t.saying = .Some(was); k.focus_on(ask_id())
 }
 /// The beginning of the picture that is up.
 fn Auto.at_time(t: Auto) -> f64 { if t.open is .Some(o) { t.at().to_f64()/o.fps.to_f64() } else { 0.0 } }
