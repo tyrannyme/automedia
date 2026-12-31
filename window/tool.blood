@@ -243,7 +243,7 @@ fn Auto.answered(mut t: Auto, mut k: auto.look.Look, tag: For, value: std.json.V
         .Trash => { let l: Vec<(str,str)> = []; for x in list_in(value,"compositions") { let id = words_of(x,"id"); l.push((id.clone(),words_of(x,"name"))); let n = t.number_of("trash $id"); if !t.thumbs.contains(n) { t.wants.push(.Thumb { n, path: "${words_of(x,"folder")}/.automedia/thumbnail.png" }) } }; t.trash = .Some(l); t.fresh = false; t.wall = true; t.hangs() }
         .Exports { id } => if t.is_open(id) { t.made.clear(); for x in items_of(value) { t.made.push(Made { name: words_of(x,"fileName"), format: words_of(x,"format"), bytes: whole(x,"bytes"), at: whole(x,"mtimeMs") }) }; t.made.sort_by { a, b => if a.at > b.at { .Less } else if a.at < b.at { .Greater } else { .Equal } } }
         .Export { id } => t.exports(mut k,id,value)
-        .File { id, name, at } => { let a = words_of(value,"asset"); t.call(.Probed { id: id.clone(), asset: a.clone(), name, at },"probeMedia","{\"compositionId\":${quoted(id)},\"asset\":${quoted(a)}}") }
+        .File { id, name, at } => { let a = words_of(value,"asset"); if is_still(a) { if t.is_open(id) { t.adds(mut k,a,name,at,.Null) }; return }; t.call(.Probed { id: id.clone(), asset: a.clone(), name, at },"probeMedia","{\"compositionId\":${quoted(id)},\"asset\":${quoted(a)}}") }
         .Probed { id, asset, name, at } => if t.is_open(id) { t.adds(mut k,asset,name,at,value) }
         .Saved { path } => { k.tell("Saved as ${file_of(path)}.","Show it",SHOW_NEWS); t.news = .Some(("",path)) }
         .Nothing => ()
@@ -251,9 +251,11 @@ fn Auto.answered(mut t: Auto, mut k: auto.look.Look, tag: For, value: std.json.V
 }
 fn items_of(v: std.json.Value) -> Vec<std.json.Value> { let l: Vec<std.json.Value> = []; if v is .List { items } { for x in items.view_of() { l.push(x.clone()) } }; l }
 fn file_of(path: str) -> str { let p = path.replace("\\","/").split("/"); p[p.len()-1].clone() }
+/// A picture stands as long as someone likes, whatever its file says.
+fn is_still(file: str) -> bool { automedia.library.image_format(automedia.library.extension(file)) }
 /// A file came in: a layer of its own, on top, from the needle on.
 fn Auto.adds(mut t: Auto, mut k: auto.look.Look, asset: str, name: str, at: f64, probed: std.json.Value) {
-    let .Some(o) = t.open else { return }; let kind = words_of(probed,"kind"); if kind == "" { kind = if automedia.library.flag(probed,"hasVideo") { "video" } else if automedia.library.flag(probed,"hasAudio") { "audio" } else { "image" } }
+    let .Some(o) = t.open else { return }; let kind = if is_still(asset) { "image" } else { words_of(probed,"kind") }; if kind == "" { kind = if automedia.library.flag(probed,"hasVideo") { "video" } else if automedia.library.flag(probed,"hasAudio") { "audio" } else { "image" } }
     let long = number(probed,"durationSeconds"); if long <= 0.0 { long = number(probed,"duration") }; if long <= 0.0 { long = std.num.min<f64>(5.0,std.num.max<f64>(1.0,o.seconds-at)) }
     let lane: u64 = 0; for l in o.layers { lane = std.num.max<u64>(lane,l.lane+1) }
     let id = "layer-${t.ms}"; let mute = kind == "image"

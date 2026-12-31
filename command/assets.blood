@@ -1,11 +1,11 @@
 namespace automedia.library
 
-fn extension(path:str) -> str {
+pub fn extension(path:str) -> str {
     let suffix=path.rsplit_once(".") ?? {return ""}
     std.text.ascii_lower_str(suffix.after)
 }
 
-fn image_format(ext:str) -> bool {
+pub fn image_format(ext:str) -> bool {
     match ext { "png"|"jpeg"|"jpg"|"gif"|"svg"|"webp" => true, _ => false }
 }
 
