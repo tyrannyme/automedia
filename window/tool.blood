@@ -125,7 +125,7 @@ fn Auto.to(mut t: Auto, id: str) {
 }
 fn Auto.to_wall(mut t: Auto, mut k: auto.look.Look) {
     t.wall = true; t.tape.playing = false; t.saying = .None; t.reading = ""; t.hall.choose_none(); if t.nth() is .Some(i) { t.hall.last = .Some(t.rows[i].n) }
-    t.hangs(); if t.hall.last is .Some(n) { t.hall.show(mut k,hall_id(),n) }
+    t.hangs(); if t.hall.last is .Some(n) { t.hall.show(mut k,hall_id(),n); t.hall.choose(n,false,false); t.hall.choose_none() }     // the arrow keys begin there
 }
 /// Something is in the hand: what comes in waits.
 fn Auto.held(t: Auto) -> bool { t.tape.held() || t.pull is .Some(_) }
@@ -135,7 +135,7 @@ fn Auto.take(mut t: Auto, mut k: auto.look.Look, move o: Open) {
     if t.open is .Some(x) {
         if x.id == o.id {
             // the agent said something while the window was open
-            for s in o.said { let had: u64 = 0; for q in x.said { if q.id == s.id { had = q.replies.len() } }; if s.replies.len() > had { if s.last() is .Some(a) { if t.reading != s.id { k.tell("Your agent: ${a.text}","Show it",SHOW_NEWS); t.news = .Some((o.id.clone(),s.id.clone())) } } } }
+            for s in o.said { let had: u64 = 0; for q in x.said { if q.id == s.id { had = q.replies.len() } }; if s.replies.len() > had { if s.last() is .Some(a) { if t.reading != s.id { k.keep("Your agent: ${a.text}","Show it",SHOW_NEWS); t.news = .Some((o.id.clone(),s.id.clone())) } } } }
         } else { t.before = x.id.clone() }
     }
     if !t.is_open(o.id) {
@@ -144,7 +144,7 @@ fn Auto.take(mut t: Auto, mut k: auto.look.Look, move o: Open) {
         if t.panel == EXPORT { t.asks_made(o.id) }
     }
     if t.trouble is .Some(q) { if q.what != .Page { t.trouble = .None } }
-    t.stale = false; t.open = .Some(o); t.fills(); t.resumes()
+    t.stale = false; t.open = .Some(o); t.fills(); t.resumes(mut k)
 }
 
 // ---- changes
@@ -152,7 +152,9 @@ fn Auto.change(mut t: Auto, mut k: auto.look.Look, say: str, turns: Vec<Turn>) {
 fn Auto.does(mut t: Auto, s: Step) { t.group += 1; t.sends(.New,t.group,s) }
 fn Auto.sends(mut t: Auto, way: Way, group: u64, s: Step) {
     if s is .Hand { id, say: _, turns } { if t.open is .Some(x) { if x.id == id { let o = x.clone(); o.put(turns); t.open = .Some(o); t.fills() } } }
-    let (name,input) = s.call(); t.out += 1; t.call(.Stepped { way, group, step: s.clone() },name,input)
+    // what was undone says so where people read what happened
+    let told = s.clone(); if s is .Hand { id, say, turns } { if way == .Back { told = Step.Hand { id: id.clone(), say: "Undone: $say", turns: turns.clone() } } }
+    let (name,input) = told.call(); t.out += 1; t.call(.Stepped { way, group, step: s.clone() },name,input)
     if s is .Unapprove { id, closed } { for c in closed { let r = "{\"compositionId\":${quoted(id)},\"act\":\"restore\",\"to\":${part(c,"to").encode()},\"was\":${quoted(words_of(c,"was"))}}"; t.call(.Nothing,"windowRemark",r) } }
 }
 /// Undo or redo: all that was done together goes together.
@@ -375,11 +377,11 @@ fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
     }
     let .Some(o) = t.open else { return }
     match id {
-        VALUES | REMARKS | EXPORT => { t.panel = if t.panel == id { 0 } else { id }; if t.panel == EXPORT { if t.format == "" { t.format = best(o) }; t.asks_made(o.id) } }
+        VALUES | REMARKS | EXPORT => { if id == REMARKS { k.settled() }; t.panel = if t.panel == id { 0 } else { id }; if t.panel == EXPORT { if t.format == "" { t.format = best(o) }; t.asks_made(o.id) } }
         SAY => if t.saying is .Some(_) { t.saying = .None } else { t.says(mut k,.None) }
         CANCEL => t.saying = .None
         SEND => if t.saying is .Some(s) { if s.text.is_empty() && s.at is .None { return }; if s.about != "" { let r = s.about.clone(); t.judges("write back",r,s.text.text.trim().clone()) } else { t.wants.push(.Send { said: s.clone() }) } }
-        APPROVE => if o.approved { t.does(.Unapprove { id: o.id.clone(), closed: [] }) } else { t.does(.Approve { id: o.id.clone(), seen: o.seen.clone() }) }
+        APPROVE => if o.approved { t.does(.Unapprove { id: o.id.clone(), closed: [] }) } else { k.settled(); t.does(.Approve { id: o.id.clone(), seen: o.seen.clone() }) }
         FILES => t.wants.push(.Run { path: o.folder.clone() })
         PICTURE => { t.zoom = 1.0; t.cx = 0.5; t.cy = 0.5; t.zoomed = k.now }
         REAL => { let (_,_,a,_) = fit(o,k.work_wide(t.panel != 0),k.h-auto.look.size.BAR-t.tape_tall(k)); t.zoom = std.num.max<f32>(1.0,o.w.to_f32()/(a*k.scale)); t.zoomed = k.now }

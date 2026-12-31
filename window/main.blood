@@ -132,7 +132,7 @@ fn Live.send(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channel
 }
 fn Live.hear(mut l: Live, mut w: auto.look.Opened<Auto>, chores: std.sync.Channel<Chore>, move c: Came) needs { ui.WindowHost } {
     match move c {
-        .Answer { tag, value } => { if l.waits > 0 { l.waits -= 1 }; w.app.tool.answered(mut w.app.look,tag,value); if tag is .Stepped { way: _, group: _, step } { if step is .Say { id: _, input, picture } { let _ = input; if picture != "" { let _ = chores.send(.Tidy { path: picture }) } } } }
+        .Answer { tag, value } => { if l.times != "" { l.log.push("answer ${w.app.look.now}") }; if l.waits > 0 { l.waits -= 1 }; w.app.tool.answered(mut w.app.look,tag,value); if tag is .Stepped { way: _, group: _, step } { if step is .Say { id: _, input, picture } { let _ = input; if picture != "" { let _ = chores.send(.Tidy { path: picture }) } } } }
         .Wrong { tag, code, why } => { if l.waits > 0 { l.waits -= 1 }; w.app.tool.refused(mut w.app.look,tag,code,why) }
         .Changed { id, what, value } => w.app.tool.changed(mut w.app.look,id,what,value)
         .Lost { why } => w.app.tool.trouble = .Some(Trouble { what: .Engine, why })
@@ -145,7 +145,7 @@ fn Live.hear(mut l: Live, mut w: auto.look.Opened<Auto>, chores: std.sync.Channe
 }
 
 /// The composition is another one, or bigger on the screen: the browsers begin anew. What is up stays until the new picture is there.
-fn Live.loads(mut l: Live, mut w: auto.look.Opened<Auto>, tunes: std.sync.Channel<Tune>, paint: std.sync.Channel<u8>, reel: std.sync.Mutex<Reel>) needs { ui.WindowHost, auto.audio.Device } {
+fn Live.loads(mut l: Live, mut w: auto.look.Opened<Auto>, tunes: std.sync.Channel<Tune>, paint: std.sync.Channel<u8>, reel: std.sync.Mutex<Reel>) needs { ui.WindowHost, auto.audio.Device, std.sys.Clock } {
     if w.app.tool.open is .None || w.app.tool.turn == 0 { return }
     let scale = w.app.tool.sharp(w.app.look); let same = w.app.tool.turn == l.turn
     if w.app.tool.tune != l.tune {
@@ -161,6 +161,7 @@ fn Live.loads(mut l: Live, mut w: auto.look.Opened<Auto>, tunes: std.sync.Channe
     }
     let .Some(o) = w.app.tool.open else { return }
     if o.empty() { l.turn = w.app.tool.turn; l.scale = scale; l.film = reel.with { mut r => r.load(.None); r.turn }; let old = w.app.tool.shown; w.app.tool.shown = ui.ImageId.none(); w.app.tool.shown_at = .None; if !old.is_none() { w.sh.release_image(old) }; w.changed(); return }
+    if l.times != "" { l.log.push("load scale $scale at ${std.sys.Clock.now()}") }
     let film = automedia.player.Film { url: "${w.app.tool.place}/compositions/${o.id}/content/index.html", width: o.w, height: o.h, fps: o.fps, count: o.count, alpha: o.clear(), scale }
     let at = w.app.tool.at(); l.film = reel.with { mut r => r.load(.Some(film.clone())); r.at = at; r.turn }; l.dial = 0
     if !same {
@@ -235,7 +236,7 @@ fn Live.pictures(mut l: Live, mut w: auto.look.Opened<Auto>, paint: std.sync.Cha
 }
 
 fn Live.round(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channel<Call>, came: std.sync.Channel<Came>, tunes: std.sync.Channel<Tune>, seen: std.sync.Channel<Seen>, chores: std.sync.Channel<Chore>, paint: std.sync.Channel<u8>, unpack: std.sync.Channel<u8>, reel: std.sync.Mutex<Reel>) needs { ui.WindowHost, auto.audio.Device, auto.desktop.Desktop, std.sys.Stdio, std.sys.Clock } {
-    if l.began == 0 { l.began = w.app.look.now }
+    if l.began == 0 { l.began = w.app.look.now; if l.times != "" { l.log.push("begins ${l.began}") } }
     w.app.tool.ms = (std.sys.Clock.wall().ns/1000000).to_u64()
     l.send(mut w,calls,came,chores,reel)
     while came.try_recv() is .Ok(c) { l.hear(mut w,chores,move c) }
@@ -254,7 +255,7 @@ fn Live.round(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channe
             .Frame => ()
         }
     }
-    if !l.off { l.keeps(mut w,chores) }
+    l.keeps(mut w,chores)
     if l.measure > 0.0 { l.measured(mut w,reel) }
 }
 /// What a browser said went wrong: with the page, or with itself.

@@ -1,0 +1,124 @@
+"""The whole job, as a person and an agent do it together, in the real window on a hidden screen:
+python3 window/tests/job.py [PICTURES]. It leaves its pictures in the folder PICTURES."""
+import http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+with socket.create_server(("127.0.0.1", 0)) as free:
+    PORT = free.getsockname()[1]
+
+
+def ask(path, body):
+    c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=60)
+    c.request("POST", path, json.dumps(body), {"content-type": "application/json", "accept": "application/json, text/event-stream"})
+    text = c.getresponse().read().decode()
+    c.close()
+    return text
+
+
+def api(op, **input):
+    r = json.loads(ask("/api/" + op, input))
+    assert r["ok"], (op, r)
+    return r["data"]
+
+
+def tool(name, **input):
+    text = ask("/mcp", dict(jsonrpc="2.0", id=1, method="tools/call", params=dict(name=name, arguments=input)))
+    r = json.loads(next((l[6:] for l in text.splitlines() if l.startswith("data: ")), text))["result"]
+    return r["structuredContent"]
+
+
+def until(what, seconds=20):
+    end = time.time() + seconds
+    while time.time() < end:
+        r = what()
+        if r:
+            return r
+        time.sleep(0.05)
+    raise AssertionError("waited in vain for " + what.__name__)
+
+
+def window(folder, library, name, steps, env={}):
+    script = folder / (name + ".txt")
+    script.write_text("\n".join(["size 1280 800", "wait 200", *steps]) + "\n")
+    env = dict(os.environ, AUTOMEDIA_TEST_LIBRARY=str(library), AUTOMEDIA_TEST_PORT=str(PORT), KWIN_LOG=str(folder / "screen.log"), **env)
+    return subprocess.Popen([ROOT / "window/tools/hidden", ROOT / "window/start", "--open", "loop", "--script", str(script)], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=(folder / (name + ".log")).open("w"), start_new_session=True)
+
+
+def job(folder, pictures):
+    library = folder / "library"
+    subprocess.run([sys.executable, ROOT / "window/tests/library.py", library], check=True)
+    engine = subprocess.Popen([ROOT / "out/native/automedia", "daemon", "--library", library, "--port", str(PORT)], stderr=subprocess.DEVNULL)
+    shot = lambda n: f"shot {pictures / n}.png"
+    log = folder / "opened"
+    try:
+        def engine_is_up():
+            try:
+                return api("listCompositions")
+            except OSError:
+                return False
+        until(engine_is_up)
+
+        def agent():
+            r = tool("remark_wait", holder="ada", waitSeconds=25)["remark"]
+            assert r["text"] == "Make the moon bigger" and r["composition"]["id"] == "loop" and r["marks"][0]["n"] == 1, r
+            script = tool("read_file", compositionId="loop", path="blocks/scene/script.js")["content"]
+            tool("write_file", compositionId="loop", path="blocks/scene/script.js", content=script + "\n// bigger\n")
+            tool("remark_answer", remark=r["id"], holder="ada", text="It is twice as big now.")
+            said.append(r["id"])
+
+        said, failed = [], []
+
+        def guarded():
+            try:
+                agent()
+            except BaseException as e:
+                failed.append(repr(e))
+
+        t = threading.Thread(target=guarded)
+        t.start()
+        w = window(folder, library, "job", [
+            "click 560 300", "type Make the moon bigger", "wait 100", shot("1-says"), "key Enter", "wait 2500", "key D", "wait 200", shot("2-answered"),
+            "key V", "wait 100", "key Shift F", "click 1180 119", "key Ctrl A", "type The sea at night", "key Enter", "wait 300", shot("3-renamed"), "key Ctrl Z", "wait 400", "key Ctrl Shift Z", "wait 400",
+            "key A", "wait 300", "key Ctrl E", "wait 100", shot("4-approved"), "click 1070 328", "wait 3500", shot("5-exported"), "key Tab", "wait 50",
+        ], dict(AUTOMEDIA_TEST_OPEN=str(log)))
+        assert w.wait(45) == 0, (folder / "job.log").read_text()
+        t.join(5)
+        assert said and not failed, failed
+        now = api("windowOpen", compositionId="loop")
+        assert now["about"]["name"] == "The sea at night", now["about"]
+        assert now["approved"]
+        assert [r["state"] for r in now["remarks"]] == ["done"] and now["remarks"][0]["answers"], now["remarks"]
+        made = api("listExports", compositionId="loop")
+        assert [m["format"] for m in made] == ["mp4"] and made[0]["bytes"] > 10000, made
+        assert log.read_text().split()[0] == "open", log.read_text()   # its folder
+
+        # killed in the middle of a sentence: it is there again
+        w = window(folder, library, "killed", ["key S", "type And the boat", "wait 9000"])
+        kept = library / "window.json"
+        def the_words_are_kept():
+            return "And the boat" in kept.read_text()
+        until(the_words_are_kept)
+        mine = [p for p in Path("/proc").iterdir() if p.name.isdigit() and (p / "cmdline").exists() and str(folder / "killed.txt").encode() in (p / "cmdline").read_bytes() and b"automedia-window\0" in (p / "cmdline").read_bytes()]
+        assert mine, "the window runs"
+        for p in mine:
+            os.kill(int(p.name), 9)
+        w.wait(20)
+        w = window(folder, library, "again", [shot("6-again"), "type  too", "key Enter", "wait 600"])
+        assert w.wait(30) == 0, (folder / "again.log").read_text()
+        assert [r["text"] for r in api("windowOpen", compositionId="loop")["remarks"]][-1] == "And the boat too"
+    finally:
+        engine.terminate()
+        engine.wait(10)
+
+
+with tempfile.TemporaryDirectory(prefix="automedia-job-") as there:
+    pictures = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(there) / "pictures"
+    pictures.mkdir(parents=True, exist_ok=True)
+    try:
+        job(Path(there), pictures)
+    except AssertionError:
+        for l in Path(there).glob("*.log"):
+            shutil.copy(l, pictures)
+        raise
+print("the whole job: ok")

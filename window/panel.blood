@@ -4,8 +4,8 @@ namespace automedia.window
 // ---- values
 fn field_of(id: u32) -> ui.Id {
     match id {
-        V_NAME => at_row("all","name"), V_WIDE => at_row("all","size"), V_HIGH => auto.look.words_in("values","all","size","h"), V_FPS => at_row("all","fps"), V_LONG => at_row("all","long")
-        L_NAME => at_row("layer","name"), L_START => at_row("layer","start"), L_LONG => at_row("layer","long"), L_RATE => at_row("layer","rate"), _ => ui.NO_KEY
+        V_NAME => at_row("all","called"), V_WIDE => at_row("all","size"), V_HIGH => auto.look.words_in("values","all","size","h"), V_FPS => at_row("all","fps"), V_LONG => at_row("all","long")
+        L_NAME => at_row("layer","called"), L_START => at_row("layer","start"), L_LONG => at_row("layer","long"), L_RATE => at_row("layer","rate"), _ => ui.NO_KEY
     }
 }
 fn at_row(section: str, row: str) -> ui.Id { auto.look.words_in("values",section,row,"v") }
@@ -25,7 +25,7 @@ fn Auto.values(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32)
     let w = k.list_wide(auto.look.list_in("values"),w); let r = w-102.0; let ink = auto.look.color.soft()
     auto.look.list(mut v,k,"values") { mut v =>
         if o.layer(t.picked) is .Some(l) { let raw = o.track(l.id) ?? .Null; auto.look.section(mut v,"layer","The layer you picked",false) { mut v =>
-            auto.look.fact(mut v,"name","Name") { mut v => auto.look.field(mut v,k,"v",L_NAME,"",t.shows(k,L_NAME,l.name),r) }
+            auto.look.fact(mut v,"called","Name") { mut v => auto.look.field(mut v,k,"v",L_NAME,"",t.shows(k,L_NAME,l.name),r) }
             auto.look.fact(mut v,"start","Begins at") { mut v => auto.look.value(mut v,k,"v",L_START,"s",ink,t.shows(k,L_START,brief(l.start)),r) }
             auto.look.fact(mut v,"long","Lasts") { mut v => auto.look.value(mut v,k,"v",L_LONG,"s",ink,t.shows(k,L_LONG,brief(l.long)),r) }
             if l.kind != "image" { auto.look.fact(mut v,"rate","Speed") { mut v => auto.look.value(mut v,k,"v",L_RATE,"×",ink,t.shows(k,L_RATE,brief(number(raw,"rate"))),r) } }
@@ -37,7 +37,7 @@ fn Auto.values(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32)
         } }
         if o.knobs.len() > 0 { auto.look.section(mut v,"knobs","What it lets you change",false) { mut v => for i in 0..o.knobs.len() { t.knob_row(k,mut v,o.knobs[i],i.to_u32(),w) } } }
         auto.look.section(mut v,"all","The composition",true) { mut v =>
-            auto.look.fact(mut v,"name","Name") { mut v => auto.look.field(mut v,k,"v",V_NAME,"",t.shows(k,V_NAME,o.name),r) }
+            auto.look.fact(mut v,"called","Name") { mut v => auto.look.field(mut v,k,"v",V_NAME,"",t.shows(k,V_NAME,o.name),r) }
             auto.look.fact(mut v,"size","Size") { mut v => let half = (r-10.0)*0.5; auto.look.value(mut v,k,"v",V_WIDE,"w",ink,t.shows(k,V_WIDE,"${o.w}"),half); auto.look.value(mut v,k,"h",V_HIGH,"h",ink,t.shows(k,V_HIGH,"${o.h}"),half) }
             auto.look.fact(mut v,"long","Lasts") { mut v => auto.look.value(mut v,k,"v",V_LONG,"s",ink,t.shows(k,V_LONG,brief(o.seconds)),r) }
             auto.look.fact(mut v,"fps","Frame rate") { mut v => auto.look.value(mut v,k,"v",V_FPS,"fps",ink,t.shows(k,V_FPS,"${o.fps}"),r) }
