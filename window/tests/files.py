@@ -1,6 +1,6 @@
 """A file comes in with the mouse and by the system's own file box, in the real window on a hidden screen:
 python3 window/tests/files.py [PICTURES]. The one who drags is another program, as in life. The two ways run at the same time,
-each on a screen of its own."""
+each on a screen of its own. On Windows only the mouse has a test."""
 import os, shutil, subprocess, sys, tempfile, time, zlib, struct
 from pathlib import Path
 
@@ -24,6 +24,101 @@ def up(app):
     d.connect("prepare", lambda *a: Gdk.ContentProvider.new_for_value(Gdk.FileList.new_from_list([Gio.File.new_for_path(p) for p in sys.argv[1:]]))); label.add_controller(d); w.present()
 a = Gtk.Application(application_id="test.export.item"); a.connect("activate", up); a.run([])
 """
+
+# A screen nobody sees has no mouse on Windows: who asks there where it is, and over which window, gets no answer. So the program
+# that drags answers that for itself, and says when the button goes up. All the rest is Windows' own way of dragging.
+WINDOWS_SOURCE = r"""
+param([int]$Window, [string]$Over, [string]$Dropped, [string]$Files)
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing @'
+using System; using System.Collections.Specialized; using System.Drawing; using System.Runtime.InteropServices;
+using System.Threading; using System.Windows.Forms;
+public class Source : Form {
+  delegate bool Each(IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out int pid);
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr w, int[] r);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr w, IntPtr after, int x, int y, int cx, int cy, uint how);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr w, uint msg, IntPtr a, IntPtr b);
+  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr w, IntPtr to, uint how);
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, IntPtr info);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("kernel32.dll", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr from, string name);
+  [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string name);
+  [DllImport("kernel32.dll")] static extern bool VirtualProtect(IntPtr at, IntPtr size, uint how, out uint was);
+  delegate int Where(IntPtr point);
+  delegate IntPtr Under(long point);
+  static Where where; static Under under;
+  /// In this program alone, `name` is answered by `own`.
+  static void Answer(string name, Delegate own) {
+    IntPtr at = GetProcAddress(GetModuleHandle("user32.dll"), name); uint was;
+    byte[] jump = { 0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0 };
+    BitConverter.GetBytes(Marshal.GetFunctionPointerForDelegate(own).ToInt64()).CopyTo(jump, 2);
+    VirtualProtect(at, new IntPtr(12), 0x40, out was); Marshal.Copy(jump, 0, at, 12); VirtualProtect(at, new IntPtr(12), was, out was);
+  }
+  static IntPtr Holder(uint thread) {
+    int size = 24 + 6 * IntPtr.Size; IntPtr p = Marshal.AllocHGlobal(size);
+    Marshal.WriteInt32(p, size);
+    IntPtr w = GetGUIThreadInfo(thread, p) ? Marshal.ReadIntPtr(p, 8 + 2 * IntPtr.Size) : IntPtr.Zero;
+    Marshal.FreeHGlobal(p); return w;
+  }
+  static void Shot(IntPtr w, string path) {
+    int[] r = new int[4]; GetClientRect(w, r);
+    using (Bitmap b = new Bitmap(r[2], r[3])) {
+      using (Graphics g = Graphics.FromImage(b)) { IntPtr d = g.GetHdc(); PrintWindow(w, d, 3); g.ReleaseHdc(d); }
+      b.Save(path);
+    }
+  }
+  public static void Drag(int pid, string over, string dropped, string[] files) {
+    IntPtr window = IntPtr.Zero;
+    for (int i = 0; i < 100 && window == IntPtr.Zero; i++) {
+      Thread.Sleep(100);
+      EnumWindows((w, l) => { int n; int[] r = new int[4]; GetWindowThreadProcessId(w, out n); GetClientRect(w, r);
+        if (n == pid && IsWindowVisible(w) && r[2] >= 300) window = w; return true; }, IntPtr.Zero);
+    }
+    Rectangle all = SystemInformation.VirtualScreen;
+    SetWindowPos(window, new IntPtr(-1), all.X, all.Y, all.Width, all.Height, 0x10);
+    Thread.Sleep(2500);
+    where = p => { Marshal.WriteInt32(p, all.X + 600); Marshal.WriteInt32(p, 4, all.Y + 400); return 1; }; under = p => window;
+    Answer("GetCursorPos", where); Answer("WindowFromPoint", under);
+    Source s = new Source { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-30000, -30000) };
+    s.Shown += (a, b) => s.BeginInvoke((Action)(() => {
+      uint thread = GetCurrentThreadId(); bool up = false;
+      Thread hand = new Thread(() => {
+        for (int i = 0; i < 400; i++) {
+          PostMessage(Holder(thread), 0x200, new IntPtr(1), IntPtr.Zero); Thread.Sleep(20);
+          if (i == 60) { Shot(window, over); up = true; }
+        }
+      });
+      s.QueryContinueDrag += (c, q) => q.Action = up ? DragAction.Drop : DragAction.Continue;
+      StringCollection l = new StringCollection(); l.AddRange(files); DataObject data = new DataObject(); data.SetFileDropList(l);
+      hand.IsBackground = true; hand.Start();
+      DragDropEffects took = s.DoDragDrop(data, DragDropEffects.Copy);
+      Thread.Sleep(2500); Shot(window, dropped);
+      Console.WriteLine("window " + window + ", took " + took); s.Close();
+    }));
+    Application.Run(s);
+  }
+}
+'@
+[Source]::Drag($Window, $Over, $Dropped, $Files.Split('|'))
+"""
+
+
+def on_windows(folder, library):
+    from job import QUIET
+    (folder / "drag.ps1").write_text(WINDOWS_SOURCE, encoding="utf-8-sig")
+    w = subprocess.Popen([ROOT / "out/native/automedia-window.exe", "--library", library, "--port", str(PORT), "--mute", "--open", "loop"], stderr=(folder / "window.log").open("w"), **QUIET)
+    try:
+        for over, dropped, names in (("over", "dropped", ["Red #1 + café.png"]), ("over many", "many", MANY)):
+            r = subprocess.run(["powershell", "-NoProfile", "-Sta", "-ExecutionPolicy", "Bypass", "-File", folder / "drag.ps1", "-Window", str(w.pid), "-Over", folder / f"{over}.png",
+                                "-Dropped", folder / f"{dropped}.png", "-Files", "|".join(str(folder / n) for n in names)], capture_output=True, timeout=40, **QUIET)
+            said = (r.stdout + r.stderr).decode(errors="replace")
+            assert "took Copy" in said, said
+        assert w.poll() is None, "the window is gone"
+    finally:
+        if w.poll() is None:
+            w.terminate(); w.wait()
 
 
 def inside(folder, how):
@@ -74,7 +169,7 @@ def shot(folder, name):
 
 if len(sys.argv) > 2 and sys.argv[1] == "inside":
     inside(Path(sys.argv[2]), sys.argv[3]); sys.exit()
-if not (ROOT / "build/inject").exists():
+if os.name != "nt" and not (ROOT / "build/inject").exists():
     subprocess.run([ROOT / "kit/tools/input"], cwd=ROOT, check=True)      # what moves the mouse and the keys of the hidden screen
 sys.path.insert(0, str(ROOT / "window/tests"))
 how = sys.argv[1] if sys.argv[1:] and sys.argv[1] in ("mouse", "box") else ""
@@ -93,13 +188,16 @@ with tempfile.TemporaryDirectory(prefix="automedia-files-") as tmp:
     library, engine = started(folder)
     try:
         had = len(api("windowOpen", compositionId="loop")["media"]["tracks"])
+        if os.name == "nt":
+            assert how == "mouse", "on Windows only the mouse has a test"
+            on_windows(folder, library)
         env = dict(os.environ, AUTOMEDIA_TEST_LIBRARY=str(library), AUTOMEDIA_TEST_PORT=str(PORT), KWIN_LOG=str(folder / "screen.log"))
-        r = subprocess.run([ROOT / "kit/tools/hidden", sys.executable, __file__, "inside", folder, how], cwd=ROOT, env=env, timeout=60, capture_output=True, text=True)
+        r = None if os.name == "nt" else subprocess.run([ROOT / "kit/tools/hidden", sys.executable, __file__, "inside", folder, how], cwd=ROOT, env=env, timeout=60, capture_output=True, text=True)
         if pictures:
             pictures.mkdir(parents=True, exist_ok=True)
             for f in [*(p for p in folder.glob("*.png") if p.name.islower() and " #" not in p.name), *folder.glob("*.log")]:
                 shutil.copy(f, pictures / (f.name if f.suffix == ".png" else f"{how}-{f.name}"))
-        assert r.returncode == 0, (r.returncode, r.stdout + r.stderr)
+        assert r is None or r.returncode == 0, (r.returncode, r.stdout + r.stderr)
         tracks = api("windowOpen", compositionId="loop")["media"]["tracks"][had:]
         layers = [x.get("name", "") for x in tracks]
         assert layers == (["Red #1 + café.png", "One.png", "Two.png"] if how == "mouse" else ["Blue.svg"]), layers

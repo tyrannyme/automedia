@@ -29,7 +29,7 @@ Automedia has a new window, where you tell your agent what to change: click the 
 
 ### Gone
 
-- There is no command for Macs with an Intel processor or for Linux on ARM any more. Version 0.8.0 stays there for them.
+- This version doesn't run on Macs with an Intel processor or on Linux on ARM. They stay on 0.8.0, and the `automedia` command there says how to install it.
 
 ### The first start
 

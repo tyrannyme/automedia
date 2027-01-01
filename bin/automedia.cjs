@@ -13,8 +13,13 @@ const windows = process.platform === "win32";
 const native = path.join(__dirname, `../cli/automedia-${system}${windows ? ".exe" : ""}`);
 const args = process.argv.slice(2);
 if (!existsSync(native)) {
+  const older = { "darwin-x64": "Macs with an Intel processor", "linux-arm64": "Linux on ARM" }[system];
+  // The last one that ran on Node. The release workflow keeps this commit in the history of the `cli` branch.
+  const last = "3c01f3357c041ffa98c8716808b4336278ed21c1";
   console.error(
-    `Automedia has no command for ${system}. It runs on Linux and Windows with an x64 processor, and on Macs with Apple silicon.`,
+    older
+      ? `This version of Automedia doesn't run on ${older}. Version 0.8.0 is the last one that does. To install it:\n\n  npm install -g github:tyrannyme/automedia#${last}\n\nIf your agent's settings name github:tyrannyme/automedia#cli, write github:tyrannyme/automedia#${last} there instead.`
+      : `Automedia doesn't run on ${system}. It runs on Linux and Windows with an x64 processor, and on Macs with Apple silicon.`,
   );
   process.exit(1);
 }
