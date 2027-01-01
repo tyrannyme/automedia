@@ -26,4 +26,6 @@ This makes the AppImage, the Windows setup, and the two files the updater reads.
 
 Two tests go from one version to the next with copies of everything: `tests/update.py` on Linux and `tests/update_windows.py` on Windows. `public` takes a published version to what GitHub offers now: run it right after each release. `next` goes between two trials made with `--test-feed`, before one. Others begin with a real 0.8.0. None of them tells a program where to look for updates. Their first lines say what they need.
 
+`tests/icons.py` takes the icons out of finished packages, out of the menu after an install and after an update, and on Windows out of a running window, and holds each against the files in `assets`.
+
 On Linux, 0.8.0 replaces itself and closes, but most times it doesn't open the new version: it starts it from its own AppImage, which is gone by then. The first release after it has to say so in its notes: open Automedia once more.

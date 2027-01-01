@@ -6,6 +6,8 @@ Notable changes to Automedia. Releases also list every merged pull request.
 
 Remarks made by clicking on a film could land beside the spot. Now they land where you click.
 
+Automedia has its new icon everywhere: in the menu, the setup and the app.
+
 ## 0.9.0 (1 Jan 2027)
 
 Automedia has a new window, where you tell your agent what to change: click the spot in the picture and say it. The download is 12 to 26 MB, it opens in under a second, and it no longer needs Node.js. Your library stays as it is.

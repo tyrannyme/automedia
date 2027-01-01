@@ -20,7 +20,8 @@ else
 fi
 cp LICENSE "$stage/licenses/Automedia.txt"; cp kit/pkg/look/fonts/OFL.txt "$stage/licenses/Fonts-OFL.txt"
 echo "wgpu-native (https://github.com/gfx-rs/wgpu-native) is used under the Apache License 2.0, whose text is in Automedia.txt." > "$stage/licenses/wgpu-native.txt"
-cp assets/icon.png "$stage/icon.png"
+# the icon as it was drawn, in every size: the packager takes these files as they are
+cp -R assets/icon.ico assets/icon.icns assets/icon "$stage/"
 python3 - "$stage" "$version" "$other" "$(python3 .github/notes.py "$version" --first 2>/dev/null || true)" "${systems[@]}" <<'PY'
 import json, sys
 from pathlib import Path
