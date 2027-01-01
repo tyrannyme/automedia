@@ -1,9 +1,11 @@
 # Headless cloud rendering
 
-Automedia's engine does not need Electron, a display server, or a physical GPU.
-A cloud host still needs Node.js, native codec dependencies, a compatible
-Chromium headless shell, and permission to launch browser processes and use
-loopback sockets. An executable override cannot remove host sandbox restrictions.
+Automedia's engine is one native program. It needs no window, no display server,
+and no physical GPU. A cloud host needs Linux on x64 with glibc 2.35 or newer, a
+compatible Chromium headless shell, and permission to launch browser processes
+and use loopback sockets. Node.js 22.18 or newer is only needed to install and
+start the command from npm. An executable override cannot remove host sandbox
+restrictions.
 
 ## Pre-provisioned browser
 
@@ -20,15 +22,15 @@ Use the actual path in your image; the example is not an installation command.
 For an MCP client, put these variables in its server environment. Restart any
 already-running engine for the library: it retains the environment it started
 with. This affects validation, thumbnails, stills, offline audio and the video
-frame farm. It does not choose Electron's studio browser.
+frame farm. Automedia's window draws with the same browser.
 
 The file must exist and be executable (on Windows, a regular accessible file).
-Paths containing spaces are passed directly to Playwright, not through a shell.
+Paths containing spaces work as they are.
 An invalid path or failed explicit launch produces an error; Automedia never
 silently downloads or switches to another browser when an override is set.
-Unset or empty means the existing Playwright browser selection and first-render
-installation behavior. `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` continues to prevent
-that automatic installation.
+Unset or empty means the matching headless shell in Playwright's cache, or else
+one that the first render downloads into the library's `cache/chromium`.
+`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` prevents that download.
 
 Prefer the **Chromium headless shell matching the project's pinned Playwright
 version**. A system browser with a different version is not guaranteed compatible.
@@ -51,6 +53,10 @@ lockfile, with install scripts disabled.
 docker build -f tools/cloud/Dockerfile -t automedia-cloud-test .
 docker run --rm --init --cpus=2 --memory=4g --shm-size=512m automedia-cloud-test
 ```
+
+The smoke test still runs the older TypeScript engine in `src/engine`. The native
+engine's own tests are in `command/tests`, and CI runs them on the same kind of
+machine without a GPU.
 
 This is a test image, not a production daemon or an untrusted-content isolation
 boundary. It runs as `node`, requests no GPU or privileged capabilities, and

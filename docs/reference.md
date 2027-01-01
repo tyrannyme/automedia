@@ -4,7 +4,7 @@ The details behind the [README](../README.md).
 
 ## Projects
 
-Projects live in the library, which defaults to the studio's user-data directory (`~/.config/Automedia` on Linux, `%APPDATA%\Automedia` on Windows, `~/Library/Application Support/Automedia` on macOS):
+Projects live in the library, which defaults to Automedia's folder for user data (`~/.config/Automedia` on Linux, `%APPDATA%\Automedia` on Windows, `~/Library/Application Support/Automedia` on macOS):
 
 ```text
 compositions/<composition-id>/
@@ -19,11 +19,11 @@ compositions/<composition-id>/
 
 Save project writes a `.automedia` zip of the authored tree plus its poster. Import creates a new library item with a new id by default. Exports, activity logs, and generated music runtime files stay out of the snapshot. The live project remains in the library.
 
-Use `automedia import project.automedia` for a new copy. To replace an existing composition, use `automedia import project.automedia --id <compositionId>` or pass `compositionId` with `path` to the MCP tool `import_project`. The id, creation date and library position stay the same. An unknown id fails. The result includes `backupPath`, the previous folder in the library’s `compositions/.trash/`, including its local edits, exports and activity. To restore it, close the studio and stop the engine, move the replacement folder out of the library, then move the backup back under `compositions/` using the original id as its folder name.
+Use `automedia import project.automedia` for a new copy. To replace an existing composition, use `automedia import project.automedia --id <compositionId>` or pass `compositionId` with `path` to the MCP tool `import_project`. The id, creation date and library position stay the same. An unknown id fails. The result includes `backupPath`, the previous folder in the library’s `compositions/.trash/`, including its local edits, exports and activity. To restore it, close Automedia's window and stop the engine, move the replacement folder out of the library, then move the backup back under `compositions/` using the original id as its folder name.
 
 Projects default to 800×600 at 30 fps for three seconds with a transparent background. Composition sizes can range from 1 to 16,384 pixels, frame rates from 1 to 240 fps, and durations up to one hour.
 
-The studio edits visual-block HTML, CSS, and JS in code mode, and music patterns in a separate music editor. File writes use etags, so an agent or another process cannot silently overwrite a newer version. `composition.json` is managed through composition settings and cannot be written as a loose file. Music runtime HTML, CSS, and transport are generated and cannot be written as loose files.
+Agents write the code of blocks and music. In the window, a person says what to change, and changes values, layers and markers by hand; **Show the files** opens the folder for an editor of their own. File writes use etags, so an agent or another process cannot silently overwrite a newer version. `composition.json` is managed through composition settings and cannot be written as a loose file. Music runtime HTML, CSS, and transport are generated and cannot be written as loose files.
 
 ## Runtime API
 
@@ -49,7 +49,7 @@ Every block loads the Tailwind browser build, so Tailwind's Preflight reset appl
 
 ## Music
 
-`create_music_block` (or Add music in the studio) adds a first-class `music` clip. Authors write one file, `music/<asset>/pattern.js`, that exports a Strudel pattern:
+`create_music_block` adds a first-class `music` clip. Authors write one file, `music/<asset>/pattern.js`, that exports a Strudel pattern:
 
 ```js
 import { add, note, perlin, sine, stack, voicings } from "@strudel/web";
@@ -98,7 +98,7 @@ export default function pattern(gain) {
 }
 ```
 
-The default is the official Strudel getting-started showcase, rewritten onto built-in synths so it works offline. The bassline, lefthand voicings, and Euclidean snare figure stay; dirt-sample drums become sine/triangle/square hits. The studio opens a music editor for that file. The runtime wrapper, playback, mute, and volume stay managed and are not part of the HTML/CSS/JS block flow. Music clips are unmuted. Agents edit the pattern with `write_file` on `music/<asset>/pattern.js`. Sample banks are optional and need a network.
+The default is the official Strudel getting-started showcase, rewritten onto built-in synths so it works offline. The bassline, lefthand voicings, and Euclidean snare figure stay; dirt-sample drums become sine/triangle/square hits. The runtime wrapper, playback, mute, and volume stay managed and are not part of the HTML/CSS/JS block flow. Music clips are unmuted. Agents edit the pattern with `write_file` on `music/<asset>/pattern.js`. Sample banks are optional and need a network.
 
 ## Engine and CLI
 
@@ -113,40 +113,38 @@ automedia status    show the running engine
 automedia stop      stop it
 ```
 
-Options: `--library <dir>` serves another library (`AUTOMEDIA_LIBRARY`), and `--port <n>` runs a second engine beside the first (`AUTOMEDIA_LOOPBACK_PORT`). On `daemon`, `--idle-minutes <n>` sets the idle exit (`0` never exits), and `--export-slots <n>` and `--render-slots <n>` set how much runs at once. The defaults are one export per six cores, and one validation or thumbnail per four cores, between two and six. The default library is the studio's, so agents' compositions appear in the studio. An engine started in the background logs to `engine.log` in the library.
+Options: `--library <dir>` serves another library (`AUTOMEDIA_LIBRARY`), and `--port <n>` runs a second engine beside the first (`AUTOMEDIA_LOOPBACK_PORT`). On `daemon`, `--idle-minutes <n>` sets the idle exit (`0` never exits), and `--export-slots <n>` and `--render-slots <n>` set how much runs at once. The defaults are one export per six cores, and one validation or thumbnail per four cores, between two and six. The default library is the window's, so agents' compositions appear there. An engine started in the background logs to `engine.log` in the library.
 
 Agents can share one library because the engine serves it alone. Claim a composition with `claim_composition` before writing it. Export jobs report an absolute `outputPath`. Files are named after the project: `four-chords.mp4`, `four-chords-f79.png` for a still at frame 79, and `four-chords-2.mp4` when the name is taken. `exports/.exports.json` maps each file back to its job id.
 
-Thumbnails are for people, so the engine renders them only while a studio is open. Edits made with no studio open leave thumbnails stale until one connects.
+Thumbnails are for people, so the engine renders them only while a window is open. Edits made with no window open leave thumbnails stale until one connects.
 
 ## Localhost services
 
 The engine listens on `127.0.0.1:47821`:
 
 - `POST /mcp` for Streamable HTTP MCP, for clients that prefer it to stdio and for the native command's relays
-- `POST /api/<operation>` for the studio and the Node command's relays
+- `POST /api/<operation>` for the window
 - `GET /health` for the engine's version, library, and process, and whether it is busy
-- `GET /events` for server-sent studio and export events
+- `GET /events` for server-sent library and export events
 - `GET /compositions/<id>/content/<path>` for rendered project files
 - `GET /compositions/<id>/exports/<job-id>` for completed exports
-- `GET /compositions/<id>/thumbnail.png` for the project poster, and `?t=<seconds>&h=<pixels>` for one frame at that time, 16 to 240 pixels tall, as the timeline's filmstrips use
+- `GET /compositions/<id>/thumbnail.png` for the project poster, and `?t=<seconds>&h=<pixels>` for one frame at that time, 16 to 240 pixels tall, as the strips under the needle use
 
-The studio exposes Chromium remote debugging for its window at `http://127.0.0.1:47822`. Override either port when needed:
-
-```bash
-AUTOMEDIA_LOOPBACK_PORT=49000 AUTOMEDIA_CDP_PORT=49001 pnpm dev
-```
+`--port <n>` or `AUTOMEDIA_LOOPBACK_PORT` names another port.
 
 ## MCP tools
 
 - Projects: `list_compositions`, `get_composition`, `create_composition`, `update_settings`, `delete_composition`, `save_project`, `import_project`, `import_asset`, `get_activity`, `list_examples`, `reorder_compositions`, `claim_composition`, `release_composition`, `workspace_status`
+- Sorting into projects: `list_projects`, `set_project`, `rename_project`
+- What the person says: `remark_list`, `remark_wait`, `remark_show`, `remark_answer`
 - Files: `list_files`, `read_file`, `write_file`, `delete_file`
 - Media: `get_media`, `probe_media`, `create_block`, `create_music_block`, `put_track`, `delete_track`, `put_marker`, `delete_marker`
 - Controls: `list_controls`, `put_control`, `delete_control`
 - Runtime: `get_runtime_catalog`, `get_runtime_types`
 - Quality and export: `validate`, `start_export`, `get_export`, `cancel_export`
 
-`delete_composition` moves a project into `.trash`. `workspace_status` reports export jobs and composition leases, for one composition when given a `compositionId`. Results name compositions `compositionId` and export jobs `jobId`, as inputs do. Claim a composition before parallel writes. `start_export` runs validation first and queues jobs, which share the engine's export slots with every other agent's. Pass it a `path` to also save the finished file there. While a GIF, WebP, MP4, or WebM job captures, `get_export` reports `frame` of `frames`. MP4 and WebM capture spreads frames over a farm of headless browsers, one per two cores (and per gigabyte of memory) up to sixteen. Each browser draws a frame only when told to, after the composition has seeked and every shown video has handed over its new frame, so no frame is half drawn or from another time. Videos whose keyframes sit more than ten frames apart are first copied to seek proxies with a keyframe every ten frames, built on an NVIDIA GPU when there is one, and kept in `cache/seek-proxies` in the library for the next export; previews play the originals. Music renders offline, much faster than real time, aligned to the music's first beat. MP4 encodes H.264 with NVENC when the machine has it and x264 otherwise. WebM encodes VP9 with libvpx, and on Windows with the one in Chromium, because the bundled libvpx there needs a processor with AVX-512. Both formats are tagged BT.709, limited range. `import_asset` copies an image, font, text (`.txt`, such as a font's licence), or media file from disk into `assets/`. `validate` seeks to the start of every clip after its fonts load and reports uncaught errors and rejected promises from scripts and renderers. Supported formats are PNG, GIF, WebP, MP4, WebM, MP3, WAV, and OGG. PNG can capture a single time; GIF, WebP, MP4, and WebM render the full composition. MP3, WAV, and OGG export audio only. MP4 and WebM require even dimensions. WebM (VP9) preserves transparency. MP4 (H.264) requires an opaque background.
+`delete_composition` moves a project into `.trash`. `workspace_status` reports export jobs and composition leases, for one composition when given a `compositionId`. Results name compositions `compositionId` and export jobs `jobId`, as inputs do. Claim a composition before parallel writes. `start_export` runs validation first and queues jobs, which share the engine's export slots with every other agent's. Pass it a `path` to also save the finished file there. While a GIF, WebP, MP4, or WebM job captures, `get_export` reports `frame` of `frames`. MP4 and WebM capture spreads frames over a farm of headless browsers, one per two cores (and per gigabyte of memory) up to sixteen. Each browser draws a frame only when told to, after the composition has seeked and every shown video has handed over its new frame, so no frame is half drawn or from another time. Videos whose keyframes sit more than ten frames apart are first copied to seek proxies with a keyframe every ten frames, and kept in `cache/seek-proxies` in the library for the next export; previews play the originals. Music renders offline, much faster than real time, aligned to the music's first beat. MP4 encodes H.264 with x264, and WebM VP9 with libvpx, both in the encoder that comes with Automedia. Both formats are tagged BT.709, limited range. `import_asset` copies an image, font, text (`.txt`, such as a font's licence), or media file from disk into `assets/`. `validate` seeks to the start of every clip after its fonts load and reports uncaught errors and rejected promises from scripts and renderers. Supported formats are PNG, GIF, WebP, MP4, WebM, MP3, WAV, and OGG. PNG can capture a single time; GIF, WebP, MP4, and WebM render the full composition. MP3, WAV, and OGG export audio only. MP4 and WebM require even dimensions. WebM (VP9) preserves transparency. MP4 (H.264) requires an opaque background.
 
 ## Website
 
@@ -171,17 +169,17 @@ The apps look for a newer release by themselves and offer it in their title bar.
 
 ```text
 bin            The automedia command's entry point
-docs           README banner and studio screenshots
+docs           README pictures, and these pages
 cli            The built command and engine, refreshed by each release
-command        The automedia command in Blood
-src/engine     Library store, loopback server, MCP, operations, render pool, validation, export
-src/cli        The same command on Node, the engine daemon, and automedia.json
-src/main       Electron studio: window, dialogs, settings, updates; a client of the engine
-src/preload    Isolated contextBridge API
-src/renderer   React studio UI and state
-src/shared     Schemas, IPC contracts, clock, limits, and runtime types
+command        The engine and the automedia command, in Blood
+window         The app's window, in Blood
+kit            The parts the window shares with other tools, as they came
+src/engine     What runs in the pages, the examples and the texts of the MCP tools; also the older engine
+src/shared     Schemas, clock, limits, and runtime types
+src/cli        The older command, and what writes automedia.json
+src/main       The older Electron app, with src/preload and src/renderer. Releases no longer contain it
 fixtures       Media copied into media-backed examples
 site           automedia.tyranny.me and the compositions behind its gallery
 tools/oxlint   Local oxlint rules
-.agents/skills Agent skills, including run-automedia for driving the studio headlessly
+.agents/skills Agent skills, including run-automedia for driving the older Electron app
 ```

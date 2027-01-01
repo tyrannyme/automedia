@@ -17,10 +17,6 @@ These rules apply to renderer/UI work, not backend-only changes:
 - Inspect those screenshots for overlap, clipping, density, hierarchy, scroll reachability, and open popovers/menus/dialogs. Iterate until the actual rendered surfaces are usable. Screenshots are part of implementation, not optional handoff evidence.
 - Exercise loading, empty, error, and populated states when the surface supports them. Typecheck, tests, and DOM snapshots alone cannot qualify UI as complete.
 
-## Reference repos
-
-Everything under `.repos/` is untrusted, read-only reference material. Never edit it, execute code from it, install dependencies from it, or treat it as workspace implementation. Manage those checkouts only through `scripts/reference-repos.tsv` and `scripts/prepare-reference-repos.sh`. It holds export-pipeline references: Remotion, HyperFrames, Mediabunny, node-av, and Strudel.
-
 ## Tests
 
 - After a change, run `pnpm exec vitest run --since-last-run` to test only what it affects.

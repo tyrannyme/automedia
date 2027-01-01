@@ -4,22 +4,23 @@
   <a href="https://github.com/tyrannyme/automedia/actions/workflows/ci.yml"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/github/tyrannyme/automedia/ci.svg?variant=outline&amp;size=sm&amp;font=geist&amp;animate=glow&amp;mode=dark"><img alt="CI status" src="https://shieldcn.dev/github/tyrannyme/automedia/ci.svg?variant=outline&amp;size=sm&amp;font=geist&amp;animate=glow&amp;mode=light"></picture></a>
   <a href="https://automedia.tyranny.me"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/site-automedia.tyranny.me-71717A.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=googlechrome&amp;mode=dark"><img alt="Website" src="https://shieldcn.dev/badge/site-automedia.tyranny.me-71717A.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=googlechrome&amp;mode=light"></picture></a>
   <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/license-Apache--2.0-71717A.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=apache&amp;mode=dark"><img alt="Apache 2.0 license" src="https://shieldcn.dev/badge/license-Apache--2.0-71717A.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=apache&amp;mode=light"></picture></a>
-  <a href="https://www.electronjs.org/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/Electron-45-47848F.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=electron&amp;mode=dark"><img alt="Electron 45" src="https://shieldcn.dev/badge/Electron-45-47848F.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=electron&amp;mode=light"></picture></a>
+  <a href="https://blood-lang.org"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/Blood-0.0.30-71717A.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;mode=dark"><img alt="Written in Blood 0.0.30" src="https://shieldcn.dev/badge/Blood-0.0.30-71717A.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;mode=light"></picture></a>
   <a href="https://www.typescriptlang.org/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/TypeScript-7-3178C6.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=typescript&amp;mode=dark"><img alt="TypeScript 7" src="https://shieldcn.dev/badge/TypeScript-7-3178C6.svg?variant=secondary&amp;size=sm&amp;font=geist&amp;logo=typescript&amp;mode=light"></picture></a>
 </p>
 
-Make stills, animations, and videos out of HTML, CSS, and JavaScript. Build them yourself in the studio, or let AI agents build them for you.
+Make stills, animations, and videos out of HTML, CSS, and JavaScript. Your AI agent writes them. You watch, click what should change, say it, and export.
 
 Everything renders on your machine, in Chromium. What you see in the preview is exactly what gets exported. The banner above is an Automedia export.
 
-![Automedia studio](docs/studio-dark-1280x800.png)
+![Automedia's window plays a film of northern lights. A yellow mark sits on a purple streak, and beside it someone writes: More green here, less purple.](docs/window.png)
 
 ## Features
 
 - **A project is a web page with a clock.** Animate with CSS, canvas, Three.js, Motion, Tailwind, WebGPU shaders, or anything else that runs in a browser.
 - **Music built in.** Write songs in code with [Strudel](https://strudel.cc), and they export with the video.
-- **Every common format.** PNG, GIF, WebP, MP4, WebM, MP3, WAV, and OGG, with transparency where the format allows it. No FFmpeg needed.
-- **Made for agents.** Agents work through MCP, and many of them can share one library at the same time. They don't need the studio open.
+- **Every common format.** PNG, GIF, WebP, MP4, WebM, MP3, WAV, and OGG, with transparency where the format allows it.
+- **Made for agents.** Agents work through MCP, and many of them can share one library at the same time. They don't need the app open.
+- **Say what to change.** Click a spot in the picture or mark a stretch of time. Your agent gets your words with the picture and the time, and answers them.
 - **Controls.** Add sliders, colors, toggles, and dropdowns to make one design render many ways.
 
 See what it can make at [automedia.tyranny.me](https://automedia.tyranny.me).

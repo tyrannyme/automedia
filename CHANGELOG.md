@@ -29,13 +29,14 @@ Automedia has a new window, where you tell your agent what to change: click the 
 
 ### Gone
 
+- The code editor, the music editor and the light theme. Agents write the code now, and **Show the files** opens a composition's folder for your own editor.
 - This version doesn't run on Macs with an Intel processor or on Linux on ARM. They stay on 0.8.0, and the `automedia` command there says how to install it.
 
 ### The first start
 
 - Windows may warn about the setup, because it isn't signed: choose "More info", then "Run anyway".
 - macOS doesn't open the app the first time, because Apple hasn't checked it. Try once, then open System Settings, Privacy & Security, and choose "Open Anyway".
-- The first picture needs a headless Chromium of 110 MB, which Automedia fetches once.
+- The first picture needs a headless Chromium of 110 to 150 MB, which Automedia fetches once.
 
 ## 0.8.0 (31 Dec 2026)
 
