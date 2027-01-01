@@ -8,7 +8,7 @@ Automedia has a new window, where you tell your agent what to change: click the 
 
 **On Linux, open Automedia once more after this update.** 0.8.0 puts the new version in its place and closes, but most times it can't start it. Later updates restart by themselves.
 
-**On Windows**, this first update takes up to half a minute in which no window is open. Then the new one opens.
+**On Windows, download Automedia-0.9.0-Setup.exe and run it once.** Older versions can't find updates there. Close Automedia first. The setup shows no window: give it half a minute, then open Automedia from the Start menu. Later updates install from inside Automedia.
 
 ### New
 
