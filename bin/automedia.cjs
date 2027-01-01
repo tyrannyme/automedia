@@ -13,7 +13,9 @@ const windows = process.platform === "win32";
 const native = path.join(__dirname, `../cli/automedia-${system}${windows ? ".exe" : ""}`);
 const args = process.argv.slice(2);
 if (!existsSync(native)) {
-  const older = { "darwin-x64": "Macs with an Intel processor", "linux-arm64": "Linux on ARM" }[system];
+  const older = { "darwin-x64": "Macs with an Intel processor", "linux-arm64": "Linux on ARM" }[
+    system
+  ];
   // The last one that ran on Node. The release workflow keeps this commit in the history of the `cli` branch.
   const last = "3c01f3357c041ffa98c8716808b4336278ed21c1";
   console.error(
