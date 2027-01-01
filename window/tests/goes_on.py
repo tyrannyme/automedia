@@ -1,6 +1,6 @@
 """An export goes on where it stopped, and the window says so: python3 window/tests/goes_on.py [PICTURES]
 The engine is lost in the middle of a film, once with the window closed and once with it open."""
-import json, os, subprocess, sys, tempfile, time
+import json, os, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 import job
@@ -13,7 +13,15 @@ def drawn(id):
 def goes_on(folder, pictures):
     library, engine = job.started(folder)
     shot = lambda n: f"shot {pictures / n}.png"
-    mine = lambda: [int(p) for p in subprocess.run(["pgrep", "-f", f"daemon --library {library} "], capture_output=True, text=True).stdout.split()]
+
+    def mine():
+        """The engine that answers now."""
+        try:
+            h = json.load(urllib.request.urlopen(f"http://127.0.0.1:{job.PORT}/health", timeout=1))
+        except OSError:
+            return []
+        assert h["library"] == str(library), h
+        return [h["pid"]]
     about = library / "compositions/paper-boat/composition.json"
     engine.kill(); engine.wait()
     about.write_text(json.dumps(dict(json.loads(about.read_text()), width=960, height=540, fps=45, durationSeconds=20)))

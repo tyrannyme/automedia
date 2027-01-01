@@ -129,7 +129,7 @@ struct Auto {
     panel: u32 = 0
     last_panel: u32 = VALUES             // what the panel shows while it slides away
     tools: bool = false
-    home: ui.Id = ui.NO_KEY              // where on the wall the last picture went
+    home: u64 = 0                        // which picture went to the wall last
     shapes: Map<u64,f32> = Map.new<u64,f32>()     // the pictures of what isn't in the library
     up: auto.look.Goes = auto.look.Goes {}       // how much of the drawn picture shows over the wall's one
     leaves: bool = false                 // the wall was left for what is open: its picture travels
@@ -681,6 +681,7 @@ test "several answers lead to all of them, and back to the search" {
 test "escape closes one thing after another, and then it is the wall again" {
     let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.panel = VALUES; t.tools = true; k.tell("Copied.","",0)
     t.back(mut k); assert t.panel == 0 && !t.wall; t.back(mut k); assert !t.tools && !t.wall; t.back(mut k); assert !t.wall; k.hush(); t.back(mut k); assert t.wall
+    t.hangs(); t.hall.choose_none(); assert t.opens_now() == .Some(t.number_of("a")); t.run(mut k,ENTER); assert !t.wall    // the one with the line around it
 }
 test "the search on the wall finds what an open composition can do, and its letters stay for typing" {
     let t = tried(); t.wall = true; t.hangs(); let met = false

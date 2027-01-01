@@ -4,7 +4,7 @@ Notable changes to Automedia. Releases also list every merged pull request.
 
 ## 0.9.0 (not released yet)
 
-Automedia has a new window, where you tell your agent what to change: click the spot in the picture and say it. The download is 12 to 24 MB, it opens in under a second, and it no longer needs Node.js. Your library stays as it is.
+Automedia has a new window, where you tell your agent what to change: click the spot in the picture and say it. The download is 12 to 26 MB, it opens in under a second, and it no longer needs Node.js. Your library stays as it is.
 
 **On Linux, open Automedia once more after this update.** 0.8.0 puts the new version in its place and closes, but most times it can't start it. Later updates restart by themselves.
 

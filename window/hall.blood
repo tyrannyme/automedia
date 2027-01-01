@@ -133,13 +133,18 @@ fn Auto.covers(mut t: Auto, id: str) {
     if !t.thumbs.contains(n) { t.wants.push(.Thumb { n, path: "${t.library}/compositions/$id/.automedia/thumbnail.png", side: SQUARE.to_u64() }) }
     if t.large.get_cloned(n) is .Some(l) { if l.side >= 1000 && !l.is.is_none() { return } } else { t.large.insert(n,Large { side: 1000 }) }; t.wants.push(.Thumb { n, path: "${t.library}/compositions/$id/.automedia/cover.png", side: 1000 })
 }
+/// Which one opens now: the first that is chosen, or the one with the line around it, which was open last.
+fn Auto.opens_now(t: Auto) -> Option<u64> {
+    let l = t.hall.all_chosen(); if l.len() > 0 { return .Some(l[0]) }; if t.trash is .Some(_) || t.fresh { return .None }
+    let .Some(n) = t.hall.last else { return .None }; for g in t.hall.groups { for q in g.tiles { if q.n == n { return .Some(n) } } }; .None
+}
 fn Auto.walks(mut t: Auto, mut k: auto.look.Look, id: u32) {
     let at = t.hall_id()
     match id {
         LEFT => t.hall.step(mut k,at,-1,0), RIGHT => t.hall.step(mut k,at,1,0), UP => t.hall.step(mut k,at,0,-1), DOWN => t.hall.step(mut k,at,0,1)
         EVERY => t.hall.choose_all()
         LOOK_FOR => k.focus_on(auto.wall.strip_words(auto.look.id("strip")))
-        _ => { let l = t.hall.all_chosen(); if t.trash is .Some(all) { t.group += 1; for (one,name) in all { if t.numbers.get_cloned("trash $one") is .Some(n) { if l.contains(n) { t.sends(.New,t.group,.PutBack { id: one.clone(), name: name.clone(), index: 0 }) } } }; t.trash = .None; t.hangs() } else if l.len() > 0 { t.opens(l[0]) } }
+        _ => { let l = t.hall.all_chosen(); if t.trash is .Some(all) { t.group += 1; for (one,name) in all { if t.numbers.get_cloned("trash $one") is .Some(n) { if l.contains(n) { t.sends(.New,t.group,.PutBack { id: one.clone(), name: name.clone(), index: 0 }) } } }; t.trash = .None; t.hangs() } else if t.opens_now() is .Some(n) { t.opens(n) } }
     }
 }
 /// What is done to whole compositions: those that are chosen on the wall, or the open one.

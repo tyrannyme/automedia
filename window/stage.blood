@@ -11,11 +11,11 @@ fn picture_id() -> ui.Id { stage_id().child("picture").child("i") }
 fn Auto.flies_in(mut t: Auto, mut k: auto.look.Look, id: str, from: ui.Id) { if t.zoom <= 1.0 { let _ = k.fly(t.thumb_of(id),from,picture_id()) } }
 /// The moment it stood at travels to its place on the wall.
 fn Auto.flies_home(mut t: Auto, mut k: auto.look.Look, o: Open) {
-    let .Some(n) = t.numbers.get_cloned(o.id) else { return }; if t.zoom > 1.0 { return }; t.home = t.hall.spot(t.hall_id(),n)
-    let _ = k.fly(if t.shown.is_none() || t.trouble is .Some(_) { t.cover_of(n) } else { t.shown },picture_id(),t.home)
+    let .Some(n) = t.numbers.get_cloned(o.id) else { return }; if t.zoom > 1.0 { return }; t.home = n
+    let _ = k.fly(if t.shown.is_none() || t.trouble is .Some(_) { t.cover_of(n) } else { t.shown },picture_id(),t.hall.spot(t.hall_id(),n))
 }
-/// It is still on its way there.
-fn Auto.goes_home(t: Auto, k: auto.look.Look) -> bool { t.wall && !k.landed(t.home) }
+/// It is still on its way there. Its place gets another name when the wall is laid out anew on the way, so it is asked for each time.
+fn Auto.goes_home(t: Auto, k: auto.look.Look) -> bool { t.wall && !k.landed(t.hall.spot(t.hall_id(),t.home)) }
 /// Once each time round: what travels turns into what is there, as soon as that is there. A film's picture that comes later fades in over
 /// the cover on the stage, so that one can go on working there while a heavy one is drawn.
 fn Auto.fades(mut t: Auto, mut k: auto.look.Look) -> bool {
