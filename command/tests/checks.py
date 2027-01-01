@@ -30,7 +30,10 @@ window.automedia.registerRenderer(({ timeSeconds: t }) => {
 
 
 def api(op, **input):
-    r = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/api/{op}", json.dumps(input).encode(), {"content-type": "application/json"}), timeout=120))
+    try:
+        r = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/api/{op}", json.dumps(input).encode(), {"content-type": "application/json"}), timeout=120))
+    except urllib.error.HTTPError as e:
+        raise AssertionError((op, e.read().decode()[:2000])) from None
     assert r["ok"], (op, r)
     return r["data"]
 

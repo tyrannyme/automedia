@@ -12,9 +12,6 @@ on:
 permissions:
   contents: read
 
-env:
-  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-
 jobs:
   # What the programs carry with them: the pages, the examples and the text of the tools. The same for every system.
   pages:
@@ -32,8 +29,11 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      # Only here. The engine heeds this too, and its tests need the browser.
       - name: Install
         run: pnpm install --frozen-lockfile
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
 
       - name: Build
         env:

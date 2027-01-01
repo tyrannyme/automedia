@@ -8,7 +8,7 @@ import base64, functools, hashlib, http.server, json, os, shutil, signal, socket
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-FEED, PORT = 39750, 39751
+FEED, PORT = 39750, 28751      # not where the system takes ports for others, 32768 and up
 UP, DOWN = "ctrl0", "ctrl1"
 started = []
 
