@@ -4,6 +4,7 @@ FOLDER holds update.py, hidden.py from kit/tools/windows, a `library`, and in `f
   public        a published setup in `first`. It updates itself to what GitHub offers now
   closed, open  0.8.0's setup in `first`, and in `new` the one that a person opens by hand, with 0.8.0 closed or still open. 0.8.0 can't find updates
   next          the trials that window/package made
+With new/launcher.exe, which 7z takes out of the new setup, the installed launcher has to be that one afterwards.
 It needs a session with a screen: from ssh, start it as an interactive scheduled task. What it did is in FOLDER/said.txt. All but the
 trials are really installed, and removed again, so nothing of Automedia may be installed on that PC. Nothing here tells a program where
 to look for updates."""
@@ -186,6 +187,10 @@ def inside(how):
             until(lambda: holds(n.value, answer["sha512"].encode()), 25)
             print("GitHub's answer is in the window's memory")
     print("beside it:", sorted(p.name for p in root.iterdir()))
+    packed, right = HERE / "new/launcher.exe", True
+    if packed.exists():
+        right = (root / (command + ".exe")).read_bytes() == packed.read_bytes()
+        print("the launcher is the new setup's own:", right)
     if how in ("closed", "open"):
         print("of the old one there is left:", [str(p.relative_to(PROGRAMS)) for p in (PROGRAMS / "automedia").rglob("*")][:9])
     for ending in (".exe", ".com"):
@@ -216,6 +221,7 @@ def inside(how):
     assert real_one() == real, "the real library was touched"
     assert path_now() == path, "PATH is another one"
     print(f"the library is as it was: {len(had)} files. PATH and the PC's own library too")
+    assert right, "an old launcher stayed"
 
 
 def hidden():
