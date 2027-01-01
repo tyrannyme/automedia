@@ -6,6 +6,7 @@ const VERSION: str = "161.0.8219.4"
 struct Archive { arch: str, exe: str, bytes: u64, digest: str }
 fn archive() -> Archive {
     if std.os.target() is .Windows { Archive { arch: "win64", exe: "chrome-headless-shell.exe", bytes: 145688335, digest: "2a8b03eba5c794105abffad9547d80c92264b30057a6191925bfe45e582234f3" } }
+    else if std.os.target() is .MacOs { Archive { arch: "mac-arm64", exe: "chrome-headless-shell", bytes: 107967426, digest: "e83e1a940a6cda44cdc72a07c85da0452997723018761cf560de28cb7d3535c7" } }
     else { Archive { arch: "linux64", exe: "chrome-headless-shell", bytes: 138014538, digest: "5a72bbd73f9031eaca95a604d8e0c2a88286bf35109f2036928ca28c0152a430" } }
 }
 fn amiss(message: str) -> automedia.engine.Failed { automedia.engine.Failed { code: "capture_failed", message: message.clone() } }
@@ -19,7 +20,7 @@ pub fn found(library: str) -> str needs { std.sys.Env, std.sys.Fs } fails { std.
         return explicit
     }
     let a = archive()
-    let cache = if std.os.target() is .Windows { std.sys.Env.var("LOCALAPPDATA") ?? "" } else { std.sys.Env.var("XDG_CACHE_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.cache" }
+    let home = std.sys.Env.var("HOME") ?? ""; let cache = match std.os.target() { .Windows => std.sys.Env.var("LOCALAPPDATA") ?? "", .MacOs => "$home/Library/Caches", _ => std.sys.Env.var("XDG_CACHE_HOME") ?? "$home/.cache" }
     let existing = "$cache/ms-playwright/chromium_headless_shell-1260/chrome-headless-shell-${a.arch}/${a.exe}"
     if std.sys.Fs.exists(existing)? { return existing }
     let path = "$library/cache/chromium/$VERSION/${a.exe}"

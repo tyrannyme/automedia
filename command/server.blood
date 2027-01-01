@@ -242,14 +242,13 @@ pub fn serve(library: str,port: u16,version: str,idle: u64,slots:u64,light:u64,w
     defer std.sys.Fs.close_quiet(move lock)
     std.sys.Fs.lock(lock,.ExclusiveNonBlocking)?
     let store = automedia.library.open(root)?; store.book = auto.projects.path(); let looked = std.sys.Clock.now()
-    store.runtime = std.path.join(std.path.parent_in(std.path.host_flavor(),std.sys.Process.self_path()?) ?? ".","runtime")
+    let here = automedia.engine.home(std.sys.Process.self_path()?); store.runtime = std.path.join(here,"runtime")
     let socket = std.sys.Net.listen(std.sys.SocketAddr.localhost(port),std.sys.ListenOptions {reuse_addr:!(std.os.target() is .Windows)})?
     defer std.sys.Net.close_quiet(move socket)
     std.sys.Net.set_nonblocking(socket,true)?
     let actual = std.sys.Net.local_port(socket)?
     let active = Vec.new_linear<Worker>()
     defer { Vec.drain_with(move active) { move w => terminate(move w) } }
-    let here = std.path.parent_in(std.path.host_flavor(),std.sys.Process.self_path()?) ?? "."
     store.queue=Queue {items:[],library:library.clone(),here,base:"http://127.0.0.1:$actual",slots,light,width}
     takes_up(mut store.queue)
     let pid = std.sys.Process.pid()

@@ -70,8 +70,7 @@ pub fn clock_time(label:str) -> f64 {
 fn probe(store:Store,id:str,asset:str) -> str needs {auto.formats.Reader,std.sys.Fs,std.sys.Process}
     fails {std.sys.IoError,automedia.engine.Failed} {
     let file=safe(store.root,"$id/assets/$asset")?
-    let exe=if std.os.target() is .Windows {"ffmpeg.exe"} else {"ffmpeg"}
-    let cmd=std.sys.command("${store.queue.here}/$exe")
+    let cmd=std.sys.command(automedia.engine.encoder(store.queue.here))
     for s in ["-nostdin","-hide_banner","-protocol_whitelist","file","-i",file.clone()] { std.sys.arg(mut cmd,s) }
     cmd.timeout_ns=30000000000
     let text=std.sys.Process.run_status(cmd)?.stderr

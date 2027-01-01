@@ -13,7 +13,7 @@ starting the engine:
 ```sh
 export AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH=/opt/chromium/headless_shell
 export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-node bin/automedia.cjs daemon --library /data/automedia
+automedia daemon --library /data/automedia
 ```
 
 Use the actual path in your image; the example is not an installation command.

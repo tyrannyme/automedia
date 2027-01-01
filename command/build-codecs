@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Build on x86-64 Linux with GCC, GNU make, pkg-config and NASM. The windows
-# target also needs the x86_64-w64-mingw32 GCC and binutils toolchain.
+# build-codecs linux|windows|mac [FOLDER]: the one ffmpeg of Automedia, with only what it needs, to FOLDER/SYSTEM (out/codecs).
+# linux and windows are built on x86-64 Linux with GCC, GNU make, pkg-config and NASM. The windows target also needs the
+# x86_64-w64-mingw32 GCC and binutils toolchain. mac is built on a Mac with Apple silicon, Apple's tools and pkg-config.
 # For a Linux build that runs from glibc 2.35 on, in Bash: source kit/tools/package/linux/environment, then
 # PATH=$PWD/command/older-linux:$PATH command/build-codecs linux
 set -euo pipefail
-target=${1:?linux or windows}
-base=$(realpath -m "${2:-out/codecs}")
+target=${1:?linux, windows or mac}
+base=${2:-out/codecs}; mkdir -p "$base"; base=$(cd "$base" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
 src=$base/sources
 work=$base/build-$target
@@ -15,6 +16,8 @@ mkdir -p "$src" "$prefix" "$dist/notices"
 jobs=${JOBS:-4}
 host=()
 cross=
+alike=()
+gone=-Wl,--gc-sections
 ff=()
 vpx=x86_64-linux-gcc
 suffix=
@@ -26,27 +29,31 @@ case $target in
     ff=(--enable-cross-compile --target-os=mingw32 --arch=x86_64 --cross-prefix="$cross" --extra-ldflags=-static)
     vpx=x86_64-win64-gcc
     suffix=.exe ;;
+  mac)
+    # These packages are older than Apple silicon and don't guess it.
+    alike=(--build=aarch64-apple-darwin)
+    gone=-Wl,-dead_strip
+    vpx=arm64-darwin23-gcc
+    export MACOSX_DEPLOYMENT_TARGET=15.0 ;;
   *) exit 2 ;;
 esac
 export PKG_CONFIG_LIBDIR=$prefix/lib/pkgconfig
 export CFLAGS="-Os -std=gnu17 -ffunction-sections -fdata-sections"
 export CPPFLAGS="-I$prefix/include"
-export LDFLAGS="-L$prefix/lib -Wl,--gc-sections"
+export LDFLAGS="-L$prefix/lib $gone"
 export SOURCE_DATE_EPOCH=1757462400
 export LC_ALL=C
 inputs=()
-declare -A archives
 while read -r digest path; do
   archive=$src/${path##*/}
   inputs+=("sources/${path##*/}")
-  name=${path##*/}
-  archives[${name%%_*}]=$archive
   if [[ ! -s $archive ]]; then
     curl -fsSL --retry 3 "https://deb.debian.org/debian/pool/main/$path" -o "$archive.tmp"
     mv "$archive.tmp" "$archive"
   fi
-  echo "$digest  $archive" | sha256sum -c -
+  echo "$digest  $archive" | if command -v sha256sum >/dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi
 done <"$here/codecs.sha256"
+archive() { echo "$src/$1"_*.orig.tar.*; }
 
 build() (
   package=$1
@@ -55,18 +62,19 @@ build() (
   mkdir -p "$dir" "$dist/notices/$package"
   cd "$dir"
   if [[ ! -f configure ]]; then
-    tar xf "${archives[$package]}" --strip-components=1
+    tar xf "$(archive "$package")" --strip-components=1
   fi
   find . -maxdepth 1 -type f \( -iname 'COPYING*' -o -iname 'LICENSE*' -o -name PATENTS -o -name AUTHORS \) -exec cp {} "$dist/notices/$package/" \;
   case $package in
     zlib)
-      CC=${cross}gcc AR=${cross}ar RANLIB=${cross}ranlib ./configure --static --prefix="$prefix" ;;
+      CC=${CC:-${cross}gcc} AR=${cross}ar RANLIB=${cross}ranlib ./configure --static --prefix="$prefix" ;;
     libvpx)
       CROSS=$cross ./configure --target="$vpx" --prefix="$prefix" --as=nasm --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-vp8 --disable-vp9-decoder --disable-avx512 --disable-webm-io --disable-libyuv --enable-small ;;
     x264)
-      ./configure --prefix="$prefix" "${host[@]}" --cross-prefix="$cross" --enable-static --disable-cli --disable-opencl --bit-depth=8 --chroma-format=420 ;;
+      if [[ $target == mac ]]; then set -- --host=aarch64-apple-darwin; else set -- ${host[@]+"${host[@]}"}; fi
+      ./configure --prefix="$prefix" "$@" --cross-prefix="$cross" --enable-static --disable-cli --disable-opencl --bit-depth=8 --chroma-format=420 ;;
     ffmpeg)
-      ./configure "${ff[@]}" --prefix="$prefix" --disable-autodetect --disable-everything --disable-doc --disable-debug --disable-ffplay --disable-ffprobe --disable-network --disable-avdevice --enable-small --enable-static --disable-shared \
+      ./configure ${ff[@]+"${ff[@]}"} --prefix="$prefix" --disable-autodetect --disable-everything --disable-doc --disable-debug --disable-ffplay --disable-ffprobe --disable-network --disable-avdevice --enable-small --enable-static --disable-shared \
         --extra-cflags="-I$prefix/include -ffunction-sections -fdata-sections" --extra-ldflags="$LDFLAGS" --pkg-config=pkg-config --pkg-config-flags=--static \
         --enable-gpl --enable-zlib --enable-libmp3lame --enable-libopus --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 \
         --enable-protocol=file,pipe \
@@ -78,7 +86,8 @@ build() (
         --enable-filter=adelay,aformat,amix,anull,apad,aresample,asetpts,atrim,atempo,colorspace,format,fps,null,palettegen,paletteuse,scale,setpts,split,trim,volume
       make -j"$jobs" ffmpeg"$suffix"
       # A running encoder may still map the previous binary.
-      "$here/../kit/tools/replace-file" "$dist/ffmpeg$suffix" install -m755 -s --strip-program="${cross}strip" "ffmpeg$suffix"
+      "${cross}strip" "ffmpeg$suffix"
+      install -m755 "ffmpeg$suffix" "$dist/.new"; mv -f "$dist/.new" "$dist/ffmpeg$suffix"
       cp config_components.h "$dist/notices/ffmpeg/"
       touch .done
       return ;;
@@ -90,23 +99,25 @@ build() (
         opus) opts=(--disable-doc --disable-extra-programs) ;;
         libvorbis) opts=(--disable-docs --disable-examples --disable-oggtest) ;;
       esac
-      ./configure --prefix="$prefix" "${host[@]}" --disable-shared --enable-static "${opts[@]}" ;;
+      # A switch of its own for old Macs, which Apple's linker no longer knows.
+      if [[ $target == mac && $package == libvorbis ]]; then sed -i.old 's/-force_cpusubtype_ALL//g' configure; fi
+      ./configure --prefix="$prefix" ${host[@]+"${host[@]}"} ${alike[@]+"${alike[@]}"} --disable-shared --enable-static ${opts[@]+"${opts[@]}"} ;;
   esac
   make -j"$jobs"
   make install
   touch .done
 )
 # The assembler runs here, so it is made for this computer.
-if ! command -v nasm >/dev/null; then
+if [[ $target != mac ]] && ! command -v nasm >/dev/null; then
   tool=$base/nasm
   if [[ ! -x $tool/nasm ]]; then
     mkdir -p "$tool"
-    tar xf "${archives[nasm]}" -C "$tool" --strip-components=1
+    tar xf "$(archive nasm)" -C "$tool" --strip-components=1
     (cd "$tool" && env -u CPPFLAGS -u LDFLAGS CC=/usr/bin/gcc CFLAGS="-O2 -std=gnu17" ./configure && make -j"$jobs" nasm)
   fi
   export PATH=$tool:$PATH
 fi
 for dep in zlib libogg libvorbis opus lame libwebp x264 libvpx ffmpeg; do build "$dep"; done
 # Keep the exact, unmodified inputs and the recipe together beside the binary.
-tar czf "$dist/codec-source.tar.gz" -C "$here/.." command/build-codecs command/codecs.sha256 kit/tools/replace-file kit/LICENSE -C "$base" "${inputs[@]}"
+tar czf "$dist/codec-source.tar.gz" -C "$here/.." command/build-codecs command/codecs.sha256 -C "$base" "${inputs[@]}"
 wc -c "$dist/ffmpeg$suffix"

@@ -4,6 +4,7 @@
 #   WINDOWS_DIR   a folder in your home there
 set -eu
 cd "$(dirname "$0")/.."
+export BLOOD_CPU=${BLOOD_CPU:-generic}     # for every processor
 # one after the other: it is somebody's PC
 kit/tools/build automedia-window automedia.window.main --out out/windows --release --windows
 kit/tools/build automedia automedia.programs.native.main --out out/windows --release --windows

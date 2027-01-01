@@ -10,149 +10,90 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-  CSC_IDENTITY_AUTO_DISCOVERY: "false"
-
 jobs:
-  build:
-    strategy:
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            name: linux
-          - os: windows-2025
-            name: windows
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+  # The tag is the version, and CHANGELOG.md has to say what is new in it.
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
     steps:
-      - name: Keep LF line endings
-        run: git config --global core.autocrlf false
-
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12.31.0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      # The tag is the version. package.json is not bumped per release.
-      - name: Set version from tag
-        shell: bash
+      - id: tag
         run: |
           version="${GITHUB_REF_NAME#v}"
-          if ! [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} is not a vX.Y.Z version"
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not a vX.Y.Z version"
             exit 1
           fi
-          npm pkg set "version=${version}"
-
-      - name: Install
-        run: pnpm install --frozen-lockfile
-
-      # Linux finishes well before Windows, so checking there costs no time.
-      - name: Check
-        if: runner.os == 'Linux'
-        run: pnpm check
-
-      # CI tests what differs on Windows.
-      - name: Test
-        if: runner.os == 'Linux'
-        run: pnpm test
-
-      - name: Make
-        run: pnpm make
+          .github/notes.py "$version" > notes.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: automedia-${{ matrix.name }}
-          # latest*.yml and the blockmaps are what installed apps read to update.
-          path: |
-            out/make/*.AppImage
-            out/make/*.exe
-            out/make/*.blockmap
-            out/make/latest*.yml
-            out/make/zip/**/*.zip
-          if-no-files-found: error
+          name: part-notes
+          path: notes.md
 
-  command:
-    uses: ./.github/workflows/command.yml
+  check:
+    uses: ./.github/workflows/check.yml
+
+  apps:
+    needs: version
+    uses: ./.github/workflows/apps.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
 
   publish:
-    needs: [build, command]
+    needs: [check, apps]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      # Only the apps. The commands need the package around them, which the cli branch has.
       - uses: actions/download-artifact@v4
         with:
-          pattern: automedia-*
-          path: artifacts
+          name: part-notes
+
+      # latest*.yml is what installed apps read to update.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: app-*
+          path: release
           merge-multiple: true
 
+      # Nobody is offered a version before all of its files are there.
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          prerelease=""
-          case "${GITHUB_REF_NAME}" in *-*) prerelease="--prerelease" ;; esac
-          find artifacts -type f -print0 |
-            xargs -0 gh release create "${GITHUB_REF_NAME}" \
-              --title "Automedia ${GITHUB_REF_NAME}" \
-              --generate-notes \
-              --verify-tag \
-              ${prerelease}
+          gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag \
+            --title "Automedia $GITHUB_REF_NAME" --notes-file notes.md
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
 
-  # `npm install -g github:tyrannyme/automedia#cli` installs this release with
-  # its bundles and native commands built into cli/. They live only on the cli
-  # branch, never on main.
+  # `npm install -g github:tyrannyme/automedia#cli` installs this release's
+  # command for every system, built into cli/. It lives only on the cli branch,
+  # never on main.
   cli:
-    needs: publish
+    needs: [version, publish]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12.31.0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Set version from tag
-        run: npm pkg set "version=${GITHUB_REF_NAME#v}"
-
-      - name: Install
-        run: pnpm install --frozen-lockfile
-
-      - name: Build the bundles
-        run: pnpm build:cli
-
       - uses: actions/download-artifact@v4
         with:
-          pattern: command-*
-          path: cli
-          merge-multiple: true
+          pattern: part-*
+          path: parts
 
-      # Artifacts lose this, and git keeps it.
-      - name: Make the native commands executable
-        run: chmod 755 cli/automedia-linux-x64 cli/automedia-darwin-arm64
+      - name: Put it together
+        run: .github/cli-branch.sh "${{ needs.version.outputs.version }}" parts
 
       - name: Publish it to the cli branch
         run: |
-          # On top of the tag, with the tag's version in package.json.
           git add package.json
           git add -f cli
           git -c user.name="github-actions[bot]" \

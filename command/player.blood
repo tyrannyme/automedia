@@ -60,5 +60,5 @@ pub fn sound(program: str,here: str,library: str,id: str,url: str,scratch: str) 
     let root = "$library/compositions"
     let doc = automedia.library.get(root,id)?; let media = automedia.library.media(root,id)?
     let work = automedia.render.Work { library: library.clone(),here: here.clone(),url: url.clone(),id: id.clone(),scratch: scratch.clone(),format: "wav",output: "",quality: 80,time: 0.0,workers: 1,frame_seconds: PATIENCE }
-    automedia.render.mix(work,program,if std.os.target() is .Windows { "$here/ffmpeg.exe" } else { "$here/ffmpeg" },doc,media)?.0
+    automedia.render.mix(work,program,automedia.engine.encoder(here),doc,media)?.0
 }

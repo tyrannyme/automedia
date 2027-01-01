@@ -20,7 +20,7 @@ fn run(args: Vec<str>,native:bool) -> u8 needs {std.os.Libc,auto.formats.Reader,
     fails { automedia.options.Wrong, automedia.engine.Failed, std.sys.IoError, std.os.Errno, std.json.Bad, std.Malformed } {
     let options = automedia.options.parse(args)?
     // The engine and what it knows about itself are installed beside the command.
-    let here = std.path.parent_in(std.path.host_flavor(), std.sys.Fs.resolve(std.sys.Process.self_path()?)?) ?? "."
+    let here = automedia.engine.home(std.sys.Fs.resolve(std.sys.Process.self_path()?)?)
     let manifest = std.sys.Fs.read_text(std.path.join(here, "automedia.json"))?
     let facts = std.json.Cursor.new(manifest)
     let version = facts.field("version")?.as_str()?

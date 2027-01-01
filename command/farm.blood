@@ -211,7 +211,7 @@ fn render(work: Work) -> str
         return "{}"
     }
     if work.single {doc.durationSeconds=1.0/doc.fps.to_f64()}
-    let ff = if std.os.target() is .Windows { "${work.here}/ffmpeg.exe" } else { "${work.here}/ffmpeg" }
+    let ff = automedia.engine.encoder(work.here)
     let audioOnly=work.format=="wav" || work.format=="mp3" || work.format=="ogg"
     let nothing:(str,f64)=("",0.0)
     let (audio,peak)=if audioOnly || work.format=="mp4" || work.format=="webm" { mix(work,browser,ff,doc,media)? } else { nothing }

@@ -83,10 +83,9 @@ fn Auto.stage(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f32, 
             v.col("wait",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => auto.look.words(mut v,"t",if some && o.empty() { "Nothing is in it yet" } else if some && t.browser is .Some(_) { t.fetching() } else if some { "Drawing the first picture…" } else { "Opening…" },auto.look.type.HINT,auto.look.color.soft()) }
         } else if !shows && t.browser is .Some(_) { v.col("wait",ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 90.0 } }) { mut v => auto.look.words(mut v,"t",t.fetching(),auto.look.type.HINT,auto.look.color.soft()) } }
         if some { auto.look.touched(mut v,k,STAGE,true) }
-        // files are held over it
-        if some && t.over is .Some(_) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(4.0,4.0,w-8.0,h-8.0), fill: ui.Color.clear(), radius: 6.0, border_w: 2.0, border_color: auto.look.color.text() }) }
         if t.saying is .Some(s) { t.asks(k,mut v,s,(x,y,a,b),w,free) }
         else if t.reading != "" { for i in 0..o.said.len() { if o.said[i].id == t.reading { t.reads_out(k,mut v,o.said[i],i+1,(x,y,a,b),w,free) } } }
+        if some && k.files_over is .Some(n) { auto.look.drop_here(mut v,"drop",n,"Let go to add ${if n > 1 { "these $n, one after the other" } else { "it" }}${if o.still() { "" } else { " at the needle" }}") }
     }
 }
 /// Over the picture, so that one that travels goes under them. The tools over the time: the everyday ones at the left, the rest under More tools, and those of the picked layer in the middle.

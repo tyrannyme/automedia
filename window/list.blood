@@ -1,8 +1,9 @@
 // Everything a person can do, once, and the menus it is in.
 namespace automedia.window
 
+const IN_ONE: str = "in a composition"
 fn Auto.all_commands(t: Auto) -> Vec<auto.look.Command> {
-    let none = t.open is .None; let film = if t.wall { "in a composition" } else { "" }; let hall = if t.wall { "" } else { "on the wall" }
+    let none = t.open is .None; let film = if t.wall { IN_ONE.clone() } else { "" }; let hall = if t.wall { "" } else { "on the wall" }
     let still = true; let broken = false; let approved = false; let empty = true; let sounds = false; let picked = false; let mute = false; let loud = false; let w = ""; let waits: u64 = 0
     if t.open is .Some(o) { still = o.still(); approved = o.approved; empty = o.empty(); sounds = o.sounds(); w = o.name.clone(); waits = o.waits(); if o.layer(t.picked) is .Some(l) { picked = true; loud = l.kind != "block" && l.kind != "image"; mute = l.mute && loud } }
     if t.trouble is .Some(_) { broken = true }
@@ -65,8 +66,8 @@ fn Auto.all_commands(t: Auto) -> Vec<auto.look.Command> {
         auto.look.Command { id: REDO, name: "Redo", key: "Ctrl Shift Z", also: "Ctrl Y", icon: auto.look.icon.REDO, group: "Edit", off: t.redo.len() == 0 }
     ]
     let _ = waits; l.append_move(more)
-    // each place has its own: what belongs to the other isn't listed
-    let here: Vec<auto.look.Command> = []; for c in l { if c.away == "" { here.push(c.clone()) } }; here
+    // each place has its own. The search on the wall also finds what an open composition can do, and says what it takes. Its letters are for typing there
+    let here: Vec<auto.look.Command> = []; for c in l { if c.away == "" { here.push(c.clone()) } else if t.wall && c.away == IN_ONE { let q = c.clone(); q.away = ""; q.off = true; q.on = false; q.hold = false; q.also = ""; q.first = "Open a composition first."; if !q.key.starts_with("Ctrl ") { q.key = "" }; here.push(q) } }; here
 }
 /// All that a command would change now are this already.
 fn Auto.all_are(t: Auto, kind: str) -> bool {
@@ -95,7 +96,7 @@ fn Auto.menus_of(t: Auto, k: auto.look.Look, which: u32) -> Vec<auto.look.Item> 
         M_PART => [auto.look.Item { id: MARK_NAME, name: "Rename this part…", icon: auto.look.icon.WRITE }, auto.look.Item { id: MARK_BIN, name: "Take its name away", icon: auto.look.icon.CLOSE }, bar.clone(), k.item(MARK), k.item(SAY)]
         M_TAPE => [k.item(SAY), k.item(MARK), k.item(ADD), bar.clone(), k.item(TIME+auto.time.WHOLE)]
         M_STAGE => [k.item(SAY), bar.clone(), k.item(COMPARE), k.item(PICTURE), k.item(REAL), k.item(auto.look.FULL), bar.clone(), k.item(ADD), t.what_it_is(), k.item(FILES)]
-        M_TILE => if t.trash is .Some(_) || t.fresh { [k.item(ENTER)] } else { [k.item(ENTER), k.item(PUT_BY), bar.clone(), k.item(PROJECTS+auto.wall.MOVE), k.item(COPY), k.item(RENAME), k.item(FIRST), t.what_it_is(), bar.clone(), k.item(THROW)] }
+        M_TILE => if t.trash is .Some(_) || t.fresh { [k.item(ENTER)] } else { let l = [k.item(ENTER)]; if t.chosen_call() { l.push(k.item(PUT_BY)) }; l.append_move([bar.clone(), k.item(PROJECTS+auto.wall.MOVE), k.item(COPY), k.item(RENAME), k.item(FIRST), t.what_it_is(), bar.clone(), k.item(THROW)]); l }
         M_HALL => { let l: Vec<auto.look.Item> = if t.wall { [k.item(ENTER), k.item(PUT_BY), bar.clone()] } else { [k.item(SAY), k.item(APPROVE), bar.clone()] }; for id in [PROJECTS+auto.wall.MOVE,COPY,RENAME,FIRST] { l.push(k.item(id)) }; l.push(t.what_it_is()); if t.wall { l.push(k.item(LOOK_FOR)) }; l.push(bar.clone()); l.push(k.item(THROW)); if t.wall { l.push(bar.clone()); for id in [LEFT,RIGHT,UP,DOWN] { l.push(k.item(id)) } }; l }
         M_KIND => [k.item(IS_IMAGE), k.item(IS_FILM), k.item(IS_SOUND)]
         M_SORTS => [k.item(NEWEST), k.item(BY_NAME), k.item(MY_ORDER)]

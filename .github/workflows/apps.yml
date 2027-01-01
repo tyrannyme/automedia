@@ -1,0 +1,315 @@
+# Builds and tests the apps and the command for Linux, Windows and macOS, and packs them. CI and releases both use this.
+# Nothing here publishes.
+name: Apps
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        default: "0.0.0"
+
+permissions:
+  contents: read
+
+env:
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+jobs:
+  # What the programs carry with them: the pages, the examples and the text of the tools. The same for every system.
+  pages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.31.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          npm pkg set "version=$VERSION"
+          pnpm build:cli
+          node command/stage-runtime.mjs out/native
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-pages
+          path: out/native
+          if-no-files-found: error
+
+  # The encoder for Linux and Windows. It only changes with its recipe.
+  codecs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        id: kept
+        with:
+          path: |
+            out/codecs/linux
+            out/codecs/windows
+          key: codecs-${{ hashFiles('command/build-codecs', 'command/codecs.sha256', 'command/older-linux/**', 'kit/tools/package/linux/**') }}
+
+      - name: Build
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends g++-mingw-w64-x86-64 nasm pkg-config zstd
+          .github/build-codecs.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-codecs
+          path: |
+            out/codecs/linux
+            out/codecs/windows
+          if-no-files-found: error
+
+  linux:
+    needs: [pages, codecs]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: part-pages
+          path: out/native
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: part-codecs
+          path: out/codecs
+
+      - name: Install what it is built with
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends clang-20 lld-20 patch curl unzip xz-utils zstd binutils pkg-config \
+            libwayland-dev libxcb-randr0-dev libx11-dev libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libglib2.0-dev libasound2-dev libcurl4-openssl-dev libssl-dev
+          echo /usr/lib/llvm-20/bin >> "$GITHUB_PATH"
+          .github/install-blood.sh
+
+      # kit/tools/whole runs before a commit: it needs the archive of the shared parts.
+      - name: Check
+        run: |
+          kit/tools/test automedia.window
+          blood test automedia
+
+      - name: Build
+        run: |
+          install -m755 out/codecs/linux/ffmpeg out/native/ffmpeg
+          cp -R out/codecs/linux/notices out/native/notices
+          window/build-engine
+          window/build
+
+      - name: Test the engine
+        run: .github/test-engine.sh
+
+      # It runs from glibc 2.35 on.
+      - name: Check it starts on an older Linux
+        run: docker run --rm --network none -v "$PWD/out/native:/app:ro" ubuntu:22.04 sh -ec '/app/automedia --version; /app/ffmpeg -version | head -1'
+
+      - name: Write the code for Windows
+        run: |
+          rm -rf out/windows
+          kit/tools/build automedia-window automedia.window.main --out out/windows --release --windows --emit-only
+          kit/tools/build automedia automedia.programs.native.main --out out/windows --release --windows --emit-only
+        env:
+          BLOOD_CPU: generic
+
+      # An artifact loses who may run a file. A tar keeps it.
+      - name: Keep it
+        run: |
+          tar czf linux.tar.gz -C out native
+          tar czf windows-code.tar.gz -C out/windows .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-linux
+          path: linux.tar.gz
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-windows-code
+          path: windows-code.tar.gz
+          if-no-files-found: error
+
+  windows:
+    needs: linux
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: part-pages
+          path: out/native
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: part-codecs
+          path: out/codecs
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: part-windows-code
+          path: code
+
+      - name: Build
+        shell: pwsh
+        run: .github/build-windows.ps1 code/windows-code.tar.gz out/native
+
+      - name: Test the engine
+        shell: bash
+        run: .github/test-engine.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-windows
+          path: out/native
+          if-no-files-found: error
+
+  mac:
+    needs: pages
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: part-pages
+          path: out/native
+
+      - uses: actions/cache@v4
+        id: kept
+        with:
+          path: out/codecs/mac
+          key: codecs-mac-${{ hashFiles('command/build-codecs', 'command/codecs.sha256') }}
+
+      - name: Build the encoder
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          command -v pkg-config || brew install pkgconf
+          command/build-codecs mac
+
+      - name: Build
+        run: |
+          .github/install-blood.sh
+          export PATH="$HOME/.blood/bin:$PATH"
+          install -m755 out/codecs/mac/ffmpeg out/native/ffmpeg
+          cp -R out/codecs/mac/notices out/native/notices
+          window/build-engine
+          window/build
+
+      - name: Test the engine
+        run: .github/test-engine.sh
+
+      - name: Pack it
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          window/package "$VERSION" out/release
+          tar czf mac.tar.gz -C out native
+
+      - name: Check what was packed
+        run: .github/try-mac.sh out/release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-mac
+          path: out/release
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-mac
+          path: mac.tar.gz
+          if-no-files-found: error
+
+  package:
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    # It needs ImageMagick 7 and the libraries of MinGW, which Ubuntu 24.04 doesn't have together.
+    container: fedora:44
+    timeout-minutes: 15
+    steps:
+      - name: Install what it packs with
+        run: dnf install -qy --setopt=install_weak_deps=False ImageMagick clang lld llvm mingw64-headers mingw64-crt python3 7zip binutils git tar gzip findutils
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: part-linux
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: part-windows
+          path: out/windows
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: part-codecs
+          path: out/codecs
+
+      - name: Pack it
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          tar xzf linux.tar.gz -C out
+          .github/package-tools.sh /tmp/tools
+          APPIMAGE_TOOLS=/tmp/tools/appimage NSIS_DIR=/tmp/tools/nsis window/package "$VERSION" out/release
+          cp out/codecs/linux/codec-source.tar.gz out/release/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-linux-windows
+          path: out/release
+          if-no-files-found: error
+
+  # Installed as a person does it, where nothing of ours was before.
+  try-linux:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-linux-windows
+          path: release
+      - run: .github/try-linux.sh release
+
+  try-windows:
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-linux-windows
+          path: release
+      - shell: pwsh
+        run: .github/try-windows.ps1 release

@@ -19,7 +19,12 @@ typedef struct Pipe {
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#ifdef __APPLE__
+#include <pthread.h>
+#include <sys/event.h>
+#else
 #include <sys/prctl.h>
+#endif
 #include <sys/socket.h>
 #include <sys/statvfs.h>
 #include <sys/wait.h>
@@ -32,13 +37,20 @@ typedef struct Pipe {
 } Pipe;
 #endif
 
+// On a Mac Chromium draws by its own clock: it has no frames one asks for.
+#ifdef __APPLE__
+#define BY_FRAME
+#else
+#define BY_FRAME                                                               \
+  "--deterministic-mode --enable-begin-frame-control "                         \
+  "--run-all-compositor-stages-before-draw "
+#endif
 #define FLAGS                                                                  \
   "--remote-debugging-pipe --headless --mute-audio --no-first-run "            \
   "--no-sandbox --disable-dev-shm-usage --disable-background-networking "      \
   "--enable-unsafe-webgpu --enable-unsafe-swiftshader "                        \
   "--autoplay-policy=no-user-gesture-required "                                \
-  "--deterministic-mode --enable-begin-frame-control "                         \
-  "--run-all-compositor-stages-before-draw "                                   \
+  BY_FRAME                                                                     \
   "--disable-new-content-rendering-timeout --disable-threaded-animation "      \
   "--disable-threaded-scrolling "                                              \
   "--disable-checker-imaging --disable-image-animation-resync "                \
@@ -92,8 +104,30 @@ static int response_pipe(Pipe *p, HANDLE *output, SECURITY_ATTRIBUTES *sa) {
 
 // A worker ends with the engine that started it. On Windows the engine's job
 // object sees to that.
+#ifdef __APPLE__
+static void *ends_with_it(void *queue) {
+  struct kevent gone;
+  while (kevent((int)(intptr_t)queue, NULL, 0, &gone, 1, NULL) < 0 &&
+         errno == EINTR) {
+  }
+  kill(getpid(), SIGKILL);
+  return NULL;
+}
+#endif
 int32_t am_pipe_bound(uint64_t engine) {
-#ifndef _WIN32
+#ifdef __APPLE__
+  if (!engine)
+    return 1;
+  struct kevent watch;
+  pthread_t thread;
+  int queue = kqueue();
+  EV_SET(&watch, engine, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, NULL);
+  // Registered first, then asked: it can't end unseen in between.
+  return queue >= 0 && !kevent(queue, &watch, 1, NULL, 0, NULL) &&
+         (uint64_t)getppid() == engine &&
+         !pthread_create(&thread, NULL, ends_with_it, (void *)(intptr_t)queue) &&
+         !pthread_detach(thread);
+#elif !defined(_WIN32)
   prctl(PR_SET_PDEATHSIG, SIGKILL);
   return !engine || (uint64_t)getppid() == engine;
 #else
@@ -232,29 +266,49 @@ fail:
   char *app = strndup(path, n), flags[] = FLAGS, *args[64] = {app},
        *save = NULL;
   int pair[2];
+#ifdef __APPLE__
+  // What the browser isn't given by name is closed there.
+  if (app && !socketpair(AF_UNIX, SOCK_STREAM, 0, pair)) {
+    fcntl(pair[0], F_SETFD, FD_CLOEXEC);
+    fcntl(pair[1], F_SETFD, FD_CLOEXEC);
+#else
   if (app && !socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair)) {
+#endif
     int i = 1;
     for (char *s = strtok_r(flags, " ", &save); s;
          s = strtok_r(NULL, " ", &save))
       args[i++] = s;
     posix_spawn_file_actions_t a;
+    posix_spawnattr_t *how = NULL;
+#ifdef __APPLE__
+    posix_spawnattr_t only;
+    if (!posix_spawnattr_init(&only) &&
+        !posix_spawnattr_setflags(&only, POSIX_SPAWN_CLOEXEC_DEFAULT))
+      how = &only;
+#endif
     if (!posix_spawn_file_actions_init(&a)) {
       if (!posix_spawn_file_actions_adddup2(&a, pair[1], 3) &&
           !posix_spawn_file_actions_adddup2(&a, pair[1], 4) &&
+#ifndef __APPLE__
           !posix_spawn_file_actions_addclosefrom_np(&a, 5) &&
+#endif
           !posix_spawn_file_actions_addopen(&a, 0, "/dev/null", O_RDONLY, 0) &&
           !posix_spawn_file_actions_addopen(&a, 1, "/dev/null", O_WRONLY, 0) &&
           // What Chromium says about itself is noise, unless someone asks.
           (getenv("AUTOMEDIA_BROWSER_LOG") ||
            !posix_spawn_file_actions_addopen(&a, 2, "/dev/null", O_WRONLY,
                                              0)) &&
-          !posix_spawn(&p->process, app, &a, NULL, args, environ)) {
+          !posix_spawn(&p->process, app, &a, how, args, environ)) {
         posix_spawn_file_actions_destroy(&a);
         close(pair[1]);
         free(app);
         p->in = p->out = pair[0];
         struct timeval timeout = {60, 0};
         setsockopt(p->in, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
+#ifdef __APPLE__
+        int on = 1;
+        setsockopt(p->in, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
+#endif
         return opened(p);
       }
       posix_spawn_file_actions_destroy(&a);
@@ -285,7 +339,11 @@ int32_t am_pipe_write(Pipe *p, const char *data, size_t size) {
     if (!WriteFile(p->in, data, (DWORD)size, &sent, NULL) || !sent)
       return 0;
 #else
+#ifdef __APPLE__
+    ssize_t sent = send(p->in, data, size, 0);
+#else
     ssize_t sent = send(p->in, data, size, MSG_NOSIGNAL);
+#endif
     if (sent < 0 && errno == EINTR)
       continue;
     if (sent <= 0)

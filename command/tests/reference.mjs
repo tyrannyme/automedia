@@ -19,17 +19,22 @@ await build({
   },
 });
 const { openFarmPage } = createRequire(import.meta.url)(path.resolve(root, "out/comparison", file));
-const page = await openFarmPage({
-  width: +w, height: +h, fps: 30, background: format === "png" ? "transparent" : "#121623",
-}, url);
+const page = await openFarmPage(
+  {
+    width: +w,
+    height: +h,
+    fps: 30,
+    background: format === "png" ? "transparent" : "#121623",
+  },
+  url,
+);
 try {
   const start = process.hrtime.bigint();
   for (const [index, frame] of frames.entries()) {
     const data = await page.capture(+frame);
-    if (dir !== "-") await writeFile(path.join(dir, (index + 6) + "." + format), data);
+    if (dir !== "-") await writeFile(path.join(dir, index + 6 + "." + format), data);
   }
   console.log(String(process.hrtime.bigint() - start));
 } finally {
   await page.close();
 }
-

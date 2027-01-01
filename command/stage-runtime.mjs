@@ -179,7 +179,7 @@ What the person says
       await mkdir(path.dirname(file), { recursive: true });
       const data = await readFile(path.join(root, rel));
       if (rel === "composition.json") {
-        const { version, id, name, createdAt, updatedAt, ...settings } = doc;
+        const { version: _v, id: _i, name, createdAt: _c, updatedAt: _u, ...settings } = doc;
         await writeFile(file, JSON.stringify({ name, ...settings }));
       } else
         await writeFile(file, /\.(json|js|html|css)$/.test(rel) ? clean(data.toString()) : data);

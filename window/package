@@ -1,30 +1,38 @@
 #!/bin/bash
 # window/package VERSION OUT [PRODUCT.json] [--test-feed URL]: make the AppImage, the Windows setup and what the updater
-# reads, in the folder OUT, from out/native and out/windows. It publishes nothing. PRODUCT.json replaces fields of the
-# product, for a trial under another name: its id begins with "test." and its name with "Trial".
+# reads, in the folder OUT, from out/native and out/windows. On a Mac: the disk image and the ZIP, from out/native. It
+# publishes nothing. PRODUCT.json replaces fields of the product, for a trial under another name: its id begins with
+# "test." and its name with "Trial". What the updater says about the version are the first lines of its part of CHANGELOG.md.
 set -euo pipefail
-if (($# < 2)); then sed -n '2,4s/^# //p' "$0" >&2; exit 2; fi
-version=$1; to=$(realpath -m "$2"); shift 2; other=; if (($#)) && [[ $1 != --* ]]; then other=$(realpath "$1"); shift; fi
-cd "$(dirname "$0")/.."
-mkdir -p out "$to"; stage=$(mktemp -d "$PWD/out/stage.XXXX"); trap 'rm -rf "$stage"' EXIT
+if (($# < 2)); then sed -n '2,5s/^# //p' "$0" >&2; exit 2; fi
+version=$1; mkdir -p "$2"; to=$(cd "$2" && pwd); shift 2; other=; if (($#)) && [[ $1 != --* ]]; then other=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); shift; fi
+cd "$(dirname "$0")/.."; packer=linux-windows.py; systems=(linux windows)
+if [[ $(uname) == Darwin ]]; then packer=mac.py; systems=(macos); fi
+mkdir -p out; stage=$(mktemp -d "$PWD/out/stage.XXXX"); trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/licenses"
-cp -r --reflink=auto out/native "$stage/linux"; mv "$stage/linux/automedia-window" "$stage/linux/window"
-cp -r --reflink=auto out/windows "$stage/windows"; rm -rf "$stage/windows"/win-*; mv "$stage/windows/automedia-window.exe" "$stage/windows/window.exe"
+cp -R out/native "$stage/${systems[0]}"; mv "$stage/${systems[0]}/automedia-window" "$stage/${systems[0]}/window"
+if [[ $packer == mac.py ]]; then
+  # a Mac's app keeps its files apart from its programs
+  systems=(resources); mkdir "$stage/resources"
+  for one in automedia.json runtime notices; do mv "$stage/macos/$one" "$stage/resources/"; done
+else
+  cp -R out/windows "$stage/windows"; rm -rf "$stage/windows"/win-*; mv "$stage/windows/automedia-window.exe" "$stage/windows/window.exe"
+fi
 cp LICENSE "$stage/licenses/Automedia.txt"; cp kit/pkg/look/fonts/OFL.txt "$stage/licenses/Fonts-OFL.txt"
 echo "wgpu-native (https://github.com/gfx-rs/wgpu-native) is used under the Apache License 2.0, whose text is in Automedia.txt." > "$stage/licenses/wgpu-native.txt"
 cp assets/icon.png "$stage/icon.png"
-python3 - "$stage" "$version" "$other" <<'PY'
+python3 - "$stage" "$version" "$other" "$(python3 .github/notes.py "$version" --first 2>/dev/null || true)" "${systems[@]}" <<'PY'
 import json, sys
 from pathlib import Path
-stage, version, other = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
-for on in ("linux", "windows"):
+stage, version, other, notes = Path(sys.argv[1]), *sys.argv[2:5]
+for on in sys.argv[5:]:
     file = stage / on / "automedia.json"
     facts = json.loads(file.read_text())
     facts["version"] = facts["serverInfo"]["version"] = version
     file.write_text(json.dumps(facts, ensure_ascii=False, separators=(",", ":")))
 # The id, the name and the names of the files are those of 0.8.0, whose updater looks for them.
 product = dict(id="dev.automedia.app", name="Automedia", command="automedia", repository="tyrannyme/automedia", version=version,
-               versioned=True, extensions=["automedia"], notes="")
+               versioned=True, extensions=["automedia"], notes=notes)
 if other:
     product |= json.loads(Path(other).read_text())
 # What Electron's updater had fetched goes too, once the setup has replaced 0.8.0.
@@ -32,4 +40,4 @@ product.setdefault("legacy", product["name"])
 product.setdefault("updater", product["legacy"].lower() + "-updater")
 (stage / "product.json").write_text(json.dumps(product, indent=2))
 PY
-python3 kit/tools/package/linux-windows.py "$stage" "$to" "$@"
+python3 "kit/tools/package/$packer" "$stage" "$to" "$@"

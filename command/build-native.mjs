@@ -15,10 +15,14 @@ execFileSync(process.execPath, ["command/stage-runtime.mjs", dist], { stdio: "in
 const temporary = await mkdtemp(path.join(dist, ".publish-"));
 const program = "automedia" + suffix;
 try {
-  execFileSync("blood", ["build", "automedia.programs.native.main", "-o", path.join(temporary, program)], {
-    cwd: "command",
-    stdio: "inherit",
-  });
+  execFileSync(
+    "blood",
+    ["build", "automedia.programs.native.main", "-o", path.join(temporary, program)],
+    {
+      cwd: "command",
+      stdio: "inherit",
+    },
+  );
   await copyFile(path.join(codecs, executable), path.join(temporary, executable));
   await cp(path.join(codecs, "notices"), path.join(dist, "notices"), { recursive: true });
   for (const name of [executable, program]) {

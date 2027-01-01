@@ -1,3 +1,5 @@
 #!/bin/bash
-# window/build [--dev]: build the window for Linux to out/native/automedia-window. What is released runs from glibc 2.35 on; --dev is quicker to make.
-cd "$(dirname "$0")/.." && exec kit/tools/build automedia-window automedia.window.main --out out/native "${1:---release}"
+# window/build [--dev]: build the window for this system to out/native/automedia-window. What is released runs on every
+# processor of its kind, and on Linux from glibc 2.35 on; --dev is quicker to make.
+cd "$(dirname "$0")/.."; [[ ${1:-} == --dev ]] || export BLOOD_CPU=${BLOOD_CPU:-generic}
+exec kit/tools/build automedia-window automedia.window.main --out out/native "${1:---release}"

@@ -1,3 +1,3 @@
-[{"version":"0.4.36","archive":"auto-blood-0.4.36-7a58bde.tar.gz","sha256":"d16c38f1817b6450496bb2f834b9cdccae80f69494b29e3b8a021cd6e1037a45",
+[{"version":"0.4.40","archive":"auto-blood-0.4.40-80e208b.tar.gz","sha256":"ed0b5eb86c3a780c832d8325026f6b6ef8159617ae5cc71805f635ff973b1d70",
   "copy":{"pkg/look":"kit/pkg/look","pkg/desktop":"kit/pkg/desktop","pkg/wall":"kit/pkg/wall","pkg/audio":"kit/pkg/audio","pkg/time":"kit/pkg/time","pkg/update":"kit/pkg/update","pkg/newer":"kit/pkg/newer","pkg/formats":"kit/pkg/formats","pkg/command":"kit/pkg/command","pkg/projects":"kit/pkg/projects",
           "tools":"kit/tools","patches/blood":"kit/patches/blood","LICENSE":"kit/LICENSE","VERSION":"kit/VERSION"}}]

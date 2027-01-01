@@ -65,7 +65,7 @@ fn Auto.places(mut t: Auto) {
         sets[g].push(t.tile_of(r,finds || at == .All || at == .Waits))
     }
     let out: Vec<auto.wall.Group> = []; let headed = false
-    let names: [str; 4] = ["Waiting for you","Today","Yesterday",if days { "Earlier" } else if finds { if t.projects.any() { "Results in all projects" } else { "Results" } } else { t.projects.name(at) }]
+    let names: [str; 4] = ["Waiting for you","Today","Yesterday",if days && sets[0].len()+sets[1].len()+sets[2].len() > 0 { "Earlier" } else if days { "All compositions" } else if finds { if t.projects.any() { "Results in all projects" } else { "Results" } } else { t.projects.name(at) }]
     for g in 0..4u64 {
         // a place with nothing in it still says where one is
         if sets[g].len() == 0 && !(g == 3 && !finds && !home) { continue }

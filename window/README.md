@@ -1,6 +1,6 @@
 # The window
 
-Automedia's window, written in [Blood](https://blood-lang.org) 0.0.28. It stands beside the engine (`../command`), starts it when none runs, and talks to it over HTTP. [`person.md`](person.md) lists what a person can do in it and where. What it shares with other tools is the kit in `../kit`: a copy of one published archive, named with its checksum in `kit/pin.json`. Nothing in that folder is ever changed here. A new kit replaces it whole.
+Automedia's window, written in [Blood](https://blood-lang.org) 0.0.30. It stands beside the engine (`../command`), starts it when none runs, and talks to it over HTTP. [`person.md`](person.md) lists what a person can do in it and where. What it shares with other tools is the kit in `../kit`: a copy of one published archive, named with its checksum in `kit/pin.json`. Nothing in that folder is ever changed here. A new kit replaces it whole.
 
 ## Build and test
 

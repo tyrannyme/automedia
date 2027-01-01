@@ -27,6 +27,18 @@ pub fn starter(bundle: str) -> str needs { std.sys.Env } {
     if image != "" && root != "" && bundle.starts_with("$root/") { image } else { "" }
 }
 
+/// The folder with what the program needs: its own, for the npm package, which has a program for each system, the one around it, and
+/// in a Mac's app, which keeps its files apart from its programs, Resources.
+pub fn home(program: str) -> str needs { std.sys.Fs } {
+    let host = std.path.host_flavor(); let here = std.path.parent_in(host,program) ?? "."; let around = std.path.parent_in(host,here) ?? here
+    for at in [here.clone(),"$around/Resources",around] { if std.sys.Fs.exists("$at/automedia.json") ?? false { return at.clone() } }; here
+}
+/// The one ffmpeg, in that folder, in its folder for this system, or in a Mac's app among the programs.
+pub fn encoder(home: str) -> str needs { std.sys.Fs } {
+    let (system,name) = match std.os.target() { .Windows => ("win32-x64","ffmpeg.exe"), .MacOs => ("darwin-arm64","ffmpeg"), _ => ("linux-x64","ffmpeg") }
+    for at in ["$home/$system/$name","${std.path.parent_in(std.path.host_flavor(),home) ?? home}/MacOS/$name"] { if std.sys.Fs.exists(at) ?? false { return at.clone() } }; "$home/$name"
+}
+
 /// What an agent or a person is told when something goes wrong.
 @derive(std.Json)
 pub struct Failed { code: str, message: str }

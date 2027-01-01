@@ -102,7 +102,7 @@ The default is the official Strudel getting-started showcase, rewritten onto bui
 
 ## Engine and CLI
 
-`npm install -g github:tyrannyme/automedia#cli` installs the `automedia` command from the `cli` branch, which holds the latest release with everything built into `cli/`, so it needs no build step. `main` never carries built files. The command is a small native program from `command/`, one per system. `bin/automedia.cjs` starts it, and falls back to the same command on Node from `src/cli` where there is none. Run `pnpm build:cli` to rebuild the engine and the Node command from a checkout, `blood build` in `command/` for the native one, and `node bin/automedia.cjs` to run them. What the native command tells an agent about the tools is in `cli/automedia.json`, which `pnpm build:cli` writes from `src/engine/mcp.ts`.
+`npm install -g github:tyrannyme/automedia#cli` installs the `automedia` command from the `cli` branch, which holds the latest release with everything built into `cli/`, so it needs no build step. `main` never carries built files. The command is the whole engine, a native program from `command/`, one each for Linux and Windows on x64 and for Macs with Apple silicon. `bin/automedia.cjs` starts it. The app carries the same program. Its texts for agents are in `automedia.json`, which `pnpm build:cli` writes from `src/engine/mcp.ts`.
 
 `automedia mcp` is a small relay. It holds no state and renders nothing. On its first tool call it finds the engine for the library, or starts one in the background, and forwards every call to it. All agents share that engine and one headless Chromium, in which each validation, export, and thumbnail gets its own browser context. Exports run a few at a time, taken from each agent in turn, so one agent's batch cannot starve another's. The engine exits after 30 idle minutes, and the next call starts it again.
 
@@ -163,7 +163,9 @@ Deploy with `wrangler deploy` from `site/`.
 
 ## Releases
 
-Pushing a `vX.Y.Z` tag on `main` builds and publishes a GitHub release. The tag sets the version, so `package.json` is not bumped per release. The AppImage and the Windows installer check for a newer release hourly and offer it from the titlebar. The zips do not self-update. A last job builds `cli/` at the release version, adds the native commands for Linux, macOS, and Windows, and force-pushes the release with them to the `cli` branch, which is what `npm install -g github:tyrannyme/automedia#cli` installs.
+Pushing a `vX.Y.Z` tag on `main` builds and publishes a GitHub release. The tag sets the version, so `package.json` is not bumped per release, and the part of `CHANGELOG.md` with that version becomes the notes: without one nothing is built. `.github/workflows/apps.yml` builds, tests and packs everything, for releases and for every pull request. It makes the AppImage, the Windows setup, the Mac disk image, and the `latest*.yml` files that installed apps read, starts each of them on a fresh machine, and adds the source of the encoder, as its licence asks. A last job puts the commands of all systems together with `.github/cli-branch.sh` and force-pushes them to the `cli` branch, which is what `npm install -g github:tyrannyme/automedia#cli` installs.
+
+The apps look for a newer release by themselves and offer it in their title bar.
 
 ## Repository layout
 

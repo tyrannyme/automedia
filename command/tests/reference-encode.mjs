@@ -23,24 +23,34 @@ const { Codec, CodecContext } = require("node-av");
 const lookup = Codec.findEncoderByName.bind(Codec);
 const open = CodecContext.prototype.open2;
 let actual;
-CodecContext.prototype.open2 = async function(codec, ...rest) {
+CodecContext.prototype.open2 = async function (codec, ...rest) {
   const result = await open.call(this, codec, ...rest);
   if (result >= 0) actual = codec.name;
   return result;
 };
 for (const mode of ["default", "software"]) {
-  Codec.findEncoderByName = (name) => mode === "software" && name === "h264_nvenc" ? null : lookup(name);
+  Codec.findEncoderByName = (name) =>
+    mode === "software" && name === "h264_nvenc" ? null : lookup(name);
   const converter = await openFrameConverter();
-  const encoder = await openFrameEncoder("mp4", Number(process.env.COMPARE_QUALITY ?? 80), +width, +height, 30);
+  const encoder = await openFrameEncoder(
+    "mp4",
+    Number(process.env.COMPARE_QUALITY ?? 80),
+    +width,
+    +height,
+    30,
+  );
   console.log(mode, actual);
   const bytes = [];
   try {
     for (const file of files) {
       const frame = await converter.convert(await readFile(file));
-      bytes.push(...await encoder.encode(frame));
+      bytes.push(...(await encoder.encode(frame)));
     }
-    bytes.push(...await encoder.flush());
-    await writeFile(path.join(dest, mode + ".h264"), Buffer.concat(bytes.map(packet => packet.data)));
+    bytes.push(...(await encoder.flush()));
+    await writeFile(
+      path.join(dest, mode + ".h264"),
+      Buffer.concat(bytes.map((packet) => packet.data)),
+    );
   } finally {
     converter.close();
     encoder.close();

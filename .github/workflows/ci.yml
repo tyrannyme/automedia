@@ -14,87 +14,12 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-  CSC_IDENTITY_AUTO_DISCOVERY: "false"
-
 jobs:
-  test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
+  check:
+    uses: ./.github/workflows/check.yml
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12.31.0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install
-        run: pnpm install --frozen-lockfile
-
-      - name: Check
-        run: pnpm check
-
-      - name: Test
-        run: pnpm test
-
-  build:
-    needs: test
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            name: linux
-          - os: windows-2025
-            name: windows
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - name: Keep LF line endings
-        run: git config --global core.autocrlf false
-
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12.31.0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install
-        run: pnpm install --frozen-lockfile
-
-      # Windows encodes VP9 differently, and some of these runners have no AVX-512.
-      - name: Test video export
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD= pnpm exec playwright install chromium
-          pnpm exec vitest run src/engine/export-verify.test.ts src/engine/video-encoder.test.ts src/engine/chromium-vp9.integration.test.ts
-
-      - name: Make
-        run: pnpm make
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: automedia-${{ matrix.name }}
-          path: |
-            out/make/*.AppImage
-            out/make/*.exe
-            out/make/zip/**/*.zip
-          if-no-files-found: error
-
-  command:
-    uses: ./.github/workflows/command.yml
+  apps:
+    uses: ./.github/workflows/apps.yml
 
   cloud-smoke:
     runs-on: ubuntu-24.04

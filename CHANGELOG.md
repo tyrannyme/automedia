@@ -2,6 +2,41 @@
 
 Notable changes to Automedia. Releases also list every merged pull request.
 
+## 0.9.0 (not released yet)
+
+Automedia has a new window, where you tell your agent what to change: click the spot in the picture and say it. The download is 12 to 24 MB, it opens in under a second, and it no longer needs Node.js. Your library stays as it is.
+
+**On Linux, open Automedia once more after this update.** 0.8.0 puts the new version in its place and closes, but most times it can't start it. Later updates restart by themselves.
+
+**On Windows**, this first update takes up to half a minute in which no window is open. Then the new one opens.
+
+### New
+
+- Say what to change. Click a spot in the picture, mark a stretch of time, or just type. Your agent gets your words with the picture and the time, answers them, and hears when you approve.
+- Hold B to see how it was before the last change, at the same frame.
+- Everything you made hangs on one wall: today, yesterday and earlier, with what waits for you first. Sort compositions into projects, and search through all of them.
+- What you change by hand can be undone, also a composition you deleted. Where an agent changed the same thing meanwhile, its work stays and Automedia says so.
+- An export goes on where it stopped when the computer or the engine was interrupted.
+- A finished export is checked: its pictures are counted, its length is measured, and Automedia says when nothing can be heard in it.
+- A Mac app for Apple silicon.
+- Agents have everything over MCP and on the command line: `automedia --help` lists it. They can wait for your words instead of asking again and again.
+
+### Changed
+
+- The engine and the window are native programs, written in [Blood](https://blood-lang.org). Neither Node.js nor Electron is needed any more.
+- The `automedia` command from npm is the whole engine now. It still takes Node.js 22.18 to install and start it.
+- On Linux, the app and the command need glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36.
+
+### Gone
+
+- There is no command for Macs with an Intel processor or for Linux on ARM any more. Version 0.8.0 stays there for them.
+
+### The first start
+
+- Windows may warn about the setup, because it isn't signed: choose "More info", then "Run anyway".
+- macOS doesn't open the app the first time, because Apple hasn't checked it. Try once, then open System Settings, Privacy & Security, and choose "Open Anyway".
+- The first picture needs a headless Chromium of 110 MB, which Automedia fetches once.
+
 ## 0.8.0 (31 Dec 2026)
 
 - Video clips export on older NVIDIA drivers. If the hardware encoder cannot start, Automedia retries in software.

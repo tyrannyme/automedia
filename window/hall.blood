@@ -42,17 +42,18 @@ fn Auto.hangs(mut t: Auto) {
 }
 fn Auto.library_wall(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
     let gone = t.trash is .Some(_)
-    auto.wall.strip(mut v,k,"strip",LOOKED,if gone { "Search what was deleted" } else if t.fresh { "Search these" } else { "Search ${auto.look.thousands(t.rows.len())} compositions" },t.looked,k.w,if t.fresh { auto.look.Handle { id: BRING, name: "Open a saved file", icon: auto.look.icon.FOLDER } } else { auto.look.Handle { id: NEW, name: "New" } },if gone || t.fresh { LIBRARY } else { 0 },t.projects.name(t.projects.at),false,if gone || t.fresh { 0 } else { t.projects.button(PROJECTS) })
     let none = !gone && !t.fresh && t.ready && t.rows.len() == 0
     if none || !t.ready { t.nothing(k,mut v,none); return }
+    auto.wall.strip(mut v,k,"strip",LOOKED,if gone { "Search what was deleted" } else if t.fresh { "Search these" } else { "Search ${auto.look.thousands(t.rows.len())} compositions" },t.looked,k.w,if t.fresh { auto.look.Handle { id: BRING, name: "Open a saved file", icon: auto.look.icon.FOLDER } } else { auto.look.Handle { id: NEW, name: "New" } },if gone || t.fresh { LIBRARY } else { 0 },t.projects.name(t.projects.at),false,if gone || t.fresh { 0 } else { t.projects.button(PROJECTS) })
     v.stack("work",ui.Box { h: .Fill }) { mut v =>
         if t.elsewhere() { t.hung_up(k,mut v) } else { auto.wall.projects(mut v,k,"projects",PROJECTS,t.projects,k.w) { mut v, w => let _ = w; t.hung_up(k,mut v) } }
+        if k.files_over is .Some(n) { auto.look.drop_here(mut v,"drop",n,"Let go to add a saved composition") }
     }
 }
 /// The wall itself, and what can be done to what is picked on it.
 fn Auto.hung_up(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>) {
         let gone = t.trash is .Some(_); let clear = if t.looked != "" { auto.look.Few { name: "Show all", does: auto.look.Does { what: .Write { id: LOOKED, text: "" } } } } else { few("All compositions",if t.elsewhere() { LIBRARY } else { PROJECTS+1 }) }
-        auto.wall.wall(mut v,k,"hall",HALL,t.hall,if t.looked != "" { "Nothing is called that" } else if t.fresh { "The examples are not beside Automedia. Install it again" } else if gone { "Nothing was deleted" } else { "Nothing is in it yet. Drag compositions onto its name" },clear)
+        auto.wall.wall(mut v,k,"hall",HALL,t.hall,if t.looked != "" { "No composition called “${t.looked.trim()}”" } else if t.fresh { "The examples are not beside Automedia. Install it again" } else if gone { "Nothing was deleted" } else { "Nothing is in it yet. Drag compositions onto its name" },clear)
         let n = t.hall.chosen.len()
         auto.wall.dock(mut v,k,"") { mut v => if n > 0 {
             auto.look.answer(mut v,k,"open",if gone { auto.look.icon.UNDO } else if t.fresh { auto.look.icon.ADD } else { auto.look.icon.PLAY },if gone { if n > 1 { "Put these $n back" } else { "Put it back" } } else if t.fresh { "Begin with it" } else { "Open" },.Plain,auto.look.does(k,ENTER))
@@ -65,11 +66,7 @@ fn Auto.nothing(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, empty:
     v.stack("work",ui.Box { h: .Fill, style: st }) { mut v =>
         if t.trouble is .Some(q) { let (a,b,c) = q.words(); wrong(mut v,a,b,c,k.w); if q.what == .Older { return }; auto.look.dock(mut v,k,"") { mut v => auto.look.answer(mut v,k,"again",auto.look.icon.TURN,"Try again",.Plain,auto.look.does(k,AGAIN)) }; return }
         if !empty { return }
-        let room = std.num.min<f32>(520.0,k.w-60.0)
-        v.col("none",ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets { bottom: 90.0 } }) { mut v => v.col("in",ui.Box { w: .Fixed(room), h: .Hug, gap: 10.0 }) { mut v =>
-            auto.look.words(mut v,"a","Your agent makes it, you say what to change",auto.look.type.Type { face: 17, size: 17.0, line: 22.0 },auto.look.color.text())
-            let _ = auto.look.lines(mut v,"b","Copy what your agent needs and give it to it. What it makes hangs here at once. Or begin with one that is there already, to see how it works.",auto.look.type.NOTE,auto.look.color.soft(),room,4)
-        } }
+        auto.look.says_only(mut v,k,"none","Your agent makes it, you say what to change",k.w,"Copy what your agent needs and give it to it. What it makes hangs here at once. Or begin with one that is there already, to see how it works.")
         auto.look.dock(mut v,k,"") { mut v => auto.look.answer(mut v,k,"agent",auto.look.icon.WRITE,"Copy what your agent needs",.Mark,auto.look.does(k,CONNECT)); auto.look.answer(mut v,k,"new",auto.look.icon.ADD,"New composition",.Plain,auto.look.does(k,NEW)) }
     }
 }
@@ -78,6 +75,7 @@ fn Auto.chosen_call(t: Auto) -> bool { if t.wall && !t.elsewhere() { for r in t.
 fn Auto.where_to(t: Auto) -> str { let id = t.inside(); if id == "" { "" } else { ",\"project\":${quoted(id)}" } }
 /// A picture on the wall was clicked, or Enter pressed on it.
 fn Auto.opens(mut t: Auto, n: u64) {
+    t.found = auto.look.recalled(t.found,t.looked)
     if t.trash is .Some(l) { t.group += 1; for (id,name) in l { if t.numbers.get_cloned("trash $id") == .Some(n) { t.sends(.New,t.group,.PutBack { id: id.clone(), name: name.clone(), index: 0 }) } }; t.trash = .None; t.hangs(); return }
     if t.fresh {
         if t.numbers.get_cloned("new ") == .Some(n) { t.from_new = .Some(n); t.call(.Made { say: "An empty one. Say what to make, and your agent begins." },"createComposition","{\"name\":\"New composition\"${t.where_to()}}"); return }

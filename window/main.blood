@@ -36,7 +36,7 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     }
     port = settled(place.target); place.target.port = port
     let flags = if port == automedia.options.port(.None) { "" } else { " --port $port" }; if library != automedia.options.absolute(automedia.options.default_library(),"/") { flags = "$flags --library \"$library\"" }
-    let aside = std.sys.Env.var(if std.os.windows() { "TEMP" } else { "XDG_RUNTIME_DIR" }) ?? "/tmp"
+    let aside = std.sys.Env.var(match std.os.target() { .Windows => "TEMP", .MacOs => "TMPDIR", _ => "XDG_RUNTIME_DIR" }) ?? "/tmp"
     let found = automedia.player.program(library)
     let t = Auto { place: "http://127.0.0.1:$port", library: library.clone(), tool: for_agents(here), flags, old_rows: true, program: found.clone() }
     if found == "" { t.browser = .Some((0,0)); t.fetch = "{}" }; t.call(.Jobs,"listExportJobs","{}")
@@ -52,7 +52,7 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
     scope {
         let one = fork { line(place,host,closing,linked,calls,came) }; let two = fork { listen(port,host,closing,linked,came) }; let three = fork { tuner(program,aside,here,library,host,tunes,came) }
         let four = fork { std.tasks.parallel_for(painters) { seat => painter(seat,program,host,reel,paint,seen,unpack) } }; let five = fork { std.tasks.parallel_for(READERS) { _ => reader(host,reel,unpack,seen) } }; let six = fork { shelf(aside,log,host,chores,came) }
-        let live = Live { off: script.len() > 0, drawn: found != "", file: if a.file != "" { what } else { "" }, mute: a.mute || script.len() > 0, painters, measure: a.measure, times: a.times.clone(), memory: memory.clone(), strips_in: std.path.join(std.path.join(here,"runtime"),"strips"), path: Vec.filled<u8>(65536,0) }
+        let live = Live { off: script.len() > 0, drawn: found != "", file: if a.file != "" { what } else { "" }, mute: a.mute || script.len() > 0, painters, measure: a.measure, times: a.times.clone(), memory: memory.clone(), strips_in: std.path.join(std.path.join(automedia.engine.home(place.install.bundle),"runtime"),"strips"), path: Vec.filled<u8>(65536,0) }
         if !live.off { w.app.tool.newer = auto.newer.open() }; if a.failed { w.app.look.keep("The update didn’t come through. Everything is as it was.","",0) }
         while true {
             if live.off { live.settle(mut w,calls,came,tunes,seen,chores,paint,unpack,reel) }
@@ -79,7 +79,7 @@ fn go(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, ui.WindowHost
 /// The engine beside this window, and the library it is asked for.
 fn placed(a: Asked) -> Place needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let here = std.path.parent_in(std.path.host_flavor(),std.sys.Fs.resolve(std.sys.Process.self_path()?)?) ?? "."
-    let version = std.json.Cursor.new(std.sys.Fs.read_text(std.path.join(here,"automedia.json"))?).field("version")?.as_str()?
+    let version = std.json.Cursor.new(std.sys.Fs.read_text(std.path.join(automedia.engine.home(std.sys.Process.self_path()?),"automedia.json"))?).field("version")?.as_str()?
     let cwd = std.sys.Fs.resolve(".")?; let given: Option<str> = if a.library != "" { .Some(a.library.clone()) } else { std.sys.Env.var("AUTOMEDIA_LIBRARY") }
     let port = automedia.options.port(if a.port != "" { .Some(a.port.clone()) } else { std.sys.Env.var("AUTOMEDIA_LOOPBACK_PORT") })
     let library = automedia.options.absolute(given ?? automedia.options.default_library(),cwd)
@@ -116,7 +116,6 @@ struct Live {
     kept_at: u64 = 0
     unkept: bool = false                 // it said that words couldn't be written
     warned: u64 = 0                      // when it said that closing loses them
-    choosing: Option<Pick> = .None       // the desktop asks for a file
     measure: f64 = 0.0
     done: bool = false
     times: str = ""
@@ -167,7 +166,6 @@ fn Live.send(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Channel
         .Reveal { path } => { let _ = chores.send(.Reveal { path }) }
         .Thumb { n, path, side } => { l.thumbs += 1; let _ = chores.send(.Thumb { n, path, side }) }
         .Forget { n } => if w.app.tool.large.remove(n) is .Some(old) { if !old.is.is_none() { w.app.tool.hangs(); w.sh.release_image(old.is); w.changed() } }
-        .Choose { save, name, pick } => if l.choosing is .None { if auto.desktop.choose(save,name) { l.choosing = .Some(pick) } else { w.app.look.tell("The desktop could not ask for a file. Drop it on the window instead.","",0) } }
         .Send { said } => if w.app.tool.open is .Some(o) {
             let i = w.app.tool.at(); let n = o.said.len()+1; let film = l.film; let data: Option<Vec<u8>> = reel.with { mut r => if r.turn == film && i < r.count() { r.kept[i].clone() } else { .None } }
             l.waits += 1
@@ -381,23 +379,14 @@ fn plain_line(s: str) -> str {
 /// The name under which the window of this library is found by a second start.
 fn window_id(library: str, port: u16) -> str { let h: u64 = 14695981039346656037; for c in std.bytes.of_str(library) { h = (h^c.to_u64()).wrapping_mul(1099511628211) }; "automedia.$port.$h" }
 /// Files that were dropped on the window, or chosen, or given to a second start.
-fn Live.files(mut l: Live, mut w: auto.look.Opened<Auto>) needs { auto.desktop.Desktop } {
+fn Live.files(mut l: Live, mut w: auto.look.Opened<Auto>) needs { ui.WindowHost, auto.desktop.Desktop } {
     if l.file != "" && w.app.tool.ready && !w.app.tool.asking { let path = l.file.clone(); l.file = ""; w.app.tool.brings(mut w.app.look,path); w.changed() }
     if auto.desktop.next_open(mut l.path) is .Some(path) { let _ = auto.desktop.raise(w.sh); if path != "" { w.app.tool.brings(mut w.app.look,path) }; w.changed() }
-    let all = auto.desktop.receive_many(w.sh); if all.len() > 0 { w.app.tool.brings_all(mut w.app.look,all); w.changed() }
-    let over: Option<u64> = if auto.desktop.file_over(w.sh) { .Some(std.num.max<i32>(0,auto.desktop.files_over(w.sh)).to_u64()) } else { .None }; if over != w.app.tool.over { w.app.tool.over = over; w.changed() }
-    if l.choosing is .Some(pick) {
-        match auto.desktop.poll(mut l.path) {
-            .Waiting => { w.app.look.again(100); return }
-            .Path(path) => match pick {
-                .SaveAs => if w.app.tool.open is .Some(o) { let to = if path.ends_with(".automedia") { path } else { "$path.automedia" }; let id = o.id.clone(); w.app.tool.call(.Saved { path: to.clone() },"saveProject","{\"compositionId\":${quoted(id)},\"path\":${quoted(to)}}") }
-                _ => w.app.tool.brings(mut w.app.look,path)
-            }
-            .Cancelled => ()
-            .Failed => w.app.look.tell("The desktop could not ask for a file. Drop it on the window instead.","",0)
-        }
-        l.choosing = .None; w.changed()
-    }
+    while w.files() is .Some(c) { match c {
+        .Chosen { id, path } => if id == SAVE { let to = if path.ends_with(".automedia") { path } else { "$path.automedia" }; w.app.tool.call(.Saved { path: to.clone() },"saveProject","{\"compositionId\":${quoted(w.app.tool.saving)},\"path\":${quoted(to)}}") } else { w.app.tool.brings(mut w.app.look,path) }
+        .Dropped { paths } => w.app.tool.brings_all(mut w.app.look,paths)
+        .Unasked { id: _ } => ()
+    } }
 }
 /// Keeps how the window is, a moment after it changed. Nothing is lost when it is killed.
 /// Whether the window may close now. Words that can't be written hold it open once: whoever closes it again right after that means it.

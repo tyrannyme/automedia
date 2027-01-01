@@ -46,11 +46,10 @@ struct Pull { id: u32, x: f32 = 0.0, from: std.json.Value, to: std.json.Value }
 @derive(Copy) struct Press { x: f32, y: f32, cx: f32, cy: f32, moved: bool = false }
 /// One undo or redo of all that was done together: how many steps it has, and what came of them.
 struct Round { group: u64, all: u64, done: u64 = 0, lost: u64 = 0, kept: u64 = 0, why: str = "" }
-enum Pick { File, Project, SaveAs }
 /// How things stood before a letter that is a key of its own, and may have been the first of a word.
 @derive(Copy) struct Before { tools: bool, panel: u32, loops: bool, all: bool, loud: bool, zoom: f32, cx: f32, cy: f32, group: u64 }
 /// What only the loop can do.
-enum Want { Strips, Copy { text: str }, Run { path: str }, Reveal { path: str }, Choose { save: bool, name: str, pick: Pick }, Send { said: Saying }, Thumb { n: u64, path: str, side: u64 }, Forget { n: u64 } }
+enum Want { Strips, Copy { text: str }, Run { path: str }, Reveal { path: str }, Send { said: Saying }, Thumb { n: u64, path: str, side: u64 }, Forget { n: u64 } }
 
 struct Auto {
     place: str = ""                      // the address of the engine
@@ -158,7 +157,8 @@ struct Auto {
     ready_file: str = ""                 // the one that was made last
     // files that come in
     coming: Option<Coming> = .None
-    over: Option<u64> = .None            // so many are held over the window. 0: it isn't known yet
+    saving: str = ""                     // the one that is saved as a file, while the computer asks where
+    found: Vec<str> = []                 // what was searched for last
     hears: bool = false                  // the sound device is asked once more
     // pictures
     shown: ui.ImageId = ui.ImageId.none()
@@ -420,7 +420,7 @@ impl auto.look.Tool for Auto {
         let _ = k; let b = auto.look.Bar { mark: auto.look.icon.MARK_AUTOMEDIA, color: auto.look.color.tool("automedia"), undo: UNDO, redo: REDO, things: "Compositions" }
         if t.naming is .Some(_) { b.asks = NOT_NAMED }; if !t.wall { b.home = LIBRARY; if t.open is .Some(_) { b.types = ask_id(); b.types_in = WORDS } }
         if t.running() is .Some(j) { b.done = j.share() } else if t.browser is .Some((got,whole)) { if t.trouble is .None { b.done = std.num.max<f32>(0.01,got.to_f32()/std.num.max<u64>(1,whole).to_f32()) } }
-        if t.wall { b.detail = t.fetching(); b.name = if t.trash is .Some(_) { "Deleted" } else if t.fresh { "New" } else { "" }; if t.hall.chosen.len() == 0 { b.types = auto.wall.strip_words(auto.look.id("strip")); b.types_in = LOOKED } }
+        if t.wall { b.detail = t.fetching(); b.name = if t.trash is .Some(_) { "Deleted" } else if t.fresh { "New" } else { "" }; if t.hall.chosen.len() == 0 && (t.rows.len() > 0 || t.fresh || t.trash is .Some(_)) { b.types = auto.wall.strip_words(auto.look.id("strip")); b.types_in = LOOKED; if t.looked == "" && !t.fresh && t.trash is .None { b.recent = t.found.clone() } } }
         else if t.open is .Some(o) { b.reopen = OPEN; b.item = t.numbers.get_cloned(o.id); b.before = BEFORE; b.after = AFTER; b.name = o.name.clone(); b.detail = if o.still() { "${o.w} × ${o.h}" } else { length_of(o.seconds) } }
         t.newer.bar(NEWER,mut b)
         if t.heard_from.len() > 0 { let (l,n) = t.answers_wait(); if l.len() > 0 { b.news = if n == 1 { "Your agent answered" } else { "$n answers" }; b.show = ANSWERS } }
@@ -503,7 +503,7 @@ fn Auto.back(mut t: Auto, mut k: auto.look.Look) {
         if t.trash is .Some(_) { t.trash = .None; t.hangs() } else if t.hall.chosen.len() > 0 { t.hall.choose_none() } else if t.looked != "" { t.looks_for("") } else if t.fresh { t.run(mut k,LIBRARY) } else if t.projects.at != .All { t.leaves_waits() } else if t.open is .Some(_) { t.goes_back() }
     }
     else if t.tape.stretch is .Some(_) { t.tape.stretch = .None } else if t.picked != "" { t.picked = ""; t.tape.chosen = .None } else if t.zoom > 1.0 { t.run(mut k,PICTURE) }
-    else if t.panel != 0 { t.panel = 0 } else if t.tools { t.tools = false }
+    else if t.panel != 0 { t.panel = 0 } else if t.tools { t.tools = false } else if k.news() is .None { t.to_wall(mut k) }     // news goes first
 }
 
 // ---- words that were begun
@@ -538,7 +538,7 @@ fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
         LAST => { if t.before != "" { let to = t.before.clone(); t.to(to) }; return }
         BEFORE | AFTER => { let to = t.beside(id == AFTER); if to != "" { t.to(to) }; return }
         NEW => { t.tape.playing = false; t.keeps_words(mut k); t.reading = ""; t.trash = .None; t.looked = ""; t.wall = true; t.fresh = true; t.hall.choose_none(); t.hangs(); t.wants.push(.Strips); let at = t.hall_id(); k.scroll_to(at.child("list"),0.0); return }
-        BRING => { t.wants.push(.Choose { save: false, name: "", pick: .Project }); return }
+        BRING => { k.choose(BRING); return }
         CONNECT => { t.wants.push(.Copy { text: "Automedia makes films, animations and pictures on this computer. Its MCP server speaks over stdio: \"${t.tool}\" mcp${t.flags}" }); k.tell("Copied. Give it to your agent.","",0); return }
         TRASH => { t.tape.playing = false; t.call(.Trash,"windowTrash","{}"); return }
         NEWEST | BY_NAME | MY_ORDER => { t.sort = id; t.hangs(); return }
@@ -585,8 +585,8 @@ fn Auto.run(mut t: Auto, mut k: auto.look.Look, id: u32) {
         DONE | REOPEN | UNSAY => { let r = t.reading.clone(); if id == UNSAY { t.reading = ""; t.does(.Unsay { id: o.id.clone(), remark: r }) } else { t.judges(if id == DONE { "done" } else { "reopen" },r,"") } }
         CLOSE_REMARK => t.reading = ""
         DESELECT => { t.picked = ""; t.tape.chosen = .None; t.tape.stretch = .None }
-        SAVE => t.wants.push(.Choose { save: true, name: "${file_name(o.name)}.automedia", pick: .SaveAs })
-        ADD => t.wants.push(.Choose { save: false, name: "", pick: .File })
+        SAVE => { t.saving = o.id.clone(); k.choose(SAVE,.Save { name: "${file_name(o.name)}.automedia" }) }
+        ADD => k.choose(ADD)
         MARK => { let at = if k.menu_open() { t.spot } else { t.tape.now }; t.naming = .Some(Naming { what: .Moment { at }, title: "Name what begins at ${clock_of(at)}", text: "" }); k.focus_on(auto.look.dialog_words("name")) }
         MARK_NAME | MARK_BIN => if t.nth_part < o.points.len() {
             let p = o.points[t.nth_part].clone()
@@ -640,7 +640,7 @@ fn tried() -> Auto {
     t.take(mut k,layered()); t.hangs(); t
 }
 fn ok() -> std.json.Value { std.json.Value.parse("{}") ?? .Null }
-test "every command has its place and its key" { let t = tried(); assert auto.look.faults(t) == []; t.wall = true; assert auto.look.faults(t) == [] }
+test "every command has its place and its key" { let t = tried(); assert auto.look.faults(t) == []; t.wall = true; let l: Vec<str> = []; for f in auto.look.faults(t) { let other = false; for c in t.all_commands() { if c.first == "Open a composition first." && f == "${c.name} is in no menu." { other = true } }; if !other { l.push(f.clone()) } }; assert std.text.join(l,"; ") == "" }
 test "undo waits for what is on its way, and takes back all that was done together" {
     let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.wall = true; t.hangs(); t.hall.choose_all(); t.run(mut k,THROW)
     assert t.out == 3; t.run(mut k,UNDO); assert t.calls.len() == 3 && t.due.len() == 1
@@ -677,6 +677,19 @@ test "several answers lead to all of them, and back to the search" {
     let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.open = .None; t.wall = true; for i in 0..2u64 { t.rows[i].answered = 1; t.rows[i].answers = ["r$i 1"] }; t.hangs(); t.looks_for("three"); assert t.hall.order().len() == 1
     t.heard_from = ["a"]; assert t.bar(k).news == "2 answers"; t.run(mut k,ANSWERS); assert t.projects.at == .Waits && t.hall.order().len() == 2 && t.bar(k).news == ""
     t.back(mut k); assert t.looked == "three" && t.projects.at == .All && t.hall.order().len() == 1
+}
+test "escape closes one thing after another, and then it is the wall again" {
+    let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.panel = VALUES; t.tools = true; k.tell("Copied.","",0)
+    t.back(mut k); assert t.panel == 0 && !t.wall; t.back(mut k); assert !t.tools && !t.wall; t.back(mut k); assert !t.wall; k.hush(); t.back(mut k); assert t.wall
+}
+test "the search on the wall finds what an open composition can do, and its letters stay for typing" {
+    let t = tried(); t.wall = true; t.hangs(); let met = false
+    for c in t.commands() { if c.id == EXPORT { met = true; assert c.off && c.first == "Open a composition first." && c.away == "" && c.key == "Ctrl E" }; if c.first == "Open a composition first." { assert c.off && (c.key == "" || c.key.starts_with("Ctrl ")) } }; assert met
+}
+test "one place is called what it is, and Later stands only where there is an answer" {
+    let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.open = .None; t.wall = true; t.today = 99; t.yesterday = 99; t.hangs(); assert t.hall.groups.len() == 1 && t.hall.groups[0].name == "All compositions"
+    t.today = 99; t.yesterday = 99; t.rows[0].answered = 1; t.rows[0].answers = ["r 1"]; t.hangs(); assert t.hall.groups[1].name == "Earlier"
+    for i in 0..2u64 { t.hall.choose(t.rows[i].n,false,false); let later = false; for q in t.menus(k,M_TILE) { if q.id == PUT_BY { later = true } }; assert later == (i == 0) }
 }
 test "words that were begun wait for their composition, and come back when they weren’t taken" {
     let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.tape.go(1.51); t.says(mut k,.Some((0.25,0.5))); t.on(mut k,.Edit { id: WORDS, edit: .Put { text: "Redder" } }); t.back(mut k); assert t.saying is .None && t.begun("")

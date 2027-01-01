@@ -1,3 +1,4 @@
 #!/bin/bash
-# window/build-engine: build the engine for Linux to out/native/automedia, to run from glibc 2.35 on.
-cd "$(dirname "$0")/.." && exec kit/tools/build automedia automedia.programs.native.main --out out/native --release
+# window/build-engine: build the engine for this system to out/native/automedia. It runs where the window does.
+cd "$(dirname "$0")/.."; export BLOOD_CPU=${BLOOD_CPU:-generic}
+exec kit/tools/build automedia automedia.programs.native.main --out out/native --release

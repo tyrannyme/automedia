@@ -23,6 +23,8 @@ pub struct Page {
     pipe: Handle
     session: str = ""
     scale: f64=1.0
+    width: u64 = 0
+    height: u64 = 0
     sequence: u64 = 0
     frame_seconds: u64 = 1800
     still_fonts: bool = false
@@ -73,6 +75,9 @@ const BEGIN: str = "HeadlessExperimental.beginFrame"
 const TICK: str = r#"{"interval":16.666666666666668}"#
 const PUMP: str = r#"{"interval":16.666666666666668,"noDisplayUpdates":true}"#
 
+/// Chromium draws when it is told to, except on a Mac, where it has no such thing.
+fn by_frame() -> bool { !(std.os.target() is .MacOs) }
+
 // Only evaluate can need an extra command in flight. Its promise may itself
 // wait for animation frames. Drain both replies, whichever arrives first.
 fn request(mut page: Page, method: str, params: str, pump: bool) -> std.bytes.Bytes
@@ -86,7 +91,7 @@ fn request(mut page: Page, method: str, params: str, pump: bool) -> std.bytes.By
         "Chromium timed out after $seconds seconds during $method. Check the page for a stalled renderer or increase AUTOMEDIA_FRAME_TIMEOUT_SECONDS."
     } else {"Chromium timed out during $method after 60 seconds. Check the Chromium executable and retry."}
     let id = send(mut page,method,params)?
-    let tick = if pump { send(mut page,BEGIN,PUMP)? } else { 0 }
+    let pumps = pump && by_frame(); let tick = if pumps { send(mut page,BEGIN,PUMP)? } else { 0 }
     let answer = std.bytes.Bytes.new()
     loop {
         let bytes = receive(mut page,deadline,timeout)?
@@ -106,7 +111,7 @@ fn request(mut page: Page, method: str, params: str, pump: bool) -> std.bytes.By
         if got == tick { tick = 0 }
         if tick == 0 {
             if !answer.is_empty() { return answer }
-            if pump { tick = send(mut page,BEGIN,PUMP)? }
+            if pumps { tick = send(mut page,BEGIN,PUMP)? }
         }
     }
 }
@@ -140,20 +145,20 @@ pub fn navigate(mut page: Page, url: str, width: u64, height: u64, alpha: bool)
     let context = field(call(mut page,"Target.createBrowserContext","{}")?,"browserContextId")?
     let size = "\"width\":$width,\"height\":$height"
     let physical="\"width\":${(width.to_f64()*page.scale).round().clamp(1.0,16384.0).to_u64()},\"height\":${(height.to_f64()*page.scale).round().clamp(1.0,16384.0).to_u64()}"
-    let target = field(call(mut page,"Target.createTarget","{$physical,\"browserContextId\":\"$context\",\"url\":\"about:blank\",\"enableBeginFrameControl\":true}")?,"targetId")?
+    let target = field(call(mut page,"Target.createTarget","{$physical,\"browserContextId\":\"$context\",\"url\":\"about:blank\",\"enableBeginFrameControl\":${by_frame()}}")?,"targetId")?
     let session = field(call(mut page,"Target.attachToTarget","{\"targetId\":\"$target\",\"flatten\":true}")?,"sessionId")?
     page.session = ",\"sessionId\":\"$session\""
     call(mut page,"Page.enable","{}")?
     call(mut page,"Inspector.enable","{}")?
-    call(mut page,"HeadlessExperimental.enable","{}")?
+    if by_frame() { call(mut page,"HeadlessExperimental.enable","{}")? }
     // The original still and preview pages override Chromium's generic
     // monospace family. The video farm creates raw targets without that
     // override. Keep the difference for existing canvas and SVG layouts.
     if page.still_fonts {
-        let fixed=if std.os.target() is .Windows {"Consolas"} else {"Monospace"}
+        let fixed=match std.os.target() { .Windows => "Consolas", .MacOs => "Courier", _ => "Monospace" }
         call(mut page,"Page.setFontFamilies","{\"fontFamilies\":{\"fixed\":\"$fixed\"}}")?
     }
-    let viewport=if page.scale==1.0 {""} else {",\"viewport\":{\"x\":0,\"y\":0,$size,\"scale\":${page.scale}}"}
+    page.width = width; page.height = height; let viewport=if page.scale==1.0 || !by_frame() {""} else {",\"viewport\":{\"x\":0,\"y\":0,$size,\"scale\":${page.scale}}"}
     call(mut page,"Emulation.setDeviceMetricsOverride","{$size,\"mobile\":false,\"deviceScaleFactor\":1$viewport}")?
     if alpha { call(mut page,"Emulation.setDefaultBackgroundColorOverride",r#"{"color":{"r":0,"g":0,"b":0,"a":0}}"#)? }
     call(mut page,"Page.addScriptToEvaluateOnNewDocument","{\"source\":${std.json.encode(WATCH)}}")?
@@ -169,6 +174,7 @@ pub fn navigate(mut page: Page, url: str, width: u64, height: u64, alpha: bool)
 
 pub fn capture(mut page: Page, time: str, index: u64, png: bool) -> Vec<u8>
     needs { Pipe, std.sys.Clock } fails { Error, std.json.Bad, std.Malformed } {
+    if !by_frame() { return photograph(mut page,time,index,png)? }
     let stale = evaluate(mut page,"Promise.resolve(window.automedia.seek($time,$index)).then(()=>$STALE)",true)?
     for _ in 0..30 {
         if stale == "0" || stale == "-1" { break }
@@ -192,6 +198,15 @@ pub fn capture(mut page: Page, time: str, index: u64, png: bool) -> Vec<u8>
     fail Error { message: "frame $index was never drawn" }
 }
 
+/// The same where Chromium draws by its own clock: taking a screenshot makes it draw what is there. A video is waited for until its picture is up.
+fn photograph(mut page: Page, time: str, index: u64, png: bool) -> Vec<u8>
+    needs { Pipe, std.sys.Clock } fails { Error, std.json.Bad, std.Malformed } {
+    evaluate(mut page,"Promise.resolve(window.automedia.seek($time,$index)).then(async () => { for (let i = 0; i < 60; i += 1) { const stale = $STALE; if (stale === -1 || (stale === 0 && i > 1)) break; await new Promise(requestAnimationFrame); } })",false)?
+    let kind = if png { "\"format\":\"png\"" } else { "\"format\":\"jpeg\",\"quality\":92" }
+    let clip = if page.scale == 1.0 { "" } else { ",\"clip\":{\"x\":0,\"y\":0,\"width\":${page.width},\"height\":${page.height},\"scale\":${page.scale}}" }
+    let bytes = call(mut page,"Page.captureScreenshot","{$kind,\"optimizeForSpeed\":true$clip}")?
+    std.enc.base64_decode_vec(std.json.Cursor.new(bytes.view_of()).field("result")?.opt_str_raw("data")? ?? "",.Standard)?
+}
 
 // Who only wants pictures needn't wait until a sound file stands at each of them.
 const DEAF: str = r#"Object.defineProperties(HTMLAudioElement.prototype, {

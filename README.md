@@ -26,15 +26,15 @@ See what it can make at [automedia.tyranny.me](https://automedia.tyranny.me).
 
 ## Install
 
-Download the latest build from [Releases](https://github.com/tyrannyme/automedia/releases): an AppImage for Linux, or an installer for Windows. Both update themselves.
+Download the latest build from [Releases](https://github.com/tyrannyme/automedia/releases): an AppImage for Linux (x86-64, glibc 2.35 or newer), a setup for Windows, or a disk image for Macs with Apple silicon. They update themselves, and need nothing else installed.
 
-You also need [Node.js](https://nodejs.org) 22.18 or newer, because Automedia's engine runs on it.
+The setup and the Mac app aren't signed yet. On Windows, choose **More info**, then **Run anyway**. On a Mac, try to open it once, then go to System Settings, **Privacy & Security**, and choose **Open Anyway**.
 
-Open the app and click **New** to start from a blank project or one of the examples.
+Open the app. **Copy what your agent needs** gives you the line your agent takes, and **New** starts from an empty composition or one of the examples. Click the picture to say what to change.
 
 ## Use it with an agent
 
-Install the `automedia` command. You need Node.js 22.18 or newer:
+With the app installed, its menu has **Copy what your agent needs**: paste that to your agent. Without the app, install the `automedia` command, which takes Node.js 22.18 or newer:
 
 ```bash
 npm install -g github:tyrannyme/automedia#cli
@@ -55,9 +55,9 @@ npm install -g github:tyrannyme/automedia#cli
 
 The first render downloads a headless Chromium, which takes a minute. To update, run the install command again.
 
-Each agent runs its own `automedia mcp`, which takes about 1 MB on Linux (x86-64, glibc 2.34 or newer) and Macs with Apple silicon. Elsewhere it runs on Node and takes about 45 MB. On Windows, you can get the small one by using the full path of `automedia-win32-x64.exe` as the command. It is in `automedia/cli` in the folder `npm root -g` prints.
+Each agent runs its own `automedia mcp`, which takes about 2 MB. They all share one engine, which starts by itself. On Windows, Node stays beside it. To avoid that, use the full path of `automedia-win32-x64.exe` as the command: it is in `automedia/cli` in the folder `npm root -g` prints.
 
-The agent's compositions show up in the studio as it works, but it doesn't need the studio open.
+The agent's compositions show up in the app as it works, but it doesn't need the app open.
 
 For pre-provisioned browsers and CPU-only cloud testing, see
 [Headless cloud rendering](docs/cloud.md). Set `AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH`
@@ -81,27 +81,23 @@ Automedia steps through frames one at a time, so exports are smooth no matter ho
 
 ## Build from source
 
-You need Node.js 22.18+, pnpm 11+, and [Socket Firewall](https://socket.dev) (`sfw`) on `PATH`.
+You need [Blood](https://blood-lang.org) 0.0.30 and Clang. For the pages and examples that the programs carry, you also need Node.js 22.18+, pnpm 11+, and [Socket Firewall](https://socket.dev) (`sfw`) on `PATH`.
 
 ```bash
 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 sfw pnpm install
-pnpm exec playwright install chromium
-pnpm dev
+pnpm build:cli && node command/stage-runtime.mjs out/native
+command/build-codecs linux && cp -R out/codecs/linux/{ffmpeg,notices} out/native/
+window/build-engine && window/build
 ```
 
-| Command          | What it does                            |
-| ---------------- | --------------------------------------- |
-| `pnpm dev`       | Start the studio                        |
-| `pnpm check`     | Lint, check formatting, and type-check  |
-| `pnpm test`      | Run the tests                           |
-| `pnpm build:cli` | Rebuild the engine for agents in `cli/` |
-| `pnpm make`      | Build the AppImage or Windows installer |
+On a Mac, it is `command/build-codecs mac` and `out/codecs/mac`. `out/native/automedia-window` is the app then, and `out/native/automedia` the command. [window/README.md](window/README.md) has the tests, the Windows build and the packages.
 
-The `automedia` command itself is written in [Blood](https://blood-lang.org), in `command/`. Without it, `node bin/automedia.cjs` runs the same command on Node. To build it, you need Blood 0.0.28 and Clang 16 or newer. Run `pnpm build:cli` first, then this in `command/`:
-
-```bash
-blood build --release -o "../cli/automedia-$(node -p 'process.platform + "-" + process.arch')"
-```
+| Command          | What it does                                                        |
+| ---------------- | ------------------------------------------------------------------- |
+| `pnpm check`     | Lint, check formatting, and type-check what runs in the pages       |
+| `pnpm test`      | Test it                                                             |
+| `blood test`     | Test the engine. `kit/tools/test automedia.window` tests the window |
+| `window/package` | Make the AppImage and the Windows setup, or the Mac app             |
 
 ## Learn more
 
