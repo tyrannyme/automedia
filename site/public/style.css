@@ -692,6 +692,7 @@ details pre {
 
 nav {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: clamp(20px, 4vw, 52px);
   padding: 0 16px 40px;
@@ -877,7 +878,8 @@ nav a:hover {
 
   nav {
     font-size: 16px;
-    gap: 18px;
+    gap: 14px 18px;
+    padding-inline: 22px;
   }
   nav a {
     gap: 8px;
