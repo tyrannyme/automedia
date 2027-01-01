@@ -212,7 +212,7 @@ def main():
             subprocess.run([sys.executable, ROOT / "window/tests/library.py", library], check=True)
         if how == "busy":
             about = library / "compositions/paper-boat/composition.json"
-            about.write_text(json.dumps(dict(json.loads(about.read_text()), width=1920, height=1080, fps=45, durationSeconds=16)))
+            about.write_text(json.dumps(dict(json.loads(about.read_text()), width=1920, height=1080, fps=45, durationSeconds=5)))
         had = kept(library)
         feed = folder / "feed"
         at = feed

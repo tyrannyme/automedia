@@ -425,6 +425,7 @@ fn Live.settle(mut l: Live, mut w: auto.look.Opened<Auto>, calls: std.sync.Chann
     std.sys.Stdio.eprintln("waited in vain: ${l.waits} answers, ${l.thumbs} for the wall, picture ${w.app.tool.at()} (up: ${w.app.tool.shown_at ?? 999999}); the reel is at $at, has $kept, draws $busy, $ready ready, $small small to come, $failed failed; turn ${l.film}; ready ${w.app.tool.ready}, stale ${w.app.tool.stale}, old ${w.app.tool.old_rows}, asks ${w.app.tool.calls.len()}, wants ${w.app.tool.wants.len()}"); w.failed = true; w.quit = true
 }
 fn Live.rests(mut l: Live, mut w: auto.look.Opened<Auto>) -> bool {
+    if w.app.tool.program != "" && !l.drawn { return true }      // the browser has just come: the loop around this one tells the painters
     if w.app.tool.trouble is .Some(q) { if q.what == .Older { return true } }
     if l.waits > 0 || l.thumbs > 0 || w.app.tool.calls.len() > 0 || w.app.tool.wants.len() > 0 || !w.app.tool.ready || (w.app.tool.stale && !w.app.tool.held()) || w.app.tool.old_rows { return false }
     if w.app.tool.program == "" || w.app.tool.trouble is .Some(_) || w.app.tool.wall || w.app.tool.tape.playing { return true }
