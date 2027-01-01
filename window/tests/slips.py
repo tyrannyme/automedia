@@ -81,6 +81,13 @@ def once(folder, library):
     assert job.api("getComposition", compositionId="loop")["kindGuessed"]
 
 
+def tips(folder, library):
+    """A menu that Escape closes lets go of the mouse: what is pointed at next says what it does, without a click first."""
+    values = ["move 47 590", "wait 1500", "see Name, size, length"]
+    play(folder, library, "tips", ["move 58 21", "press", "wait 120", "release", "wait 300", "see File", "key Escape", "wait 300", "gone File", *values,
+        "move 640 300", "wait 300", "press right", "wait 120", "release right", "wait 300", "see What it is", "key Escape", "wait 300", "gone What it is", *values])
+
+
 def yes(folder, library):
     """A yes is for what is seen, as it is now."""
     job.api("windowRemark", compositionId="loop", act="make", text="Make it red", view=dict(time=0), marks=[dict(n=1, at=[30, 30])])
@@ -155,7 +162,7 @@ def many(folder, library):
     assert len(job.api("listCompositions")) == 7
 
 
-CASES = dict(words=words, crash=crash, disk=disk, closing=closing, once=once, yes=yes, drag=drag, holding=holding, many=many)
+CASES = dict(words=words, crash=crash, disk=disk, closing=closing, once=once, yes=yes, drag=drag, holding=holding, many=many, tips=tips)
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(CASES)
