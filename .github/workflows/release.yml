@@ -1,8 +1,8 @@
+# By hand, for a tag that is there: gh workflow run release.yml --ref vX.Y.Z
 name: Release
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -46,7 +46,7 @@ jobs:
 
   # A draft, which nobody is offered. Whoever releases tries its files and then publishes it:
   #   gh release edit vX.Y.Z --draft=false --latest
-  # That starts cli.yml, which needs the parts of this run.
+  # The cli branch moves by hand after that, with .github/cli-branch.sh and the parts of this run.
   draft:
     needs: [check, apps]
     runs-on: ubuntu-24.04

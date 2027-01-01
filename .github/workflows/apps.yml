@@ -1,9 +1,14 @@
-# Builds and tests the apps and the command for Linux, Windows and macOS, and packs them. CI and releases both use this.
-# Nothing here publishes.
+# Builds and tests the apps and the command for Linux, Windows and macOS, and packs them. release.yml uses this.
+# Nothing here publishes. By hand: gh workflow run apps.yml
 name: Apps
 
 on:
   workflow_call:
+    inputs:
+      version:
+        type: string
+        default: "0.0.0"
+  workflow_dispatch:
     inputs:
       version:
         type: string

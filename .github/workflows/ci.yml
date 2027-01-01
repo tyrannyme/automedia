@@ -1,3 +1,4 @@
+# The quick checks. Packing the apps takes half an hour and starts by hand: apps.yml.
 name: CI
 
 on:
@@ -17,9 +18,6 @@ permissions:
 jobs:
   check:
     uses: ./.github/workflows/check.yml
-
-  apps:
-    uses: ./.github/workflows/apps.yml
 
   cloud-smoke:
     runs-on: ubuntu-24.04
