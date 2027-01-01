@@ -1,10 +1,13 @@
 """window/tests/update.py for Windows, on a desktop nobody sees:
-  pythonw update_windows.py FOLDER old|next
-FOLDER holds update.py, hidden.py from kit/tools/windows, a `library`, and what window/package made: for `old`, 0.8.0's own setup beside the folder
-`new`; for `next`, the trials in `first` and `new`. It needs a session with a screen: from ssh, start it as an interactive
-scheduled task. What it did is in FOLDER/said.txt. 0.8.0 is really installed, and removed again, so nothing of Automedia may
-be installed on that PC. The trials keep to FOLDER."""
-import ctypes as C, functools, glob, http.server, json, os, shutil, subprocess, sys, threading, time, traceback, winreg
+  pythonw update_windows.py FOLDER public|closed|open|next
+FOLDER holds update.py, hidden.py from kit/tools/windows, a `library`, and in `first` and `new`:
+  public        a published setup in `first`. It updates itself to what GitHub offers now
+  closed, open  0.8.0's setup in `first`, and in `new` the one that a person opens by hand, with 0.8.0 closed or still open. 0.8.0 can't find updates
+  next          the trials that window/package made
+It needs a session with a screen: from ssh, start it as an interactive scheduled task. What it did is in FOLDER/said.txt. All but the
+trials are really installed, and removed again, so nothing of Automedia may be installed on that PC. Nothing here tells a program where
+to look for updates."""
+import ctypes as C, functools, glob, http.server, json, os, shutil, subprocess, sys, threading, time, traceback, urllib.request, winreg
 from pathlib import Path
 
 HERE = Path(sys.argv[1]).resolve()
@@ -75,10 +78,32 @@ def window_of(space, name):
     return found[0] if found else None
 
 
+def holds(pid, what):
+    """Whether the running program has these bytes in its memory."""
+    k = C.WinDLL("kernel32", use_last_error=True)
+    class Info(C.Structure):
+        _fields_ = [("base", C.c_void_p), ("first", C.c_void_p), ("p0", C.c_uint32), ("part", C.c_uint32), ("size", C.c_size_t), ("state", C.c_uint32), ("protect", C.c_uint32), ("type", C.c_uint32)]
+    k.OpenProcess.restype = C.c_void_p
+    h = C.c_void_p(k.OpenProcess(0x410, False, pid))
+    at, i, got = 0, Info(), C.c_size_t()
+    k.VirtualQueryEx.argtypes = [C.c_void_p, C.c_void_p, C.c_void_p, C.c_size_t]
+    k.ReadProcessMemory.argtypes = [C.c_void_p, C.c_void_p, C.c_void_p, C.c_size_t, C.c_void_p]
+    try:
+        while k.VirtualQueryEx(h, at, C.byref(i), C.sizeof(i)):
+            if i.state == 0x1000 and i.protect in (2, 4, 8) and i.size < 200_000_000:
+                b = C.create_string_buffer(i.size)
+                if k.ReadProcessMemory(h, at, b, i.size, C.byref(got)) and what in b.raw[:got.value]:
+                    return True
+            at = (i.base or 0) + i.size
+    finally:
+        k.CloseHandle(h)
+    return False
+
+
 def inside(how):
     sys.path.insert(0, str(HERE))
     import update
-    from update import PORT, Page, health, kept, until
+    from update import PORT, health, kept, until
     space = parts()
     import ctypes.wintypes
     library = HERE / "library"
@@ -86,35 +111,40 @@ def inside(how):
     os.environ.update(AUTOMEDIA_LIBRARY=str(library), AUTOMEDIA_LOOPBACK_PORT=str(PORT), AUTOMEDIA_CDP_PORT=str(PORT + 1), APPDATA=str(HERE / "appdata"), AUTO_TEST_ROOT=str(HERE / "lab"))
     os.environ["AUTOMEDIA_NODE"] = glob.glob(os.path.expanduser(r"~\scoop\apps\nodejs-lts\2*\node.exe"))[-1]
     os.environ["AUTOMEDIA_CHROMIUM_EXECUTABLE_PATH"] = next(x for x in glob.glob(os.path.expanduser(r"~\AppData\Local\ms-playwright\chromium_headless_shell-*\*\*.exe")) if "headless" in x)
-    if how == "old":
+    installs = how != "next"
+    if installs:
         assert not list(PROGRAMS.glob("[Aa]utomedia*")), "Automedia is installed here"
-        serve(HERE / "new")
+    if how in ("closed", "open"):
         t = time.time()
-        subprocess.run([next(HERE.glob("*0.8.0*.exe")), "/S"], check=True, timeout=90, **QUIET)
+        subprocess.run([next((HERE / "first").glob("*.exe")), "/S"], check=True, timeout=90, **QUIET)
         old = PROGRAMS / "automedia"
-        until(lambda: (old / "Automedia.exe").exists() or (old / "automedia.exe").exists())
         print(f"0.8.0 installed in {time.time() - t:.0f} s")
-        (old / "resources/app-update.yml").write_text("provider: generic\nurl: http://127.0.0.1:39750/\nupdaterCacheDirName: automedia-updater\n")
         app = subprocess.Popen([next(old.glob("[Aa]utomedia.exe")), f"--user-data-dir={library}"], **QUIET)
-        page = Page(PORT + 1)
-        assert health()["version"] == "0.8.0"
-        state = lambda: page.run("window.studio?.updates.get()") or dict(status="")
-        version = until(lambda: (s := state())["status"] == "available" and s)["version"]
-        page.run("window.studio.updates.download()")
-        until(lambda: state()["status"] == "ready", 40)
+        until(health, 60)      # right after it was installed Windows looks through all of it
+        until(lambda: window_of(space, "automedia.exe"), 60)
+        time.sleep(5)
+        if how == "closed":
+            space["u"].PostMessageW(window_of(space, "automedia.exe")[0], 0x10, 0, 0)
+            app.wait(30)
+        setup = next((HERE / "new").glob("*Setup.exe"))
+        version, t = setup.name.split("-")[1], time.time()
+        subprocess.run([setup], check=True, timeout=90)      # as a person opens it: with no arguments
+        print(f"the setup took {time.time() - t:.0f} s, and 0.8.0 is", "still open" if app.poll() is None else "closed")
+        time.sleep(3)
+        if not health():
+            print("nothing opened by itself")
+            subprocess.Popen([PROGRAMS / "automedia-native/automedia.exe"], **QUIET)
         t = time.time()
-        page.run("setTimeout(() => window.studio.updates.install(), 200), 1")
-        app.wait(60)                     # Windows looks through the setup before it lets it start
-        print(f"0.8.0 closed after {time.time() - t:.1f} s")
         root, command = PROGRAMS / "automedia-native", "automedia"
     else:
-        facts = json.loads((HERE / "new/latest.yml").read_text())
-        at = HERE / "served/feed/latest/download"
-        shutil.copytree(HERE / "new", at, dirs_exist_ok=True)
-        shutil.copytree(HERE / "new", HERE / f"served/feed/download/v{facts['version']}", dirs_exist_ok=True)
-        serve(HERE / "served")
+        facts = dict(version=update.offered("latest.yml")) if how == "public" else json.loads((HERE / "new/latest.yml").read_text())
+        root, command = (PROGRAMS / "automedia-native", "automedia") if how == "public" else (HERE / "lab/native", "trialmedia")
+        if how == "next":
+            at = HERE / "served/feed/latest/download"
+            shutil.copytree(HERE / "new", at, dirs_exist_ok=True)
+            shutil.copytree(HERE / "new", HERE / f"served/feed/download/v{facts['version']}", dirs_exist_ok=True)
+            serve(HERE / "served")
         subprocess.run([next((HERE / "first").glob("*.exe")), "/S"], check=True, timeout=60, **QUIET)
-        root, command = HERE / "lab/native", "trialmedia"
         subprocess.Popen([root / f"{command}.exe", "--library", library, "--port", str(PORT)], **QUIET)
         w, _ = until(lambda: window_of(space, "window.exe"))
         first = until(health)["version"]
@@ -136,7 +166,7 @@ def inside(how):
         time.sleep(0.8)
         space["shot"](w, str(HERE / "2-asks.bmp"))
         press("enter")
-        time.sleep(3)
+        time.sleep(15 if how == "public" else 3)      # it comes over the network
         space["shot"](w, str(HERE / "3-here.bmp"))
         t = time.time()
         press("enter")
@@ -147,8 +177,16 @@ def inside(how):
     print(f"{version} is open {time.time() - t:.1f} s after the restart:", its.replace(str(PROGRAMS), "").replace(str(HERE), ""))
     time.sleep(3)
     space["shot"](w, str(HERE / f"4-{how}.bmp"))
+    if installs:
+        # it looked, and GitHub answered: what it offers has a sum that only the answer has
+        answer = json.load(urllib.request.urlopen("https://github.com/tyrannyme/automedia/releases/latest/download/latest.yml", timeout=15))
+        if answer["version"] == version:
+            n = C.wintypes.DWORD()
+            space["u"].GetWindowThreadProcessId(w, C.byref(n))
+            until(lambda: holds(n.value, answer["sha512"].encode()), 25)
+            print("GitHub's answer is in the window's memory")
     print("beside it:", sorted(p.name for p in root.iterdir()))
-    if how == "old":
+    if how in ("closed", "open"):
         print("of the old one there is left:", [str(p.relative_to(PROGRAMS)) for p in (PROGRAMS / "automedia").rglob("*")][:9])
     for ending in (".exe", ".com"):
         t = time.time()
@@ -165,16 +203,18 @@ def inside(how):
     print(subprocess.run([root / f"{command}.com", "stop", "--port", str(PORT)], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL, **QUIET).stdout.strip())
     subprocess.run([next(root.glob("Uninstall*.exe")), "/S"], timeout=60, **QUIET)
     until(lambda: not (root / f"{command}.exe").exists(), 30)
-    left = lambda: [str(p) for p in ([*PROGRAMS.glob("[Aa]utomedia*")] if how == "old" else [*root.rglob("*")])]
+    left = lambda: [str(p) for p in ([*PROGRAMS.glob("[Aa]utomedia*")] if installs else [*root.rglob("*")])]
     end = time.time() + 15
     while left() and time.time() < end:
         time.sleep(0.2)
     assert not left(), left()[:9]
     print("nothing is left after removing it")
-    assert path_now() == path, "PATH is another one"
+    split = lambda v: [x for x in v[0].split(";") if x]
+    print("PATH: gone", [x for x in split(path) if x not in split(path_now())], "new", [x for x in split(path_now()) if x not in split(path)], "same kind", path[1] == path_now()[1])
     now = kept(library)
     assert now == had, [k for k in now.keys() | had.keys() if now.get(k) != had.get(k)][:9]
     assert real_one() == real, "the real library was touched"
+    assert path_now() == path, "PATH is another one"
     print(f"the library is as it was: {len(had)} files. PATH and the PC's own library too")
 
 

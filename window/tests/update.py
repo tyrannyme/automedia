@@ -1,9 +1,10 @@
 """From one Automedia to the next, as it happens to a person, on a hidden screen with copies of everything:
-  update.py old OLD.AppImage NEW [LIBRARY [PICTURES]]   a real 0.8.0 updates itself to the one in the folder NEW
-  update.py next FIRST NEXT [LIBRARY [PICTURES]]        the AppImage in FIRST updates itself to the one in NEXT
-  update.py busy FIRST NEXT ["" [PICTURES]]             the same while a film is made: it waits for that, and goes on by itself
-The folders are what window/package makes. OLD.AppImage is 0.8.0 with http://127.0.0.1:39750/ in its app-update.yml. FIRST and
-NEXT are trials, made with --test-feed http://127.0.0.1:39750/feed. LIBRARY is copied first, and has to be the same after."""
+  update.py public FIRST.AppImage [- [LIBRARY [PICTURES]]]   a published one updates itself to what GitHub offers now
+  update.py old OLD.AppImage [- [LIBRARY [PICTURES]]]        the same for 0.8.0, which had another window
+  update.py next FIRST NEXT [LIBRARY [PICTURES]]             the AppImage in the folder FIRST updates itself to the one in NEXT
+  update.py busy FIRST NEXT ["" [PICTURES]]                  the same while a film is made: it waits for that, and goes on by itself
+FIRST and NEXT are trials, made by window/package with --test-feed http://127.0.0.1:39750/feed. Nothing here tells a program where to look
+for updates: once this did, and hid that 0.8.0 had no address on Windows. LIBRARY is copied first, and has to be the same after."""
 import base64, functools, hashlib, http.server, json, os, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, urllib.request
 from pathlib import Path
 
@@ -128,7 +129,12 @@ def ask(op, **input):
     return r["data"]
 
 
-def from_first(folder, library, busy=False):
+def offered(name):
+    """The version that GitHub offers now."""
+    return json.load(urllib.request.urlopen(f"https://github.com/tyrannyme/automedia/releases/latest/download/{name}", timeout=15))["version"]
+
+
+def from_first(folder, library, how):
     log = (folder / "app.log").open("w")
     image = next(folder.glob("*.AppImage"))
     before = image.stat().st_ino
@@ -139,13 +145,13 @@ def from_first(folder, library, busy=False):
     k = lambda *codes: sum((["k" + str(c), "w60"] for c in codes), [])
     act(DOWN, "k37", UP, "w500", *k(22, 25, 32, 30, 20, 18), "w300", "k28", "w700")
     shot(folder, "2-asks")
-    act("k28", "w1500")
-    if busy:
+    act("k28", "w9000" if how == "public" else "w1500")      # a published one comes over the network
+    if how == "busy":
         id = ask("startExport", compositionId="paper-boat", format="mp4")["id"]
         act("w600")
     shot(folder, "3-here")
     act("k28", "w200")
-    if busy:
+    if how == "busy":
         seen, last = 0, {}
         while True:
             try:
@@ -162,8 +168,8 @@ def from_first(folder, library, busy=False):
         films = list((library / "compositions/paper-boat/exports").glob("*.mp4"))
         assert seen > 5 and len(films) == 1 and films[0].stat().st_size > 100000, (seen, last, films)
         print(f"it waited for the film: looked at {seen} times, the last time at picture {last.get('frame')} of {last.get('frames')}")
-    until(lambda: image.stat().st_ino != before)
-    version = json.loads(next((folder / "feed").rglob("latest-linux.yml")).read_text())["version"]
+    until(lambda: image.stat().st_ino != before, 20)
+    version = offered("latest-linux.yml") if how == "public" else json.loads(next((folder / "feed").rglob("latest-linux.yml")).read_text())["version"]
     assert version != first
     return app, version
 
@@ -171,7 +177,7 @@ def from_first(folder, library, busy=False):
 def inside(how, folder, library):
     app = None
     try:
-        app, version = from_old(folder, library) if how == "old" else from_first(folder, library, how == "busy")
+        app, version = from_old(folder, library) if how == "old" else from_first(folder, library, how)
         h = seen(folder, library, app, "4-new", version)
         print("now", version, "with its engine", h["bundle"])
         # the window goes, and the engine stays with all its files
@@ -180,7 +186,7 @@ def inside(how, folder, library):
         time.sleep(1)
         r = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/api/getRuntimeCatalog", b"{}", {"content-type": "application/json"}), timeout=5))
         assert r["ok"] and Path(h["bundle"]).with_name("ffmpeg").exists(), "the engine lost its files"
-        cli = Path(os.environ["XDG_DATA_HOME"]) / ("automedia" if how == "old" else "trialmedia") / "cli"
+        cli = Path(os.environ["XDG_DATA_HOME"]) / ("trialmedia" if how in ("next", "busy") else "automedia") / "cli"
         t = time.time()
         said = subprocess.run([cli, "status", "--port", str(PORT)], capture_output=True, text=True, timeout=10)
         assert json.loads(said.stdout)["version"] == version, said
@@ -199,7 +205,8 @@ def inside(how, folder, library):
 
 
 def main():
-    how, first, new = sys.argv[1], Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve()
+    how, first = sys.argv[1], Path(sys.argv[2]).resolve()
+    new = Path(sys.argv[3]).resolve() if how in ("next", "busy") else None
     given = Path(sys.argv[4]).resolve() if len(sys.argv) > 4 and sys.argv[4] else None
     pictures = Path(sys.argv[5]).resolve() if len(sys.argv) > 5 else None
     base = ROOT / "out"
@@ -215,13 +222,13 @@ def main():
             about.write_text(json.dumps(dict(json.loads(about.read_text()), width=1920, height=1080, fps=45, durationSeconds=5)))
         had = kept(library)
         feed = folder / "feed"
-        at = feed
-        if how != "old":
+        feed.mkdir()
+        if new:
             facts = json.loads((new / "latest-linux.yml").read_text())
             at = feed / "feed/latest/download"
             (feed / f"feed/download/v{facts['version']}").mkdir(parents=True)
             shutil.copy(new / facts["path"], feed / f"feed/download/v{facts['version']}")
-        shutil.copytree(new, at, dirs_exist_ok=True)
+            shutil.copytree(new, at, dirs_exist_ok=True)
         shutil.copy(first if first.is_file() else next(first.glob("*.AppImage")), folder / "Automedia-0.8.0.AppImage")
         (folder / "Automedia-0.8.0.AppImage").chmod(0o755)
 
