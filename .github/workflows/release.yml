@@ -44,7 +44,10 @@ jobs:
     with:
       version: ${{ needs.version.outputs.version }}
 
-  publish:
+  # A draft, which nobody is offered. Whoever releases tries its files and then publishes it:
+  #   gh release edit vX.Y.Z --draft=false --latest
+  # That starts cli.yml, which needs the parts of this run.
+  draft:
     needs: [check, apps]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -62,44 +65,10 @@ jobs:
           path: release
           merge-multiple: true
 
-      # Nobody is offered a version before all of its files are there.
-      - name: Publish release
+      - name: Make the draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag \
             --title "Automedia $GITHUB_REF_NAME" --notes-file notes.md
-          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
-
-  # `npm install -g github:tyrannyme/automedia#cli` installs this release's
-  # command for every system, built into cli/. It lives only on the cli branch,
-  # never on main.
-  cli:
-    needs: [version, publish]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: part-*
-          path: parts
-
-      - name: Put it together
-        run: .github/cli-branch.sh "${{ needs.version.outputs.version }}" parts
-
-      - name: Publish it to the cli branch
-        run: |
-          git add package.json
-          git add -f cli
-          # The command names the last version for the systems it has no program for. As a parent, that commit stays there.
-          last=$(grep -oE '"[0-9a-f]{40}"' bin/automedia.cjs | tr -d '"')
-          git fetch -q --depth 1 origin "$last"
-          commit=$(git -c user.name="github-actions[bot]" \
-            -c user.email="41898283+github-actions[bot]@users.noreply.github.com" \
-            commit-tree "$(git write-tree)" -p HEAD -p "$last" -m "Automedia ${GITHUB_REF_NAME} command")
-          git push --force origin "$commit:refs/heads/cli"
