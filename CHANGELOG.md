@@ -8,6 +8,11 @@ Remarks made by clicking on a film could land beside the spot. Now they land whe
 
 Automedia has its new icon everywhere: in the menu, the setup and the app.
 
+### Coming from 0.8.0
+
+- **Linux:** open Automedia once more after the update.
+- **Windows:** download the setup and run it once. 0.8.0 can't find updates there.
+
 ## 0.9.0 (1 Jan 2027)
 
 Automedia has a new window, where you tell your agent what to change: click the spot in the picture and say it. The download is 12 to 26 MB, it opens in under a second, and it no longer needs Node.js. Your library stays as it is.
