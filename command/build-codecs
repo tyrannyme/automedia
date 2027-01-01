@@ -10,9 +10,13 @@ base=${2:-out/codecs}; mkdir -p "$base"; base=$(cd "$base" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
 src=$base/sources
 work=$base/build-$target
-prefix=$work/prefix
+# The libraries and FFmpeg keep their folder's name and how they were configured. So they are told of a folder that is the
+# same everywhere, and nothing says where they were built.
+prefix=/opt/automedia
+root=$work/stage
+real=$root$prefix
 dist=$base/$target
-mkdir -p "$src" "$prefix" "$dist/notices"
+mkdir -p "$src" "$real" "$dist/notices"
 jobs=${JOBS:-4}
 host=()
 cross=
@@ -37,10 +41,10 @@ case $target in
     export MACOSX_DEPLOYMENT_TARGET=15.0 ;;
   *) exit 2 ;;
 esac
-export PKG_CONFIG_LIBDIR=$prefix/lib/pkgconfig
-export CFLAGS="-Os -std=gnu17 -ffunction-sections -fdata-sections"
-export CPPFLAGS="-I$prefix/include"
-export LDFLAGS="-L$prefix/lib $gone"
+export PKG_CONFIG_LIBDIR=$real/lib/pkgconfig PKG_CONFIG_SYSROOT_DIR=$root
+export CFLAGS="-Os -std=gnu17 -ffunction-sections -fdata-sections -ffile-prefix-map=$work=."
+export CPPFLAGS="-I$real/include"
+export LDFLAGS="-L$real/lib $gone"
 export SOURCE_DATE_EPOCH=1757462400
 export LC_ALL=C
 inputs=()
@@ -75,7 +79,7 @@ build() (
       ./configure --prefix="$prefix" "$@" --cross-prefix="$cross" --enable-static --disable-cli --disable-opencl --bit-depth=8 --chroma-format=420 ;;
     ffmpeg)
       ./configure ${ff[@]+"${ff[@]}"} --prefix="$prefix" --disable-autodetect --disable-everything --disable-doc --disable-debug --disable-ffplay --disable-ffprobe --disable-network --disable-avdevice --enable-small --enable-static --disable-shared \
-        --extra-cflags="-I$prefix/include -ffunction-sections -fdata-sections" --extra-ldflags="$LDFLAGS" --pkg-config=pkg-config --pkg-config-flags=--static \
+        --extra-cflags="-I../stage$prefix/include -ffunction-sections -fdata-sections" --extra-ldflags="-L../stage$prefix/lib $gone" --pkg-config=pkg-config --pkg-config-flags=--static \
         --enable-gpl --enable-zlib --enable-libmp3lame --enable-libopus --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 \
         --enable-protocol=file,pipe \
         --enable-encoder=aac,gif,libmp3lame,libopus,libvorbis,libvpx_vp9,libwebp,libx264,pcm_f32le,pcm_s16le,png,rawvideo,wrapped_avframe \
@@ -85,6 +89,7 @@ build() (
         --enable-muxer=gif,image2,image2pipe,mp3,mp4,null,ogg,pcm_f32le,pcm_s16le,rawvideo,wav,webm,webp \
         --enable-filter=adelay,aformat,amix,anull,apad,aresample,asetpts,atrim,atempo,colorspace,format,fps,null,palettegen,paletteuse,scale,setpts,split,trim,volume
       make -j"$jobs" ffmpeg"$suffix"
+      if grep -aqF -e "$base" -e "$HOME/" "ffmpeg$suffix"; then echo "ffmpeg$suffix says where it was built" >&2; exit 1; fi
       # A running encoder may still map the previous binary.
       "${cross}strip" "ffmpeg$suffix"
       install -m755 "ffmpeg$suffix" "$dist/.new"; mv -f "$dist/.new" "$dist/ffmpeg$suffix"
@@ -104,7 +109,9 @@ build() (
       ./configure --prefix="$prefix" ${host[@]+"${host[@]}"} ${alike[@]+"${alike[@]}"} --disable-shared --enable-static ${opts[@]+"${opts[@]}"} ;;
   esac
   make -j"$jobs"
-  make install
+  make install DESTDIR="$root"
+  # These name the folder above, where nothing is.
+  rm -f "$real"/lib/*.la
   touch .done
 )
 # The assembler runs here, so it is made for this computer.
@@ -119,5 +126,6 @@ if [[ $target != mac ]] && ! command -v nasm >/dev/null; then
 fi
 for dep in zlib libogg libvorbis opus lame libwebp x264 libvpx ffmpeg; do build "$dep"; done
 # Keep the exact, unmodified inputs and the recipe together beside the binary.
-tar czf "$dist/codec-source.tar.gz" -C "$here/.." command/build-codecs command/codecs.sha256 -C "$base" "${inputs[@]}"
+if tar --version | grep -q GNU; then nobody=(--owner=0 --group=0 --numeric-owner); else nobody=(--uid 0 --gid 0 --numeric-owner); fi
+tar czf "$dist/codec-source.tar.gz" "${nobody[@]}" -C "$here/.." command/build-codecs command/codecs.sha256 -C "$base" "${inputs[@]}"
 wc -c "$dist/ffmpeg$suffix"

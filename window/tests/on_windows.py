@@ -1,6 +1,6 @@
 """The tests of the window on Windows, on a desktop nobody sees:
   pythonw on_windows.py TEST...      such as projects, or slips:words
-They run three at a time, in the order given. `heavy` and what measures belong in a run of their own.
+They run three at a time, in the order given. `heavy`, `flies` and what measures belong in a run of their own.
 It needs a session with a screen: from ssh, start it as an interactive scheduled task. Beside this folder it wants what the tests
 want on Linux: out/native with the programs, kit/tools and window/tests. What it did is in said.txt, pictures in pictures/TEST."""
 import ctypes as C, glob, os, runpy, subprocess, sys, time, traceback
