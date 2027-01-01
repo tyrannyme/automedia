@@ -178,6 +178,7 @@ fn Live.hear(mut l: Live, mut w: auto.look.Opened<Auto>, chores: std.sync.Channe
         .Answer { tag, value } => { if l.times != "" { l.log.push("answer ${w.app.look.now}") }; if l.waits > 0 { l.waits -= 1 }; w.app.tool.answered(mut w.app.look,tag,value); if tag is .Stepped { way: _, group: _, step } { if step is .Say { id: _, input, picture } { let _ = input; if picture != "" { let _ = chores.send(.Tidy { path: picture }) } } } }
         .Wrong { tag, code, why } => { if l.waits > 0 { l.waits -= 1 }; w.app.tool.refused(mut w.app.look,tag,code,why) }
         .Changed { id, what, value } => w.app.tool.changed(mut w.app.look,id,what,value)
+        .Hears => { w.app.tool.stale = true; w.app.tool.old_rows = true }
         .Lost { why } => w.app.tool.trouble = .Some(Trouble { what: .Engine, why })
         .Waits { why } => { w.app.tool.trouble = .Some(Trouble { what: .Older, why }); w.changed() }
         .Back => { if w.app.tool.trouble is .Some(q) { if q.what == .Engine || q.what == .Older { w.app.tool.trouble = .None } }; w.app.tool.stale = true; w.app.tool.old_rows = true; w.app.tool.call(.Jobs,"listExportJobs","{}"); if w.app.tool.program == "" && w.app.tool.trouble is .None { w.app.tool.fetch = "{}" } }

@@ -10,6 +10,8 @@ enum Came {
     Changed { id: str, what: str, value: std.json.Value }
     /// It answers again after it was gone.
     Back
+    /// From now on it tells what changes.
+    Hears
     Lost { why: str }
     /// Another version has the library, and is busy.
     Waits { why: str }
@@ -101,11 +103,13 @@ fn hear(port: u16, host: u64, closing: std.sync.Atomic<bool>, came: std.sync.Cha
     let fd = std.sys.Net.connect(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f000001 }, port },.None)?
     defer std.sys.Net.close_quiet(move fd)
     std.sys.Net.send(fd,"GET /events HTTP/1.1\r\nHost: 127.0.0.1:$port\r\n\r\n")?
-    // What changed while nobody listened is asked for. Asking also starts an engine that stopped.
-    if heard { let _ = came.send(.Back); auto.desktop.wake(host) }; heard = true; defer { let _ = came.send(.Back); auto.desktop.wake(host) }
-    let got = std.bytes.Bytes.new()
+    // Asking also starts an engine that stopped.
+    defer { let _ = came.send(.Back); auto.desktop.wake(host) }
+    let got = std.bytes.Bytes.new(); let begins = true
     while !closing.load(.SeqCst) {
         if std.sys.Net.recv(fd,mut got)? == 0 { return }
+        // Its first bytes say that it has this window among its listeners. What changed until then is asked for, also the first time.
+        if begins { begins = false; let _ = came.send(if heard { .Back } else { .Hears }); heard = true; auto.desktop.wake(host) }
         loop {
             let n = got.len(); let at = std.bytes.find_byte(got.view_of(),0,n,10); if at >= n { break }
             let one = std.text.from_utf8_lossy(got.view_range(0,at)); got.consume(at+1)

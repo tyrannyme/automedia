@@ -1,6 +1,6 @@
 """What must not go wrong when a person slips: python3 window/tests/slips.py [CASE...]
 The cases run at the same time, each with a window on a hidden screen, an engine and a library of its own."""
-import json, os, subprocess, sys, tempfile, time
+import contextlib, json, os, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 import job
@@ -84,8 +84,50 @@ def once(folder, library):
 def tips(folder, library):
     """A menu that Escape closes lets go of the mouse: what is pointed at next says what it does, without a click first."""
     values = ["move 47 590", "wait 1500", "see Name, size, length"]
-    play(folder, library, "tips", ["move 58 21", "press", "wait 120", "release", "wait 300", "see File", "key Escape", "wait 300", "gone File", *values,
+    menu = "move 142 21" if sys.platform == "darwin" else "move 58 21"      # a Mac's own buttons come first
+    play(folder, library, "tips", [menu, "press", "wait 120", "release", "wait 300", "see File", "key Escape", "wait 300", "gone File", *values,
         "move 640 300", "wait 300", "press right", "wait 120", "release right", "wait 300", "see What it is", "key Escape", "wait 300", "gone What it is", *values])
+
+
+def late(folder, library):
+    """An agent answers after the library came in and before the engine has the window among its listeners. The person sees it all the same."""
+    said = job.api("windowRemark", compositionId="poster", act="make", text="Brighter", view=dict(time=0), marks=[])["remark"]["id"]
+    door = socket.create_server(("127.0.0.1", 0))
+    answered = threading.Event()
+
+    def pour(a, b):
+        try:
+            while some := a.recv(65536):
+                b.sendall(some)
+        except OSError:
+            pass
+        for s in (a, b):
+            with contextlib.suppress(OSError):
+                s.shutdown(socket.SHUT_RDWR)
+
+    def guest(a):
+        first = a.recv(65536)
+        if first.startswith(b"GET /events"):
+            answered.wait(30)
+        b = socket.create_connection(("127.0.0.1", job.PORT))
+        b.sendall(first)
+        threading.Thread(target=pour, args=(b, a), daemon=True).start()
+        pour(a, b)
+
+    def doorman():
+        while True:
+            try:
+                threading.Thread(target=guest, args=(door.accept()[0],), daemon=True).start()
+            except OSError:
+                return
+    threading.Thread(target=doorman, daemon=True).start()
+    w = job.window(folder, library, "late", ["wait 1000", f"shot {folder}/begun.png", "wait 7000", "see Your agent answered"], port=door.getsockname()[1])
+    job.until((folder / "begun.png").exists)
+    job.tool("remark_answer", remark=said, holder="ada", text="It is brighter now.")
+    time.sleep(2 * APART)        # the engine has told everyone who listened
+    answered.set()
+    ends(folder, w)
+    door.close()
 
 
 def yes(folder, library):
@@ -162,7 +204,7 @@ def many(folder, library):
     assert len(job.api("listCompositions")) == 7
 
 
-CASES = dict(words=words, crash=crash, disk=disk, closing=closing, once=once, yes=yes, drag=drag, holding=holding, many=many, tips=tips)
+CASES = dict(words=words, crash=crash, disk=disk, closing=closing, once=once, yes=yes, drag=drag, holding=holding, many=many, tips=tips, late=late)
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(CASES)
