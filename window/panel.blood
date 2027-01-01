@@ -217,6 +217,8 @@ fn Auto.exporting(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f
 }
 fn size_of(b: u64) -> str { if b < 1000000 { "${std.num.max<u64>(1,b/1000)} KB" } else if b < 10000000 { "${b/1000000}.${b/100000%10} MB" } else if b < 1000000000 { "${b/1000000} MB" } else { "${b/1000000000}.${b/100000000%10} GB" } }
 fn Auto.asks_made(mut t: Auto, id: str) { t.call(.Exports { id: id.clone() },"listExports",me_json(id)) }
+/// Its panel is open and the light button in it can be pressed. Enter does it then too.
+fn Auto.can_make(t: Auto) -> bool { if t.wall || t.panel != EXPORT || t.format == "" { return false }; if t.open is .Some(o) { t.making(o) is .Ready && no_way(o,t.format) == "" } else { false } }
 /// Begins the export. Until the last one is over there is no second one of the same composition.
 fn Auto.makes(mut t: Auto, k: auto.look.Look) {
     let .Some(o) = t.open else { return }; if t.format == "" || no_way(o,t.format) != "" || !(t.making(o) is .Ready | .Done { .. } | .Failed { .. }) { return }; let more = ""

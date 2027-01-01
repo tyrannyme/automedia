@@ -422,6 +422,7 @@ impl auto.look.Tool for Auto {
         if t.running() is .Some(j) { b.done = j.share() } else if t.browser is .Some((got,whole)) { if t.trouble is .None { b.done = std.num.max<f32>(0.01,got.to_f32()/std.num.max<u64>(1,whole).to_f32()) } }
         if t.wall { b.detail = t.fetching(); b.name = if t.trash is .Some(_) { "Deleted" } else if t.fresh { "New" } else { "" }; if t.hall.chosen.len() == 0 && (t.rows.len() > 0 || t.fresh || t.trash is .Some(_)) { b.types = auto.wall.strip_words(auto.look.id("strip")); b.types_in = LOOKED; if t.looked == "" && !t.fresh && t.trash is .None { b.recent = t.found.clone() } } }
         else if t.open is .Some(o) { b.reopen = OPEN; b.item = t.numbers.get_cloned(o.id); b.before = BEFORE; b.after = AFTER; b.name = o.name.clone(); b.detail = if o.still() { "${o.w} × ${o.h}" } else { length_of(o.seconds) } }
+        if t.can_make() { b.primary = MAKE }
         t.newer.bar(NEWER,mut b)
         if t.heard_from.len() > 0 { let (l,n) = t.answers_wait(); if l.len() > 0 { b.news = if n == 1 { "Your agent answered" } else { "$n answers" }; b.show = ANSWERS } }
         if t.wall && !t.elsewhere() { t.projects.titles(PROJECTS,mut b) } else { let q = auto.look.Bar { ..b.clone() }; t.projects.titles(PROJECTS,mut q); b.asks = q.asks }
@@ -682,6 +683,11 @@ test "escape closes one thing after another, and then it is the wall again" {
     let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.panel = VALUES; t.tools = true; k.tell("Copied.","",0)
     t.back(mut k); assert t.panel == 0 && !t.wall; t.back(mut k); assert !t.tools && !t.wall; t.back(mut k); assert !t.wall; k.hush(); t.back(mut k); assert t.wall
     t.hangs(); t.hall.choose_none(); assert t.opens_now() == .Some(t.number_of("a")); t.run(mut k,ENTER); assert !t.wall    // the one with the line around it
+}
+test "enter makes the file only while the light button for it stands there" {
+    let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.format = "webm"; assert t.bar(k).primary == 0
+    t.panel = EXPORT; assert t.bar(k).primary == MAKE; t.format = "mp4"; assert t.bar(k).primary == 0; t.format = "webm"    // it is see-through, and no MP4 can be
+    t.begun = .Some(("webm",1)); assert t.bar(k).primary == 0; t.begun = .None; t.wall = true; assert t.bar(k).primary == 0
 }
 test "the search on the wall finds what an open composition can do, and its letters stay for typing" {
     let t = tried(); t.wall = true; t.hangs(); let met = false

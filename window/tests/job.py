@@ -63,8 +63,8 @@ def window(folder, library, name, steps, env={}, opened="loop"):
     script.write_text("\n".join(["size 1280 800", "wait 200", *steps]) + "\n", encoding="utf-8")
     env = dict(os.environ, AUTOMEDIA_TEST_LIBRARY=str(library), AUTOMEDIA_TEST_PORT=str(PORT), KWIN_LOG=str(folder / "screen.log"), **env)
     said = (folder / (name + ".log")).open("w")
-    if WINDOWS:
-        return subprocess.Popen([ROOT / "out/native/automedia-window.exe", "--library", library, "--port", str(PORT), "--mute", "--open", opened, "--script", script], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=said, **QUIET)
+    if WINDOWS or sys.platform == "darwin":      # a script shows no window
+        return subprocess.Popen([ROOT / "out/native" / ("automedia-window.exe" if WINDOWS else "automedia-window"), "--library", library, "--port", str(PORT), "--mute", "--open", opened, "--script", script], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=said, **QUIET)
     return subprocess.Popen([ROOT / "kit/tools/hidden", ROOT / "window/start", "--open", opened, "--script", str(script)], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=said, start_new_session=True)
 
 

@@ -74,8 +74,8 @@ def closing(folder, library):
 
 
 def once(folder, library):
-    """Pressing twice makes one file, and a film that is called an image loses its time until that is undone."""
-    play(folder, library, "once", ["key Ctrl E", "wait 300", "tap Make the MP4", "see Starting", "tap Starting", "key Enter", "wait 9000", "see sea-loop.mp4", "see Show it",
+    """Enter begins the export. Pressing twice makes one file, and a film that is called an image loses its time until that is undone."""
+    play(folder, library, "once", ["key Ctrl E", "wait 300", "see Make the MP4", "key Enter", "see Starting", "tap Starting", "key Enter", "wait 9000", "see sea-loop.mp4", "see Show it",
         "key Escape", "see 3 s", "right 640 300", "tap What it is", "wait 300", "tap It is an image", "wait 600", "gone 3 s", "see It is an image now.", "tap Undo", "wait 600", "see 3 s"])
     assert [f["fileName"] for f in job.api("listExports", compositionId="loop")] == ["sea-loop.mp4"]
     assert job.api("getComposition", compositionId="loop")["kindGuessed"]
