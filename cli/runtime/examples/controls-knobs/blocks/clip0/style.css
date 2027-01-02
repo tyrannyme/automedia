@@ -1,0 +1,10 @@
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #111111;
+}
+#panel {
+  width: 640px;
+  height: 360px;
+}

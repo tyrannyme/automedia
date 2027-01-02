@@ -1,0 +1,9 @@
+{
+  "name": "Books we read",
+  "kind": "film",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "durationSeconds": 6,
+  "background": "#22313f"
+}

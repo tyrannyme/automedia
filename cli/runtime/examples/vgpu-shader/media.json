@@ -1,0 +1,19 @@
+{
+  "tracks": [
+    {
+      "id": "t0",
+      "kind": "block",
+      "asset": "clip0",
+      "name": "vGPU shader",
+      "color": "#3B82F6",
+      "start": 0,
+      "duration": 4,
+      "trimStart": 0,
+      "rate": 1,
+      "volume": 1,
+      "mute": true,
+      "lane": 0
+    }
+  ],
+  "markers": []
+}

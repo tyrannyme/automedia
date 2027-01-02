@@ -1,0 +1,37 @@
+{
+  "controls": [
+    {
+      "id": "one",
+      "type": "color",
+      "label": "First colour",
+      "value": "#d9583a"
+    },
+    {
+      "id": "two",
+      "type": "color",
+      "label": "Second colour",
+      "value": "#efb549"
+    },
+    {
+      "id": "three",
+      "type": "color",
+      "label": "Third colour",
+      "value": "#1f5c5e"
+    },
+    {
+      "id": "four",
+      "type": "color",
+      "label": "Fourth colour",
+      "value": "#f5e6cb"
+    },
+    {
+      "id": "rows",
+      "type": "range",
+      "label": "Tiles from top to bottom",
+      "value": 5,
+      "min": 2,
+      "max": 10,
+      "step": 1
+    }
+  ]
+}

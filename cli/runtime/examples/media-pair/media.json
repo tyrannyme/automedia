@@ -1,0 +1,43 @@
+{
+  "tracks": [
+    {
+      "id": "t0",
+      "kind": "block",
+      "asset": "clip0",
+      "name": "Media pair",
+      "color": "#3B82F6",
+      "start": 0,
+      "duration": 2,
+      "trimStart": 0,
+      "rate": 1,
+      "volume": 1,
+      "mute": true,
+      "lane": 0
+    },
+    {
+      "id": "track-video",
+      "kind": "video",
+      "asset": "fps-guns.mp4",
+      "start": 0,
+      "duration": 2,
+      "trimStart": 0,
+      "rate": 1,
+      "volume": 1,
+      "mute": true,
+      "lane": 1
+    },
+    {
+      "id": "track-wav",
+      "kind": "audio",
+      "asset": "beat-ident.ogg",
+      "start": 0,
+      "duration": 2,
+      "trimStart": 0,
+      "rate": 1,
+      "volume": 1,
+      "mute": false,
+      "lane": 2
+    }
+  ],
+  "markers": []
+}

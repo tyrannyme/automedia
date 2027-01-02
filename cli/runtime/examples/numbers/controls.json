@@ -1,0 +1,16 @@
+{
+  "controls": [
+    {
+      "id": "words",
+      "type": "color",
+      "label": "The words",
+      "value": "#f4ecdc"
+    },
+    {
+      "id": "count",
+      "type": "toggle",
+      "label": "Show the numbers",
+      "value": true
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+html,
+body {
+  margin: 0;
+  background: #202020;
+  overflow: hidden;
+}
+#box {
+  position: absolute;
+  top: 140px;
+  left: 0;
+  width: 80px;
+  height: 80px;
+  background: #ff4d00;
+  animation: slide 2s linear forwards;
+}
+@keyframes slide {
+  from {
+    left: 0;
+  }
+  to {
+    left: 560px;
+  }
+}

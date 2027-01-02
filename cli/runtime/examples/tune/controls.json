@@ -1,0 +1,16 @@
+{
+  "controls": [
+    {
+      "id": "plate",
+      "type": "color",
+      "label": "The plate",
+      "value": "#2b2230"
+    },
+    {
+      "id": "middle",
+      "type": "color",
+      "label": "Its middle",
+      "value": "#f2c14e"
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "tracks": [
+    {
+      "id": "picture",
+      "kind": "block",
+      "asset": "picture",
+      "name": "The picture",
+      "color": "#3B82F6",
+      "start": 0,
+      "duration": 8,
+      "trimStart": 0,
+      "rate": 1,
+      "volume": 1,
+      "mute": true,
+      "lane": 0
+    },
+    {
+      "id": "tune",
+      "kind": "music",
+      "asset": "tune",
+      "name": "The tune",
+      "color": "#8B5CF6",
+      "start": 0,
+      "duration": 8,
+      "trimStart": 0,
+      "rate": 1,
+      "volume": 0.55,
+      "mute": false,
+      "lane": 1
+    }
+  ],
+  "markers": []
+}

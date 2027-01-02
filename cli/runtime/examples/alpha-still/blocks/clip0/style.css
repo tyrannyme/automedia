@@ -1,0 +1,15 @@
+html,
+body {
+  margin: 0;
+  width: 256px;
+  height: 256px;
+  background: transparent;
+}
+#square {
+  position: absolute;
+  left: 64px;
+  top: 64px;
+  width: 128px;
+  height: 128px;
+  background: #ff000080;
+}

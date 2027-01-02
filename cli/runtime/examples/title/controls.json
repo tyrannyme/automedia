@@ -1,0 +1,19 @@
+{
+  "controls": [
+    {
+      "id": "words",
+      "type": "color",
+      "label": "The words",
+      "value": "#1d4b3e"
+    },
+    {
+      "id": "fruit",
+      "type": "range",
+      "label": "Fruit",
+      "value": 7,
+      "min": 0,
+      "max": 9,
+      "step": 1
+    }
+  ]
+}

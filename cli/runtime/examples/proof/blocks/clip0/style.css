@@ -1,0 +1,30 @@
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+#block {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  left: 0;
+  width: 64px;
+  height: 64px;
+  background: #ffcc00;
+  animation: slide 2s linear forwards;
+}
+@keyframes slide {
+  from {
+    left: 0;
+  }
+  to {
+    left: 576px;
+  }
+}
+#c {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}

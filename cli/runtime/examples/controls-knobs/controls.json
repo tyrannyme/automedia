@@ -1,0 +1,41 @@
+{
+  "controls": [
+    {
+      "id": "gain",
+      "type": "range",
+      "label": "Gain",
+      "value": 1,
+      "min": 0,
+      "max": 1,
+      "step": 0.05
+    },
+    {
+      "id": "tint",
+      "type": "color",
+      "label": "Tint",
+      "value": "#3366ff"
+    },
+    {
+      "id": "show",
+      "type": "toggle",
+      "label": "Show",
+      "value": true
+    },
+    {
+      "id": "mode",
+      "type": "select",
+      "label": "Mode",
+      "value": "one",
+      "options": [
+        {
+          "value": "one",
+          "label": "One"
+        },
+        {
+          "value": "two",
+          "label": "Two"
+        }
+      ]
+    }
+  ]
+}

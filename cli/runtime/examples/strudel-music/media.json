@@ -1,0 +1,19 @@
+{
+  "tracks": [
+    {
+      "id": "t0",
+      "kind": "music",
+      "asset": "clip0",
+      "name": "Strudel music",
+      "color": "#3B82F6",
+      "start": 0,
+      "duration": 4,
+      "trimStart": 0,
+      "rate": 1,
+      "volume": 1,
+      "mute": false,
+      "lane": 0
+    }
+  ],
+  "markers": []
+}

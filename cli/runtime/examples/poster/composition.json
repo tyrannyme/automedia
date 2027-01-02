@@ -1,0 +1,9 @@
+{
+  "name": "Kite day",
+  "kind": "image",
+  "width": 1080,
+  "height": 1350,
+  "fps": 30,
+  "durationSeconds": 0.03333333333333333,
+  "background": "#f2b632"
+}

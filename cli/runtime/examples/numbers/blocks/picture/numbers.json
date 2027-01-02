@@ -1,0 +1,29 @@
+{
+  "title": "Books we read this year",
+  "months": [
+    {
+      "name": "January",
+      "books": 9
+    },
+    {
+      "name": "February",
+      "books": 5
+    },
+    {
+      "name": "March",
+      "books": 7
+    },
+    {
+      "name": "April",
+      "books": 4
+    },
+    {
+      "name": "May",
+      "books": 8
+    },
+    {
+      "name": "June",
+      "books": 12
+    }
+  ]
+}

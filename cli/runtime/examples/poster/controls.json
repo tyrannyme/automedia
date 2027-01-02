@@ -1,0 +1,22 @@
+{
+  "controls": [
+    {
+      "id": "sky",
+      "type": "color",
+      "label": "The sky",
+      "value": "#f2b632"
+    },
+    {
+      "id": "hill",
+      "type": "color",
+      "label": "The hill",
+      "value": "#1f2a44"
+    },
+    {
+      "id": "words",
+      "type": "color",
+      "label": "The words",
+      "value": "#fff3d0"
+    }
+  ]
+}
