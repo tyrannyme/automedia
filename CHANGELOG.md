@@ -6,10 +6,7 @@ Notable changes to Automedia. Releases also list every merged pull request.
 
 Small repairs. A remark near the right edge no longer hides the spot it is about, Escape on the wall does nothing, and the search says which version you have.
 
-- The box of a remark near the right edge no longer covers its spot.
-- Escape closes something or goes one step out. On the wall it does nothing. It used to open the last composition again.
-- Type "update" in the search to see which version you have and when it last looked for a newer one. If it couldn't look, it says why.
-- The notes of a new version are easier to read in the window.
+- Type "update" in the search to see your version and when Automedia last looked for a newer one.
 - On Windows, Automedia opens when its setup is done.
 - The Mac app has a new icon.
 

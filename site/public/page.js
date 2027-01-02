@@ -1,4 +1,4 @@
-// The page works without this file. This adds the turning, the copy buttons and the newest downloads.
+// The page works without this file. This adds the turning, the copy buttons and this computer's own download.
 import { calm } from "./hold.js";
 import { steps } from "./steps.js";
 import { look, lower as below } from "./thing.js";
@@ -24,28 +24,14 @@ for (const b of document.querySelectorAll(".how button"))
     setTimeout(() => (b.textContent = "Copy"), 1500);
   };
 
-// The big button gives this computer's own file, and every link moves on with each release.
+// The big button gives this computer's own file.
 const agent = navigator.userAgent,
   os = /Windows/.test(agent)
     ? "windows"
     : /Linux/.test(agent) && !/Android/.test(agent)
       ? "linux"
       : "";
-const files = { windows: /Setup\.exe$/, linux: /\.AppImage$/ };
-const offer = () => {
-  if (os) $(".download").href = $(`[data-os=${os}]`).href;
-};
-offer();
-async function newest() {
-  const r = await fetch("https://api.github.com/repos/tyrannyme/automedia/releases/latest");
-  if (!r.ok) return;
-  const { assets } = await r.json();
-  for (const [name, file] of Object.entries(files)) {
-    const found = assets.find((a) => file.test(a.name));
-    if (found) $(`[data-os=${name}]`).href = found.browser_download_url;
-  }
-  offer();
-}
+if (os) $(".download").href = $(`[data-os=${os}]`).href;
 
 const el = $(".hold");
 const FACTS = "The code that draws the film. Its four words and four colours can be changed.";
@@ -207,10 +193,3 @@ async function live() {
 }
 if (card()) live().catch(plain);
 else plain();
-// Ask for the newest release once somebody is really here.
-const signs = ["pointermove", "pointerdown", "keydown", "scroll"],
-  ask = () => {
-    for (const s of signs) removeEventListener(s, ask);
-    newest().catch(() => {});
-  };
-for (const s of signs) addEventListener(s, ask, { passive: true });
