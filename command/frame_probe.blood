@@ -7,7 +7,7 @@ pub fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdi
     defer automedia.devtools.Pipe.close(pipe)
     let page = automedia.devtools.Page.new(pipe)
     let alpha = args[4]=="png"
-    automedia.devtools.navigate(mut page,args[1],std.num.parse_u64(args[2]) ?? 800,std.num.parse_u64(args[3]) ?? 600,alpha)?
+    automedia.devtools.navigate(mut page,args[1],std.num.parse_u64(args[2]) ?? 800,std.num.parse_u64(args[3]) ?? 600,if alpha { "#00000000" } else { "" })?
     let start = std.sys.Clock.now()
     for i in 6..args.len() {
         let frame = std.num.parse_u64(args[i]) ?? 0

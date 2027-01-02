@@ -1,7 +1,7 @@
 namespace automedia.author
 
 const START: str = r##"Run automedia NAME --input 'JSON' --json or call NAME with the same object in MCP.
-Use --input - for stdin. Run automedia NAME --help for its fields.
+Use --input - for stdin. Run automedia NAME --help for its fields. Without --json a long answer is cut short.
 Read remark_list {} first on return. Read the project's style before writing.
 create_composition {"name":"Dawn","kind":"film","project":"Lighthouse"} gives compositionId. Replace C below with it.
 kind is image, film or sound: what it is meant to be. project is what it belongs to. list_projects {} has their names.
@@ -18,13 +18,13 @@ guide list shows topics. guide operations lists every name."##
 
 fn book() -> auto.command.Book {
     auto.command.Book { name:"automedia", start:START, topics:[
-        auto.command.Topic { name:"settings", about:"Size and time", body:"update_settings takes compositionId, kind, width, height, fps, durationSeconds and background. kind is image, film or sound. An image is one picture: the person sees it without a time bar, and exports it as PNG. Durations are seconds. Use an opaque colour for MP4." }
+        auto.command.Topic { name:"settings", about:"Size and time", body:"update_settings takes compositionId, kind, width, height, fps, durationSeconds and background. kind is image, film or sound. An image is one picture: the person sees it without a time bar, and exports it as PNG. Durations are seconds. background is transparent or a colour such as #101014." }
         auto.command.Topic { name:"block", about:"Make a title", body:"create_block returns a track with asset A. Read blocks/A/index.html. In write_file set content to '<body style=\"background:black;color:white\">Dawn</body>' and use the etag from read_file as expectedEtag. Keep any scripts the block needs." }
         auto.command.Topic { name:"tracks", about:"Set the length", body:"get_media lists tracks. Copy the full track to put_track with the same id and compositionId outside track. Set start, duration and trimStart in seconds. A new block starts at three seconds long." }
         auto.command.Topic { name:"projects", about:"Keep work together", body:"A composition is in one project or none. Give project, a name, to create_composition. Left out, the project is the one its name speaks of, or the one you named before from the same folder: the answer says which. list_projects has the names, and here for this folder's. set_project takes compositionIds and project, null for none, and makes a project of a new name. rename_project takes project and name. What the person placed or named stays. Ask them first, then send asked true." }
         auto.command.Topic { name:"remarks", about:"Read, change and answer", body:"remark_list takes nothing. Use remark_wait with compositionId, holder and waitSeconds to take a remark. Use its id as remark. remark_show only looks, unless you add take. Both remark_show and remark_answer require holder, and nobody answers what another holder has. Check the edit before answering with text. Only the person approves." }
         auto.command.Topic { name:"edit", about:"Change one file", body:"list_files with compositionId gives paths. read_file takes compositionId and path. write_file also takes content, encoding and expectedEtag. If the file changed, read it again before editing. Run validate with compositionId." }
-        auto.command.Topic { name:"export", about:"Write a film", body:"start_export takes compositionId, format and optional path. For mp4 use an opaque background. Save jobId and use get_export with jobId. Stop when terminal is true. phase then says completed, failed or canceled. checked has the frames expected and found, the seconds, and whether the sound can be heard. If it has a warning, look at that before you hand it over." }
+        auto.command.Topic { name:"export", about:"Write a film", body:"start_export takes compositionId, format and optional path. An mp4 can't be see-through: where nothing is it gets black, or the colour you give as background. Save jobId and use get_export with jobId. Stop when terminal is true. phase then says completed, failed or canceled. checked has the frames expected and found, the seconds, and whether the sound can be heard. If it has a warning, look at that before you hand it over." }
         auto.command.Topic { name:"status", about:"Resume a job", body:"workspace_status lists active work. get_export takes jobId. automedia status reports the engine. list_compositions takes limit and after, for a library too long to read at once. Use remark_list for what the person said." }
         auto.command.Topic { name:"operations", about:"All operation names", body:"" }
     ] }
@@ -95,16 +95,18 @@ fn known(schema: std.json.Value) -> Vec<str> {
 /// a marker or a control. What stands in them is the engine's to judge.
 pub fn amiss(name: str, schema: str, args: std.json.Value) -> str fails {std.json.Bad, std.Malformed} {
     let spec=std.json.Value.parse(schema)?
-    let said=strays(name,"",spec,args)
+    let said=strays(name,"",spec.clone(),args)
     if said!="" { return said }
     let missing: Vec<str> = []
     if (spec.get("required") ?? .Null) is .List { items } { for k in items.view_of() { let key=k.as_str() ?? ""; if args.get_view(key).is_none() { missing.push(key.clone()) } } }
     if missing.is_empty() { "" } else { "Missing ${std.text.join(missing,", ")} for $name" }
 }
-fn strays(name: str, inside: str, spec: std.json.Value, args: std.json.Value) -> str {
+fn strays(name: str, inside: str, move spec: std.json.Value, args: std.json.Value) -> str {
     let .Object { keys, .. } = args else { return "" }
     let fields=known(spec); let seen=Set.new<str>()
     if inside!="" && fields.is_empty() { return "" }
+    let (key,kinds)=consts(spec); spec=variant(spec,args)
+    if kinds.len()>0 && (try spec.get("anyOf")).is_ok() && (try args.get(key)).is_ok() { return "In $name, '${if inside=="" { key } else { "$inside.$key" }}' must be one of ${std.text.join(kinds,", ")}, not ${brief(args.get(key) ?? .Null)}" }
     for k in keys.view_of() {
         let place=if inside=="" { k.clone() } else { "$inside.$k" }
         if !seen.insert(k.clone()) { return "Repeated '$place' for $name" }
@@ -112,8 +114,10 @@ fn strays(name: str, inside: str, spec: std.json.Value, args: std.json.Value) ->
             let hint=if auto.command.nearest(k,fields) is .Some(key) { " Did you mean '$key'?" } else { "" }
             return "Unknown '$place' for $name.$hint"
         }
+        let one=(spec.get("properties") ?? .Null).get(k) ?? .Null
+        let no=unfit(one,args.get(k) ?? .Null)
+        if no!="" { return "In $name, '$place' $no" }
         if inside=="" {
-            let one=(spec.get("properties") ?? .Null).get(k) ?? .Null
             let said=strays(name,k,one,args.get(k) ?? .Null)
             if said!="" { return said }
         }
@@ -121,10 +125,55 @@ fn strays(name: str, inside: str, spec: std.json.Value, args: std.json.Value) ->
     ""
 }
 
+/// Of several kinds of the same thing the one that is meant: its type says it.
+fn variant(spec: std.json.Value, args: std.json.Value) -> std.json.Value {
+    if (spec.get("anyOf") ?? .Null) is .List { items } {
+        for one in items.view_of() {
+            let fits=false
+            if (one.get("properties") ?? .Null) is .Object { keys, values } {
+                for i in 0..keys.len() { if (values.get(i).get("const") ?? .Null) is .Str(c) { fits=((args.get(keys.get(i)) ?? .Null).as_str() ?? "")==c; if !fits { break } } }
+            }
+            if fits { return one.clone() }
+        }
+    }
+    spec.clone()
+}
+/// The field that says which of several kinds it is, and what it can say.
+fn consts(spec: std.json.Value) -> (str,Vec<str>) {
+    let key=""; let l: Vec<str>=[]
+    if (spec.get("anyOf") ?? .Null) is .List { items } { for one in items.view_of() { if (one.get("properties") ?? .Null) is .Object { keys, values } {
+        for i in 0..keys.len() { if (values.get(i).get("const") ?? .Null) is .Str(c) { key=keys.get(i).clone(); l.push(c.clone()) } }
+    } } }
+    (key,l)
+}
+/// What a value has to be, when it isn't that. "" when it fits, or when only the engine can say.
+fn unfit(spec: std.json.Value, v: std.json.Value) -> str {
+    if v is .Null { return "" }
+    if (spec.get("enum") ?? .Null) is .List { items } {
+        let l: Vec<str>=[]; for x in items.view_of() { if x==v { return "" }; l.push(x.as_str() ?? x.encode()) }
+        return "must be one of ${std.text.join(l,", ")}, not ${brief(v)}"
+    }
+    let kind=(spec.get("type") ?? .Null).as_str() ?? ""
+    if kind=="string" { return if v is .Str { .. } { "" } else { "must be text in quotes, not ${brief(v)}" } }
+    if kind=="boolean" { return if v.as_bool().is_some() { "" } else { "must be true or false, not ${brief(v)}" } }
+    if kind=="array" { return if v is .List { .. } { "" } else { "must be a list, not ${brief(v)}" } }
+    if kind=="object" { return if v is .Object { .. } { "" } else { "must be an object, not ${brief(v)}" } }
+    if kind!="integer" && kind!="number" { return "" }
+    let low=(spec.get("minimum") ?? .Null).as_f64(); let over=(spec.get("exclusiveMinimum") ?? .Null).as_f64()
+    let high=(spec.get("maximum") ?? .Null).as_f64(); if high is .Some(h) { if h>1.0e15 { high=.None } }
+    let good=false
+    if v is .Number { .. } { if v.as_f64() is .Some(n) { good=(kind=="number" || n==n.round()) && n>=(low ?? n) && n>(over ?? n-1.0) && n<=(high ?? n) } }
+    if good { return "" }
+    let range=if low is .Some(l) { if high is .Some(h) { " from ${plain(l)} to ${plain(h)}" } else { " of at least ${plain(l)}" } } else if over is .Some(l) { " over ${plain(l)}${if high is .Some(h) { ", at most ${plain(h)}" } else { "" }}" } else if high is .Some(h) { " of at most ${plain(h)}" } else { "" }
+    "must be a ${if kind=="integer" { "whole number" } else { "number" }}$range, not ${brief(v)}"
+}
+fn plain(n: f64) -> str { if n==n.round() && n.abs()<1.0e15 { "${n.to_i64()}" } else { "$n" } }
+fn brief(v: std.json.Value) -> str { let s=v.encode(); if s.len()<=40 { s } else { "${s[0..s.floor_char_boundary(40)]}…" } }
+
 fn short(data: str) -> str {
     if data.len()<=1000 { return data.clone() }
     let n=data.floor_char_boundary(1000)
-    "${data[0..n]}… (${data.len()-n} bytes omitted, use --json for all)"
+    "${data[0..n]}…\n\nCut short: ${data.len()-n} more bytes. Add --json for the whole answer."
 }
 
 pub fn invoke(o: automedia.options.Options, facts: std.json.Cursor, target: automedia.engine.Target, install: automedia.engine.Install, cwd: str) -> u8

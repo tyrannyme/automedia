@@ -72,11 +72,14 @@ A composition is a normal web page. To draw each frame yourself, register a rend
 const canvas = document.querySelector("canvas");
 const context = canvas.getContext("2d");
 
-window.automedia.registerRenderer(({ frame }) => {
-  context.clearRect(0, 0, canvas.width, canvas.height);
+window.automedia.registerRenderer(({ frame, width, height }) => {
+  canvas.width = width;
+  canvas.height = height;
   context.fillRect(frame * 4, 20, 40, 40);
 });
 ```
+
+A renderer gets `frame`, `timeSeconds`, `timeMs`, `fps`, `width`, `height`, `durationSeconds` and `controls`, the values a person can change, by their names.
 
 Automedia steps through frames one at a time, so exports are smooth no matter how slow a frame is to draw.
 

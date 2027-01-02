@@ -162,12 +162,12 @@ fn edited(mut store: Store, move doc: Composition, changes: Vec<ByHand>, say: st
             _ => fail wrong("unknown kind ${c.kind}")
         }
     }
-    if set.len() > 0 { let q = "{${std.text.join(set,",")}}"; settings(mut doc,std.json.Cursor.new(q))? }
+    let q = "{${std.text.join(set,",")}}"; if set.len() > 0 { settings(mut doc,std.json.Cursor.new(q))? }
     for t in tracks { if !valid(string(t,"id")) { fail wrong("invalid track id") }; check_track(store,doc,m.tracks,t)? }
     doc.updatedAt = now(); let edit = begin(root)?
     if touched.0 { stage(mut edit,"${doc.id}/media.json","${std.json.encode_pretty(m)}\n")? }
     if touched.1 { stage(mut edit,"${doc.id}/controls.json","${std.json.encode_pretty(knobs)}\n")? }
-    publish(mut store,edit,doc,"change_by_hand","{\"say\":${std.json.encode(say)}}")?
+    publish(mut store,edit,doc,"change_by_hand","{\"say\":${std.json.encode(say)}}")?; times(root,doc,std.json.Value.parse(q)?)?
 }
 /// The same value, however its numbers are written: 3 is 3.0.
 fn alike(a: std.json.Value, b: std.json.Value) -> bool {

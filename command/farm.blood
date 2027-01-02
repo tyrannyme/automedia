@@ -16,6 +16,7 @@ pub struct Work {
     scale:f64=1.0
     workers: u64
     frame_seconds:u64=1800
+    behind:str=""                        // the colour an MP4 has where the film is see-through
     single:bool=false                    // an image: only the picture at `time`, whatever its length
 }
 
@@ -32,17 +33,23 @@ fn launch(browser: str, url: str, doc: automedia.library.Composition,work:Work) 
     page.scale=work.scale
     page.frame_seconds=work.frame_seconds
     page.still_fonts=work.format!="mp4" && work.format!="webm"
-    automedia.devtools.navigate(mut page,url,doc.width,doc.height,doc.background=="transparent")?
+    automedia.devtools.navigate(mut page,url,doc.width,doc.height,ground_of(work,doc))?
     page
 }
+/// What the browser has behind the page: "" when the page covers that itself.
+fn ground_of(work:Work,doc:automedia.library.Composition) -> str {
+    if !automedia.library.see_through(doc.background) {""} else if work.format!="mp4" {"#00000000"} else if work.behind=="" {"#000000"} else {work.behind.clone()}
+}
+/// The pictures themselves are see-through.
+fn alpha_of(work:Work,doc:automedia.library.Composition) -> bool { automedia.library.see_through(doc.background) && work.format!="mp4" }
 
 fn error_core(message:str) -> str {
     let line=message.split("\n")[0].replace("Uncaught ","")
     if (try line.split_once("Error: ")) is .Ok(parts) {parts.after.clone()} else {line}
 }
 
-fn validate(mut page: automedia.devtools.Page,doc: automedia.library.Composition,media: automedia.library.Media) -> str
-    needs { automedia.devtools.Pipe,std.sys.Clock } fails { automedia.devtools.Error,std.json.Bad } {
+fn validate(mut page: automedia.devtools.Page,work: Work,doc: automedia.library.Composition,media: automedia.library.Media) -> str
+    needs { automedia.devtools.Pipe,std.sys.Clock,std.sys.Fs } fails { automedia.devtools.Error,std.json.Bad } {
     let expected:u64=0
     let times: Vec<f64> = [0.0]
     for t in media.tracks {
@@ -54,6 +61,7 @@ fn validate(mut page: automedia.devtools.Page,doc: automedia.library.Composition
     times.sort_by { a,b => if a<b { .Less } else if a>b { .Greater } else { .Equal } }
     let issues: Vec<str> = []
     let seen: Vec<str>=[]
+    let _ = automedia.devtools.evaluate(mut page,"automedia.ready().then(()=>automedia.watchNames(),()=>0)",true)?
     for time in times {
         let frame = (time*doc.fps.to_f64()).round().to_u64()
         try {
@@ -79,7 +87,23 @@ fn validate(mut page: automedia.devtools.Page,doc: automedia.library.Composition
     }
     let prepared=std.json.Cursor.new(diag).u64_or("prepared",0)?
     if prepared<expected {issues.push("{\"code\":\"media_not_prepared\",\"message\":\"Preview prepared $prepared of $expected media tracks\"}")}
+    // What nothing failed at, and is most likely a mistake all the same. It never stops an export.
+    let found = automedia.devtools.evaluate(mut page,"automedia.getFindings(${scripts(work,media)})",true)?
+    if found.len()>2 { issues.push(found[1..found.len()-1].clone()) }
     "{\"ok\":${issues.is_empty()},\"issues\":[${std.text.join(issues,",")}],\"diagnostics\":$diag}"
+}
+
+/// The scripts that lie right in a layer's folder: {"picture":["script.js"]}.
+fn scripts(work: Work,media: automedia.library.Media) -> str needs { std.sys.Fs } {
+    let l: Vec<str> = []; let met: Vec<str> = []
+    for t in media.tracks {
+        let asset=automedia.library.string(t,"asset")
+        if automedia.library.string(t,"kind")!="block" || met.contains(asset) { continue }; met.push(asset.clone())
+        let names: Vec<str> = []
+        for e in std.sys.Fs.list("${work.library}/compositions/${work.id}/blocks/$asset") ?? [] { if e.name.ends_with(".js") || e.name.ends_with(".mjs") { names.push(std.json.encode(e.name)) } }
+        l.push("${std.json.encode(asset)}:[${std.text.join(names,",")}]")
+    }
+    "{${std.text.join(l,",")}}"
 }
 
 fn draw(mut slot: Option<automedia.devtools.Page>,browser: str,work: Work,doc: automedia.library.Composition,index: u64,png: bool) -> Frame
@@ -138,7 +162,7 @@ fn before(browser: str,work: Work,doc: automedia.library.Composition,png: bool) 
 fn farm(move child: std.sys.IoChild,browser: str,work: Work,doc: automedia.library.Composition)
     needs { std.tasks.Tasks,automedia.devtools.Pipe,std.sys.Clock,std.sys.Fs,std.sys.Process }
     fails { std.sys.IoError,automedia.devtools.Error,automedia.encode.Error } {
-    let png = doc.background=="transparent" || work.format=="gif" || work.format=="webp"
+    let png = alpha_of(work,doc) || work.format=="gif" || work.format=="webp"
     let count = (doc.durationSeconds*doc.fps.to_f64()).round().clamp(1.0,864000.0).to_u64()
     let memory=automedia.devtools.Pipe.memory_gib().to_f64().clamp(1.0,16.0)
     let width = work.workers.to_f64().clamp(1.0,memory).clamp(1.0,count.to_f64()).to_u64()
@@ -194,7 +218,7 @@ fn render(work: Work) -> str
     if work.format=="validate" || work.format=="png" || work.format=="thumbnail" || work.format=="seam" {
         let page = launch(browser,work.url,doc,work)?
         defer automedia.devtools.Pipe.close(page.pipe)
-        if work.format=="validate" { return validate(mut page,doc,media)? }
+        if work.format=="validate" { return validate(mut page,work,doc,media)? }
         let count = (doc.durationSeconds*doc.fps.to_f64()).round().clamp(1.0,864000.0).to_u64()
         if work.format=="seam" {
             let first=automedia.devtools.capture(mut page,"0",0,true)?
@@ -217,7 +241,7 @@ fn render(work: Work) -> str
     let (audio,peak)=if audioOnly || work.format=="mp4" || work.format=="webm" { mix(work,browser,ff,doc,media)? } else { nothing }
     let job = automedia.encode.Job {
         format:work.format.clone(),output:work.output.clone(),width:doc.width,height:doc.height,fps:doc.fps,
-        audio,quality:work.quality,alpha:doc.background=="transparent"
+        audio,quality:work.quality,alpha:alpha_of(work,doc)
     }
     let visual=work.clone()
     if work.format=="mp4" || work.format=="webm" {

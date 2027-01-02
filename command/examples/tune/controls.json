@@ -1,12 +1,6 @@
 {
   "controls": [
     {
-      "id": "ground",
-      "type": "color",
-      "label": "Behind it",
-      "value": "#c94f3d"
-    },
-    {
       "id": "plate",
       "type": "color",
       "label": "The plate",

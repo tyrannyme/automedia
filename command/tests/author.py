@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory() as folder:
             assert poster["kind"] == "image" and "kindGuessed" not in poster and "next" not in poster
             changed = json.loads(run("edit", "--input", json.dumps({"compositionId": item["compositionId"], "kind": "film"}), "--json"))
             assert changed["kind"] == "film" and "kindGuessed" not in changed
-            assert "image" in run("create", "--input", '{"name":"X","kind":"picture"}', status=1)
+            assert "image" in run("create", "--input", '{"name":"X","kind":"picture"}', status=2)
             # projects: by name, at once or later, and what the person placed stays there
             for name, project in (("One", "Lamp"), ("Two", "Lamp"), ("Lamp · three", None)):
                 made = json.loads(run("create", "--input", json.dumps({"name": name, "kind": "film", **({"project": project} if project else {})}), "--json"))
@@ -81,7 +81,7 @@ with tempfile.TemporaryDirectory() as folder:
             assert made(beds.parent, name="Lamp · four") == "Lamp", "its name says more than the folder"
             assert made(beds.parent, project="Shed") == "Shed" and made(beds.parent) is None and made(beds / "north") == "Beds"
             assert "here" not in json.loads(run("list_projects", "--json", cwd=beds.parent))
-            assert "again" in run("list", "--input", '{"limit":2,"after":"missing"}', status=1) and "500" in run("list", "--input", '{"limit":0}', status=1)
+            assert "again" in run("list", "--input", '{"limit":2,"after":"missing"}', status=1) and "500" in run("list", "--input", '{"limit":0}', status=2)
             with subprocess.Popen(command + ["mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as relay:
                 def ask(method, params):
                     print(json.dumps(dict(jsonrpc="2.0", method=method, id=1, params=params)), file=relay.stdin, flush=True)

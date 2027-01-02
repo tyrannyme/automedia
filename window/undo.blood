@@ -2,7 +2,7 @@
 namespace automedia.window
 
 /// What the engine is asked to do for the person.
-enum Step {
+@derive(std.Json) enum Step {
     Hand { id: str, say: str, turns: Vec<Turn> }
     Delete { id: str, name: str, index: u64 }
     PutBack { id: str, name: str, index: u64 }
@@ -131,6 +131,21 @@ fn Trail.pop(mut t: Trail) -> Vec<(u64,Step)> {
 fn Trail.clear(mut t: Trail) { t.all.clear(); t.weighs.clear() }
 fn Trail.len(t: Trail) -> u64 { t.all.len() }
 
+/// What can be undone and done again, for the window that comes after an update.
+@derive(std.Json) struct Trails { undo: Vec<Did>, redo: Vec<Did> }
+@derive(std.Json) struct Did { group: u64, step: Step }
+fn Trail.told(t: Trail) -> Vec<Did> { let l: Vec<Did> = []; for i in 0..t.all.len() { l.push(Did { group: t.all[i].0, step: t.all[i].1.clone() }) }; l }
+fn Auto.trails(t: Auto) -> str { std.json.encode(Trails { undo: t.undo.told(), redo: t.redo.told() }) }
+fn Auto.goes_on_from(mut t: Auto, text: str) {
+    let q = std.json.decode<Trails>(text) ?? { return }
+    for d in q.undo { t.undo.push(d.group,d.step.clone()); t.group = std.num.max<u64>(t.group,d.group) }; for d in q.redo { t.redo.push(d.group,d.step.clone()); t.group = std.num.max<u64>(t.group,d.group) }
+}
+
+test "what was done can still be undone in the window after an update" {
+    let t = Auto {}; t.group = 3; t.undo.push(2,Step.Delete { id: "a", name: "A “b”", index: 4 }); t.undo.push(3,Step.Hand { id: "a", say: "Louder", turns: [Turn { kind: "setting", id: "fps", from: .Null, to: num_json(24.0) }] }); t.undo.push(3,Step.Aside { all: [("x",["1"],[])] })
+    t.redo.push(1,Step.Say { id: "a", input: "{}", picture: "" }); let u = Auto {}; u.goes_on_from(t.trails()); assert u.trails() == t.trails() && u.group == 3 && u.undo.len() == 3 && u.redo.len() == 1
+    u.goes_on_from("nonsense"); assert u.undo.len() == 3
+}
 test "the trail has room for so much, never splits what was done together, and always keeps the last" {
     let big = Step.Say { id: "x", input: std.text.repeat("a",1000), picture: "" }; let t = Trail { room: 3500 }
     for g in 1..4u64 { t.push(g,big) }; assert t.len() == 3; t.push(4,big); assert t.len() == 3 && t.all[0].0 == 2

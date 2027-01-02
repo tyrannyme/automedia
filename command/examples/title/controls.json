@@ -1,12 +1,6 @@
 {
   "controls": [
     {
-      "id": "ground",
-      "type": "color",
-      "label": "Behind it",
-      "value": "#f6e7c8"
-    },
-    {
       "id": "words",
       "type": "color",
       "label": "The words",

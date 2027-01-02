@@ -20,8 +20,7 @@ const away = (x, over) => (x >= 0 && x < over ? 1 - x / over : 0);
 
 window.automedia.registerRenderer(({ timeSeconds, durationSeconds, width, height, controls }) => {
   begin(width, height);
-  g.fillStyle = controls.ground;
-  g.fillRect(-2000, -2000, 6000, 6000);
+  g.clearRect(-2000, -2000, 6000, 6000);
   const step = (timeSeconds / durationSeconds) * tune.length;
   const beat = (step / 4) % 1;
   const x = 960;
@@ -93,10 +92,13 @@ window.automedia.registerRenderer(({ timeSeconds, durationSeconds, width, height
     g.arc(x, y, 150, k * (TAU / 3) - turn, k * (TAU / 3) + 0.55 - turn);
     g.fill();
   }
-  g.fillStyle = controls.ground;
+  // the hole in its middle shows what is behind it
+  g.globalCompositeOperation = "destination-out";
+  g.fillStyle = "#000000";
   g.beginPath();
   g.arc(x, y, 22, 0, TAU);
   g.fill();
+  g.globalCompositeOperation = "source-over";
   // the comb that the pegs pass under
   g.fillStyle = "#f4ead7";
   g.beginPath();

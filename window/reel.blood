@@ -100,6 +100,8 @@ fn Reel.after(r: Reel, i: u64, n: u64) -> Option<u64> { let j = i+n; if j < r.co
 fn Reel.missing(r: Reel, i: u64) -> bool { (r.kept[i] is .None || (!r.on && r.rough[i])) && !r.drawing.contains(i) && !r.failed.contains(i) }
 
 /// What a browser draws next: what is about to be seen, then the tape, then the rest.
+/// Whether it is an image, which has only the picture at the needle. True when that is news and more can be drawn now.
+fn Reel.stays(mut r: Reel, alone: bool) -> bool { let .Some(was) = r.film else { return false }; if was.still == alone { return false }; let f = was.clone(); f.still = alone; r.film = .Some(f); !alone }
 fn Reel.next(mut r: Reel) -> Option<u64> {
     let .Some(f) = r.film else { return .None }
     if r.bad is .Some(_) { return .None }
@@ -298,6 +300,7 @@ test "the picture that comes last goes first" {
 }
 test "an image is one picture, and what nobody waits for any more is let go" {
     let r = Reel {}; let f = film(180); f.still = true; r.load(.Some(f)); r.at = 45; assert r.work(0,1) is .Some(_) && r.work(1,1) is .None; r.keep(r.turn,45,[1]); assert !r.stands(0) && r.work(1,1) is .None
+    assert !r.stays(true) && r.stays(false) && r.next() is .Some(_)    // it was a film after all
     r.load(.Some(film(100))); r.at = 5; let _ = r.work(0,1); r.at = 60; let _ = r.leaves(false,2); assert !r.busy[0].left; let _ = r.leaves(false,LONG+2); assert r.busy[0].left && !r.drawing.contains(5)
     assert r.work(1,LONG+2) is .Some(_); r.load(.None); let _ = r.leaves(true,0); assert r.stands(1) && r.stands(0) && r.busy.is_empty()
 }

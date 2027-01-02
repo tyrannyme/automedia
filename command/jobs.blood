@@ -144,6 +144,19 @@ fn schedule(mut q: Queue,req: std.json.Cursor,owner: str,checking: bool) -> str
         if quality==0 || quality>100 { fail automedia.engine.Failed {code:"invalid_export",message:"invalid quality"} }
         extra.push(",\"quality\":$quality")
     }
+    // where a film is see-through an MP4 has a colour: never refused, and said at once
+    let clear = automedia.library.see_through(doc.background)
+    let notes: Vec<str> = []
+    let behind = if fmt=="mp4" && clear { "#000000" } else { "" }
+    if req.opt_str("background")? is .Some(color) {
+        if fmt!="mp4" { fail automedia.engine.Failed {code:"invalid_export",message:"background is for MP4 only. ${if fmt=="webm" || fmt=="png" || fmt=="gif" || fmt=="webp" { "$fmt stays see-through where nothing is" } else { "$fmt has no picture" }}"} }
+        if color.len()!=7 || !automedia.library.is_color(color) { fail automedia.engine.Failed {code:"invalid_export",message:"background is a colour such as #ffffff"} }
+        if clear { behind=color.clone() } else { notes.push("The composition has ${doc.background} behind it, so the background you gave wasn't used. Change it with update_settings.") }
+    }
+    if !behind.is_empty() {
+        extra.push(",\"background\":\"$behind\"")
+        notes.push("The composition is see-through where nothing is, and an MP4 can't be: there it has ${if behind=="#000000" { "black" } else { behind }} behind it. ${if req.opt_str("background")?.is_none() { "For another colour, pass background to start_export, such as #ffffff. " } else { "" }}WebM stays see-through.")
+    }
     let time = req.f64_or("timeSeconds",0.0)?
     if req.opt_f64("timeSeconds")?.is_some() {
         if fmt!="png" { fail automedia.engine.Failed {code:"invalid_export",message:"timeSeconds is PNG-only"} }
@@ -157,6 +170,9 @@ fn schedule(mut q: Queue,req: std.json.Cursor,owner: str,checking: bool) -> str
     let destination = req.str_or("path","")?
     if !destination.is_empty() {
         if !std.path.is_abs_in(std.path.host_flavor(),destination) { fail automedia.engine.Failed {code:"invalid_export",message:"path must be absolute"} }
+        if try { std.sys.Fs.stat(destination)?.kind is .Dir } catch { _ => false } { fail automedia.engine.Failed {code:"invalid_export",message:"path is a folder. Add the file's name, such as ${std.json.encode(std.path.join(destination,"film.$fmt"))}"} }
+        let folder=std.path.parent_in(std.path.host_flavor(),destination) ?? "."
+        try { std.sys.Fs.make_dir_all(folder)? } catch { std.sys.IoError {kind,..} => { fail automedia.engine.Failed {code:"invalid_export",message:"Nothing can be written to the folder of path, ${std.json.encode(folder)}: ${kind.message()}"} } }
         extra.push(",\"path\":${std.json.encode(destination)}")
     }
     if audio {
@@ -174,13 +190,14 @@ fn schedule(mut q: Queue,req: std.json.Cursor,owner: str,checking: bool) -> str
             else if doc.durationSeconds-end>1.0 { "It ends at ${doc.durationSeconds} s, and nothing is $what after $end s." }
             else if end-doc.durationSeconds>1.0 { "It ends at ${doc.durationSeconds} s. A track that would go on until $end s is cut off there." }
             else { "" }
-        if note!="" { extra.push(",\"note\":${std.json.encode(note)}") }
+        if note!="" { notes.push(note) }
     }
+    if !notes.is_empty() { extra.push(",\"note\":${std.json.encode(std.text.join(notes," "))}") }
     let token = "j${std.enc.hex_str(std.sys.Random.bytes(6)?)}"
     let scratch = "${q.library}/cache/work/$token"
     let work = automedia.render.Work {
         library:q.library.clone(),here:q.here.clone(),url:"${q.base}/compositions/$id/content/index.html",
-        id,format:fmt.clone(),quality,time,scratch:scratch.clone(),home:if checking {""} else {scratch.clone()},output:"$scratch/export.$fmt",workers:if video { q.width } else { 1 },single
+        id,format:fmt.clone(),quality,time,scratch:scratch.clone(),home:if checking {""} else {scratch.clone()},behind,output:"$scratch/export.$fmt",workers:if video { q.width } else { 1 },single
     }
     q.items.push(Job {id:token.clone(),owner:owner.clone(),work,frames:if single {1} else {frames_of(doc)},extra,there:if destination.is_empty() {""} else {stamp(destination)},destination,at:std.sys.Clock.wall().ns})
     token
@@ -232,7 +249,6 @@ fn prepare(mut queue: Queue,index: u64,check: bool) -> Worker
     else {
         queue.last=j.owner.clone()
         let doc = automedia.library.get("${work.library}/compositions",work.id)?
-        if doc.background=="transparent" && work.format=="mp4" { fail automedia.engine.Failed {code:"opaque_background_required",message:"MP4 requires an opaque background. Export WebM to keep transparency."} }
         let suffix = if work.format=="png" && automedia.library.kind_of("${work.library}/compositions",doc).0!="image" { "-f${(work.time*doc.fps.to_f64()).round().to_u64()}" } else { "" }
         let base = "${slug(doc.name)}$suffix"
         let copy: u64 = 1
@@ -275,11 +291,11 @@ fn done(mut job: Job) needs { std.sys.Fs } {
         let index:u64=0
         loop {
             let issue=issues.index(index) ?? {break}
-            if index>0 {error.push("; ")}
-            error.push(issue.str_or("message","validation failed") ?? "validation failed")
             index+=1
+            if !(issue.bool_or("blocksExport",true) ?? true) {continue}
+            if !error.is_empty() {error.push("; ")}
+            error.push(issue.str_or("message","validation failed") ?? "validation failed")
         }
-        if error.is_empty() {error="validation failed"}
     }
     if checking && job.work.format=="thumbnail" && error.is_empty() {
         try {
@@ -293,7 +309,7 @@ fn done(mut job: Job) needs { std.sys.Fs } {
     if checking && job.work.format=="kind" && error.is_empty() {
         try {
             let root="${job.work.library}/compositions"
-            if automedia.library.get(root,job.work.id)?.updatedAt==job.revision {automedia.library.keep_guess(root,job.work.id,std.json.decode<automedia.library.Guess>(reply)?)?} else {error="composition changed"}
+            if automedia.library.get(root,job.work.id)?.updatedAt==job.revision {let g=std.json.decode<automedia.library.Guess>(reply)?; if automedia.library.guess_of(root,job.work.id) is .Some(was) {g.timed=was.timed}; automedia.library.keep_guess(root,job.work.id,g)?} else {error="composition changed"}
         } catch { _ => { error="could not say what it is" } }
     }
     if checking || error.is_empty() { job.report=reply.clone() }

@@ -105,7 +105,6 @@ function draw(f, x, turn) {
 }
 
 window.automedia.registerRenderer(({ timeSeconds: t, durationSeconds: long, width, height, controls }) => {
-  document.body.style.background = controls.ground;
   document.body.style.color = controls.words;
   document.body.style.fontSize = `${Math.max(width / 1920, height / 1080) * 100}px`;
   const leaves = long - 0.75;

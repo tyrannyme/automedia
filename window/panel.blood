@@ -69,14 +69,15 @@ fn Auto.turns_knob(mut t: Auto, mut k: auto.look.Look, i: u64, to: std.json.Valu
 fn stepped_to(q: std.json.Value, share: f64) -> f64 { let lo = number(q,"min"); let hi = number(q,"max"); let by = number(q,"step"); let n = lo+share*(hi-lo); if by > 0.0 { n = lo+((n-lo)/by).round()*by }; std.num.clamp((n*1000000.0).round()/1000000.0,lo,hi) }
 /// Colours come whole. In the picker each pull is one change; typed ones count at once.
 fn Auto.colors(mut t: Auto, mut k: auto.look.Look, id: u32, text: str) {
-    if t.pull is .Some(p) { if p.id == id { let q = p.clone(); q.to = said_json(text); t.pull = .Some(q); return } }
+    if t.pull is .Some(p) { if p.id == id { if id == BEHIND { t.behind = text.clone() }; let q = p.clone(); q.to = said_json(text); t.pull = .Some(q); return } }
+    if id == BEHIND { t.behind = text.clone(); return }
     if id == V_GROUND { if t.open is .Some(o) { if o.ground != text { t.change(mut k,"What is behind it has another colour",[o.sets("background",said_json(text))]) } } } else { t.turns_knob(mut k,(id-KNOB).to_u64(),said_json(text)) }
 }
 /// A slider, a letter before a number, or the colour picker is pulled. It counts when it is let go.
 fn Auto.pulls(mut t: Auto, mut k: auto.look.Look, id: u32, q: auto.look.Touch) {
     let .Some(o) = t.open else { return }
     if id == QUALITY { if q.hand is .Down || q.hand is .Drag { t.quality = std.num.clamp((q.share()*100.0).round().to_f64(),1.0,100.0) }; return }
-    let knob = id >= KNOB && (id-KNOB).to_u64() < o.knobs.len(); let color = id == V_GROUND || (knob && words_of(o.knobs[(id-KNOB).to_u64()],"type") == "color"); let slides = !color && (knob || id == L_LOUD)
+    let knob = id >= KNOB && (id-KNOB).to_u64() < o.knobs.len(); let color = id == V_GROUND || id == BEHIND || (knob && words_of(o.knobs[(id-KNOB).to_u64()],"type") == "color"); let slides = !color && (knob || id == L_LOUD)
     match q.hand {
         .Down => {
             let from = if knob { part(o.knobs[(id-KNOB).to_u64()],"value") } else { t.value_now(id) }
@@ -84,8 +85,8 @@ fn Auto.pulls(mut t: Auto, mut k: auto.look.Look, id: u32, q: auto.look.Touch) {
         }
         .Drag => if t.pull is .Some(p) { if p.id != id { return }
             if slides { t.slid(id,q.share()) } else if !color {
-                let (by,lo): (f64,f64) = match id { L_START => (0.05f64,0.0f64), L_LONG | V_LONG => (0.05,0.05), L_RATE => (0.01,0.1), V_FPS => (0.25,1.0), _ => (2.0,16.0) }
-                let n = std.num.max<f64>(lo,(p.from.as_f64() ?? 0.0)+(q.x-p.x).to_f64()*by); let whole = id == V_WIDE || id == V_HIGH || id == V_FPS
+                let (by,lo,hi): (f64,f64,f64) = match id { L_START => (0.05f64,0.0f64,1.0e12f64), L_LONG => (0.05,0.05,1.0e12), V_LONG => (0.05,0.05,3600.0), L_RATE => (0.01,0.1,8.0), V_FPS => (0.25,1.0,240.0), _ => (2.0,16.0,16384.0) }
+                let n = std.num.clamp((p.from.as_f64() ?? 0.0)+(q.x-p.x).to_f64()*by,lo,hi); let whole = id == V_WIDE || id == V_HIGH || id == V_FPS
                 let r = p.clone(); r.to = num_json(if whole { n.round() } else { (n*100.0).round()/100.0 }); t.pull = .Some(r)
             }
         }
@@ -101,7 +102,7 @@ fn Auto.slid(mut t: Auto, id: u32, share: f32) {
 }
 fn Auto.value_now(t: Auto, id: u32) -> std.json.Value {
     let .Some(o) = t.open else { return .Null }; let raw = o.track(t.picked) ?? .Null
-    match id { V_WIDE => num_json(o.w.to_f64()), V_HIGH => num_json(o.h.to_f64()), V_FPS => num_json(o.fps.to_f64()), V_LONG => num_json(o.seconds), V_GROUND => said_json(o.ground), L_START => part(raw,"start"), L_LONG => part(raw,"duration"), L_RATE => part(raw,"rate"), L_LOUD => part(raw,"volume"), _ => .Null }
+    match id { V_WIDE => num_json(o.w.to_f64()), V_HIGH => num_json(o.h.to_f64()), V_FPS => num_json(o.fps.to_f64()), V_LONG => num_json(o.seconds), V_GROUND => said_json(o.ground), BEHIND => said_json(t.behind), L_START => part(raw,"start"), L_LONG => part(raw,"duration"), L_RATE => part(raw,"rate"), L_LOUD => part(raw,"volume"), _ => .Null }
 }
 /// What was typed in a field counts now. What can't be is not taken.
 fn Auto.enters(mut t: Auto, mut k: auto.look.Look, id: u32, text: str) {
@@ -110,13 +111,15 @@ fn Auto.enters(mut t: Auto, mut k: auto.look.Look, id: u32, text: str) {
     if id == L_NAME { if o.layer(t.picked) is .Some(l) { if s != "" && s != l.name { t.change(mut k,"The layer is called “$s”",o.track_to(l.id,"name",said_json(s))) } }; return }
     let .Some(n) = number_in(s) else { if s != "" { k.tell("“$s” is not a number. Nothing was changed.","",0) }; return }
     if num_json(n) == t.value_now(id) { return }
+    let most = match id { V_WIDE | V_HIGH => 16384.0f64, V_FPS => 240.0, V_LONG => 3600.0, L_RATE => 8.0, _ => 1.0e12 }; let least = match id { V_WIDE | V_HIGH | V_FPS => 1.0f64, V_LONG | L_LONG => 1.0/o.fps.to_f64(), L_RATE => 0.1, _ => 0.0 }
+    if n > most || n < least { k.tell("It can be ${if n > most { "${brief(most)} at most" } else { "${brief(least)} at least" }}. It’s still ${brief(t.value_now(id).as_f64() ?? 0.0)}.","",0); return }
     match id {
-        V_WIDE => { let q = std.num.clamp(n.round(),16.0,8192.0); t.change(mut k,"It is ${q.to_u64()} × ${o.h}",[o.sets("width",num_json(q))]) }
-        V_HIGH => { let q = std.num.clamp(n.round(),16.0,8192.0); t.change(mut k,"It is ${o.w} × ${q.to_u64()}",[o.sets("height",num_json(q))]) }
-        V_FPS => { let q = std.num.clamp(n.round(),1.0,120.0); t.change(mut k,"${q.to_u64()} pictures a second",[o.sets("fps",num_json(q))]) }
-        V_LONG => { let q = std.num.clamp(n,1.0/o.fps.to_f64(),3600.0); t.change(mut k,"It lasts ${length_of(q)}",o.lasts(q)) }
+        V_WIDE => { let q = n.round(); t.change(mut k,"It is ${q.to_u64()} × ${o.h}",[o.sets("width",num_json(q))]) }
+        V_HIGH => { let q = n.round(); t.change(mut k,"It is ${o.w} × ${q.to_u64()}",[o.sets("height",num_json(q))]) }
+        V_FPS => { let q = n.round(); t.change(mut k,"${q.to_u64()} pictures a second",[o.sets("fps",num_json(q))]) }
+        V_LONG => { let q = n; t.change(mut k,"It lasts ${length_of(q)}",o.lasts(q)) }
         L_START | L_LONG | L_RATE => if o.layer(t.picked) is .Some(l) {
-            let q = if id == L_START { std.num.max<f64>(0.0,n) } else if id == L_LONG { std.num.max<f64>(1.0/o.fps.to_f64(),n) } else { std.num.clamp(n,0.1,8.0) }
+            let q = n
             for x in o.layers { if x.id != l.id && x.lane == l.lane { let a = if id == L_START { q } else { l.start }; let e = a+(if id == L_LONG { q } else { l.long }); if x.start < e-0.0005 && x.start+x.long > a+0.0005 { k.tell("“${x.name}” is there already, in the same row. Nothing was changed.","",0); return } } }
             t.change(mut k,match id { L_START => "“${l.name}” begins at ${clock_of(q)}", L_LONG => "“${l.name}” lasts ${length_of(q)}", _ => "“${l.name}” runs at ${brief(q)} times its speed" },o.settled(o.track_to(l.id,match id { L_START => "start", L_LONG => "duration", _ => "rate" },num_json(q))))
         }
@@ -171,10 +174,10 @@ fn no_way(o: Open, key: str) -> str {
     if sound { return if o.sounds() { "" } else { "It has no sound" } }
     if key == "png" || (key == "webp" && o.still()) { return "" }; if o.count < 2 { return "It is one picture" }
     if (key == "mp4" || key == "webm") && odd { return "Its size must be even: ${o.w+o.w%2} × ${o.h+o.h%2}" }
-    if key == "mp4" && o.clear() { return "Can’t be see-through" }; ""
+    ""
 }
 /// What fits it best.
-fn best(o: Open) -> str { for key in ways_of(o).0 { if no_way(o,key) == "" { return key.clone() } }; "png" }
+fn best(o: Open) -> str { for key in ways_of(o).0 { if key == "mp4" && o.clear() { continue }; if no_way(o,key) == "" { return key.clone() } }; "png" }
 /// What a person would make of it, the likely first, and what is left behind "More".
 fn ways_of(o: Open) -> (Vec<str>,Vec<str>) {
     let sound: Vec<str> = if o.sounds() { ["mp3","wav","ogg"] } else { [] }
@@ -193,7 +196,10 @@ fn Auto.exporting(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f
             let (first,rest) = ways_of(o); let open = t.all_ways || rest.contains(t.format); if open { for key in rest { first.push(key.clone()) } }
             for key in first {
                 let (name,about) = about_way(o,key); let why = no_way(o,key); let i: u64 = 0; while i < FORMATS.len()-1 && FORMATS[i].0 != key { i += 1 }
+                // an MP4 has no see-through: what goes behind it is said where it's chosen, and can be another colour right there
+                let filled = key == "mp4" && t.format == key && why == "" && o.clear(); if filled { about = if t.behind == "#000000" { "Gets black behind it" } else { "Gets this colour behind it" } }
                 auto.look.row(mut v,k,"f$i",auto.look.icon.NONE,name,if why == "" { about } else { why },t.format == key,w,auto.look.Does { what: .Nth { id: FORMAT, n: i }, off: why != "" })
+                if filled { auto.look.color(mut v,k,"behind",BEHIND,"Behind it",auto.look.rgb(t.behind) ?? 0,w) }
             }
             if rest.len() > 0 && !open { auto.look.row(mut v,k,"more",auto.look.icon.DOWN,"More",if o.still() { "To move, or to be heard" } else { "With its picture" },false,w,auto.look.Does { what: .Run { id: WAYS } }) }
         }
@@ -202,7 +208,7 @@ fn Auto.exporting(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, w: f
             t.maker(k,mut v,o,w)
         }
         let waits = !(t.making(o) is .Done { .. }); let fresh = t.fresh_file()
-        if t.made.len() > 1 || (t.made.len() == 1 && !(waits && t.made[0].name == fresh)) { auto.look.section(mut v,"made","Made before",true) { mut v => for i in 0..t.made.len() {
+        if t.made.len() > 1 || (t.made.len() == 1 && !(waits && t.made[0].name == fresh)) { auto.look.section(mut v,"made","Made so far",true) { mut v => for i in 0..t.made.len() {
             // the new file comes out of the button: not before that says so, and then it makes its place
             let m = t.made[i]; let q: f32 = 1.0; if fresh == m.name { if waits { continue }; q = auto.look.opening(mut v,"new ${m.name}") }
             let on = t.made_at == .Some(i); let faint = if on { auto.look.color.text() } else { auto.look.color.soft() }
@@ -221,6 +227,7 @@ fn Auto.can_make(t: Auto) -> bool { if t.wall || t.panel != EXPORT || t.format =
 /// Begins the export. Until the last one is over there is no second one of the same composition.
 fn Auto.makes(mut t: Auto, k: auto.look.Look) {
     let .Some(o) = t.open else { return }; if t.format == "" || no_way(o,t.format) != "" || !(t.making(o) is .Ready | .Done { .. } | .Failed { .. }) { return }; let more = ""
+    if t.format == "mp4" && o.clear() { more = ",\"background\":${quoted(t.behind)}" }
     if t.format == "webp" || t.format == "mp3" || t.format == "ogg" { more = ",\"quality\":${t.quality.to_u64()}" }; if t.format == "png" { more = ",\"timeSeconds\":${num_json(t.at_time()).encode()}" }
     t.begun = .Some((t.format.clone(),k.now)); t.job = ""
     t.call(.Export { id: o.id.clone() },"startExport","{\"compositionId\":${quoted(o.id)},\"format\":${quoted(t.format)}$more}")
@@ -239,6 +246,7 @@ const BEGINS: u64 = 380000000
 fn Auto.begins_on(mut t: Auto, mut k: auto.look.Look) -> bool {
     let .Some((_,at)) = t.begun else { return false }; if k.now-at >= BEGINS && t.job != "" { t.begun = .None; return true }; k.again(8); false
 }
+const ACTS: [str; 3] = ["Stop","Show it","Try again"]
 /// One button and one place, from the press to the file. What can be done now stands beside it: Stop, Show it, Try again.
 fn Auto.maker(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, o: Open, w: f32) {
     let now = t.making(o); let share: Option<f32> = .None; let text = ""; let act: (str,u32) = ("",0); let sign = auto.look.icon.NONE; let why = ""; let kind = called(t.format)
@@ -250,7 +258,11 @@ fn Auto.maker(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, o: Open,
         .Failed { job } => { text = "It didn’t work"; act = ("Try again",MAKE); why = plain_line(job.error) }
     }
     let idle = now is .Ready; let off = idle && (t.format == "" || no_way(o,t.format) != ""); if idle && !off { why = ends_at(o,t.format) }; let names: Vec<str> = ["Make the $kind","Goes on in a moment","Waits for its turn","Making the $kind, 100 %"]
-    let room: f32 = 0.0; for n in names { room = std.num.max<f32>(room,v.measure_text(n,auto.look.font(auto.look.type.STRONG))) }; if now is .Done { .. } { text = auto.look.ends(mut v,text,auto.look.type.STRONG,room) }
+    let room: f32 = 0.0; for n in names { room = std.num.max<f32>(room,v.measure_text(n,auto.look.font(auto.look.type.STRONG))) }
+    // both of them and the sign fit beside each other, however narrow the panel is and however long the file's name
+    let beside: f32 = 0.0; if act.1 != 0 { for n in ACTS { beside = std.num.max<f32>(beside,v.measure_text(n,auto.look.font(auto.look.type.STRONG))) }; beside += 30.0 }
+    let signed: f32 = if sign.ink != 0 { auto.look.size.ICON_ROW+7.0 } else { 0.0 }; room = std.num.min<f32>(room,w-20.0-24.0-beside)-signed
+    for i in 0..names.len() { names[i] = auto.look.ends(mut v,names[i],auto.look.type.STRONG,room) }; text = auto.look.ends(mut v,text,auto.look.type.STRONG,room)
     v.row("b",ui.Box { h: .Fixed(34.0), align: .Center, gap: 6.0, pad: ui.Insets { left: 10.0 } }) { mut v =>
         auto.look.button(mut v,k,"make",text,idle,auto.look.Does { what: if idle { .Run { id: MAKE } } else { .Base { act: .Nothing } }, off },names,sign,auto.look.size.BUTTON,false,share)
         if act.1 != 0 { auto.look.button(mut v,k,"act",act.0,false,auto.look.Does { what: .Run { id: act.1 } },["Stop","Show it","Try again"]) }
@@ -300,7 +312,7 @@ fn Auto.exports(mut t: Auto, mut k: auto.look.Look, id: str, v: std.json.Value) 
 test "numbers as people write them" { assert brief(2.5) == "2.5"; assert brief(3.0) == "3"; assert brief(-0.125) == "-0.125"; assert brief(1.05) == "1.05"; assert number_in("2,5") == .Some(2.5); assert number_in("1:20") == .Some(80.0); assert number_in("two") is .None }
 test "what a composition can't become, it says why" {
     let o = Open { id: "a", w: 641, h: 480, count: 30, seconds: 1.0, ground: "transparent" }; assert no_way(o,"mp4") == "Its size must be even: 642 × 480"; assert no_way(o,"wav") == "It has no sound"; assert best(o) == "gif"
-    o.w = 640; assert no_way(o,"mp4") == "Can’t be see-through"; assert best(o) == "webm"; o.count = 1; assert best(o) == "png"; assert ways_of(o).1.len() == 0
+    o.w = 640; assert no_way(o,"mp4") == ""; assert best(o) == "webm"; o.count = 1; assert best(o) == "png"; assert ways_of(o).1.len() == 0
     o.count = 90; o.kind = "image"; assert best(o) == "png" && no_way(o,"webp") == "" && ways_of(o).1.contains("webm")
 }
 test "an end that would surprise is said before the export" {

@@ -24,7 +24,6 @@ const part = (t, from, long) => Math.max(0, Math.min(1, (t - from) / long));
 const most = Math.max(...about.months.map((m) => m.books));
 
 window.automedia.registerRenderer(({ timeSeconds: t, durationSeconds: long, width, height, controls }) => {
-  document.body.style.background = controls.ground;
   begin(width, height);
   g.clearRect(-2000, -2000, 6000, 6000);
   const leaves = part(t, long - 0.6, 0.5) ** 2;

@@ -12,7 +12,7 @@ linear struct Kept { fd: Option<std.os.Fd>, at: u64 = 0, room: u64 = 0, frames: 
 fn stamp(path: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { let s = std.sys.Fs.stat(path)?; "$name ${s.len} ${s.modified.ns}" }
 /// What a film looks like depends on all of this. Another print: every frame is drawn anew.
 fn print_of(work: Work, doc: automedia.library.Composition, browser: str, png: bool) -> str needs { std.sys.Fs } fails { std.sys.IoError, automedia.engine.Failed } {
-    let l: Vec<str> = ["1 $png ${work.format == "mp4" || work.format == "webm"}","${doc.width} ${doc.height} ${doc.fps} ${doc.durationSeconds} ${doc.background}"]
+    let l: Vec<str> = ["1 $png ${work.format == "mp4" || work.format == "webm"}","${doc.width} ${doc.height} ${doc.fps} ${doc.durationSeconds} ${doc.background}${ground_of(work,doc)}"]
     l.push(stamp(browser,"browser")?); for x in automedia.library.look_of("${work.library}/compositions",work.id)? { l.push(x.clone()) }
     let tools: Vec<str> = []; automedia.library.files(work.here,"runtime/",mut tools,0)?; for n in tools { l.push(stamp("${work.here}/$n",n)?) }
     l.sort(); std.enc.hex_32(std.crypto.sha256(std.text.join(l,"\n")))

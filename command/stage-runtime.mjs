@@ -63,7 +63,7 @@ Authoring with MCP
   To edit a block, pass the etag from read_file as expectedEtag to write_file.
   For music, use create_music_block and edit its pattern.js. Check the
   project with validate. Use start_export and poll get_export with the
-  returned jobId until terminal is true. MP4 needs an opaque background.`;
+  returned jobId until terminal is true.`;
   const create = manifest.tools.tools.find((t) => t.name === "create_composition");
   create.description =
     "Create a composition and its documents. Say in kind what it is meant to be, and in project what it belongs to. Unless using an example, call create_block next for HTML, CSS and JavaScript files.";
@@ -84,6 +84,19 @@ Authoring with MCP
   settings.description =
     "Update composition name, kind, size, fps, or background. Duration follows the last clip out point.";
   settings.inputSchema.properties.kind = kind;
+  manifest.tools.tools.find((t) => t.name === "validate").description =
+    "Load the composition in headless Chromium, seek to the start of every clip once its fonts load, and report issues: uncaught errors, rejected promises and failed resources. Issues with blocksExport false are most likely mistakes, though nothing failed: a name that a renderer isn't given, a script that no page loads, a page larger than the composition.";
+  settings.inputSchema.properties.background.description =
+    "transparent, or a colour such as #101014.";
+  const out = manifest.tools.tools.find((t) => t.name === "start_export");
+  out.inputSchema.properties.format.description =
+    "MP4 and WebM need even dimensions. WebM keeps what is see-through. MP4 can't: see background.";
+  out.inputSchema.properties.background = {
+    type: "string",
+    pattern: "^#[0-9a-fA-F]{6}$",
+    description:
+      "MP4 only: the colour where a see-through composition has nothing, such as #ffffff. Without it, black. The composition stays as it is.",
+  };
   const list = manifest.tools.tools.find((t) => t.name === "list_compositions");
   list.description =
     "List compositions in sidebar order. Each row includes a lease when another agent claimed it. A large library is a long list: pass limit for a page of it, with total and next, and next as after for the page that follows.";

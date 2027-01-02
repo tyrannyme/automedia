@@ -259,6 +259,7 @@ pub fn run(mut store: Store, name: str, input: str) -> str
             doc.updatedAt = now()
             let edit = begin(root)?
             publish(mut store,edit,doc,"update_settings",input)?
+            times(root,doc,std.json.Value.parse(input)?)?
             told(root,doc)
         }
         "createBlock" | "createMusicBlock" | "putTrack" | "deleteTrack" | "putMarker" | "deleteMarker" | "putControl" | "deleteControl" => author(mut store,doc,name,req)?

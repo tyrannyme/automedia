@@ -140,7 +140,7 @@ pub fn evaluate(mut page: Page, js: str, pump: bool) -> str
     std.text.from_utf8_lossy(value.raw()?)
 }
 
-pub fn navigate(mut page: Page, url: str, width: u64, height: u64, alpha: bool)
+pub fn navigate(mut page: Page, url: str, width: u64, height: u64, ground: str)
     needs { Pipe, std.sys.Clock } fails { Error, std.json.Bad } {
     let context = field(call(mut page,"Target.createBrowserContext","{}")?,"browserContextId")?
     let size = "\"width\":$width,\"height\":$height"
@@ -160,7 +160,11 @@ pub fn navigate(mut page: Page, url: str, width: u64, height: u64, alpha: bool)
     }
     page.width = width; page.height = height; let viewport=if page.scale==1.0 || !by_frame() {""} else {",\"viewport\":{\"x\":0,\"y\":0,$size,\"scale\":${page.scale}}"}
     call(mut page,"Emulation.setDeviceMetricsOverride","{$size,\"mobile\":false,\"deviceScaleFactor\":1$viewport}")?
-    if alpha { call(mut page,"Emulation.setDefaultBackgroundColorOverride",r#"{"color":{"r":0,"g":0,"b":0,"a":0}}"#)? }
+    if ground != "" {
+        let c = std.enc.hex_decode_vec(ground[1..ground.len()].clone()) ?? [0,0,0,0]
+        call(mut page,"Emulation.setDefaultBackgroundColorOverride","{\"color\":{\"r\":${c[0]},\"g\":${c[1]},\"b\":${c[2]},\"a\":${if c.len()==3 { "1" } else { "0" }}}}")?
+    }
+    call(mut page,"Emulation.setScrollbarsHidden",r#"{"hidden":true}"#)?
     call(mut page,"Page.addScriptToEvaluateOnNewDocument","{\"source\":${std.json.encode(WATCH)}}")?
     if page.deaf { call(mut page,"Page.addScriptToEvaluateOnNewDocument","{\"source\":${std.json.encode(DEAF)}}")? }
     let nav = call(mut page,"Page.navigate","{\"url\":${std.json.encode(url)}}")?

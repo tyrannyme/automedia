@@ -21,6 +21,8 @@ export const controllerSource = String.raw`
     latestSeekMessage: null,
     // The time of a seek message that has not finished drawing yet.
     pendingSeekTime: null,
+    // While validating: names that a renderer asked for and that don't exist.
+    missing: null,
   };
 
   function reportScriptError(error) {
@@ -500,6 +502,73 @@ export const controllerSource = String.raw`
     await new Promise((resolve) => window.setTimeout(resolve, 0));
   }
 
+  // While validating, an own copy whose missing names are noted. They sit on the
+  // prototype, so that the values themselves stay a plain object.
+  function noted(values, kind) {
+    if (!state.missing) return values;
+    const plain = Object.prototype;
+    const note = new Proxy(Object.create(null), {
+      get(_, name) {
+        if (typeof name !== "string" || name === "then" || name === "toJSON") return plain[name];
+        if (!(name in plain)) state.missing.set(kind + name, { kind, name });
+        return plain[name];
+      },
+    });
+    return Object.assign(Object.create(note), values);
+  }
+
+  // What is most likely a mistake, though nothing failed.
+  function ownFindings(files) {
+    const found = [];
+    const add = (code, message) => found.push({ code, message, blocksExport: false });
+    const place = /\/content\/blocks\/([^/]+)\//.exec(location.pathname);
+    const where = place ? "blocks/" + decodeURIComponent(place[1]) + "/" : "";
+    for (const { kind, name } of (state.missing || new Map()).values()) {
+      const names = Object.keys(kind === "" ? state.context || {} : state.controls);
+      add(
+        "unknown_name",
+        kind === ""
+          ? where + ": a renderer reads '" + name + "', which it isn't given. It gets " + names.join(", ") + "."
+          : where + ": a renderer reads controls." + name + ", and there is no such control. " +
+            (names.length ? "There are " + names.join(", ") + "." : "There are none: make it with put_control."),
+      );
+    }
+    if (!place) return found;
+    const loaded = new Set(
+      [...performance.getEntriesByType("resource").map((entry) => entry.name), ...[...document.scripts].map((script) => script.src)]
+        .filter(Boolean)
+        .map((url) => decodeURIComponent(new URL(url, location.href).pathname.split("/").pop())),
+    );
+    for (const file of files[decodeURIComponent(place[1])] || []) {
+      if (loaded.has(file)) continue;
+      add(
+        "script_not_loaded",
+        where + file + " is never loaded, so nothing in it runs. Put <script type=\"module\" src=\"" + file +
+          "\"><\/script> into " + where + "index.html, or delete the file.",
+      );
+    }
+    const root = document.documentElement;
+    const cut = [root, document.body].some((element) => element && /hidden|clip/.test(getComputedStyle(element).overflow));
+    if (!cut && document.body) {
+      // Layout only: what is moved in from outside by a transform isn't counted.
+      let wide = root.offsetWidth;
+      let high = root.offsetHeight;
+      for (const element of document.body.children) {
+        if (!(element instanceof HTMLElement) || /absolute|fixed/.test(getComputedStyle(element).position)) continue;
+        wide = Math.max(wide, element.offsetLeft + element.offsetWidth);
+        high = Math.max(high, element.offsetTop + element.offsetHeight);
+      }
+      if (wide > innerWidth + 1 || high > innerHeight + 1) {
+        add(
+          "page_too_large",
+          where + "index.html is " + wide + " × " + high + " and the composition " + innerWidth + " × " + innerHeight +
+            ": what is beyond that is cut off. Make it fit, or say that it may be cut with html { overflow: hidden }.",
+        );
+      }
+    }
+    return found;
+  }
+
   async function seekNow(timeSeconds, frame) {
     await automedia.ready();
     pauseDocumentFrames();
@@ -526,8 +595,9 @@ export const controllerSource = String.raw`
       controls: { ...state.controls },
     };
     await waitForFonts();
+    state.context = context;
     for (const renderer of state.renderers) {
-      await renderer(context);
+      await renderer(noted({ ...context, controls: noted(context.controls, "controls.") }, ""));
     }
   }
 
@@ -608,6 +678,15 @@ export const controllerSource = String.raw`
     registerRenderer(renderer) {
       state.renderers.add(renderer);
       return () => state.renderers.delete(renderer);
+    },
+    watchNames() {
+      state.missing = new Map();
+      for (const runtime of nestedRuntimes()) runtime.watchNames();
+    },
+    getFindings(files) {
+      const found = ownFindings(files);
+      for (const runtime of nestedRuntimes()) found.push(...runtime.getFindings(files));
+      return found;
     },
     getDiagnostics() {
       let rendererCount = state.renderers.size;

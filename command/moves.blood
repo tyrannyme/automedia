@@ -56,7 +56,8 @@ fn kind_seen(work: Work, browser: str, doc: automedia.library.Composition, media
     if film { g.sure = false; g.why = "Nothing moves, but a film was made of it"; return g }
     if saw < at.len() && saw < ENOUGH { g.sure = false; g.why = "Nothing moved in the $saw moments that were looked at. It is slow to draw"; return g }
     if (spread(first) ?? 255) < 4 { g.sure = false; g.why = "There is nothing to see in it yet"; return g }
-    g.kind = "image"; g
+    let (image,why) = automedia.library.stands(automedia.library.guess_of("${work.library}/compositions",work.id),doc.durationSeconds)
+    if image { g.kind = "image" } else { g.sure = false; g.why = why }; g
 }
 
 test "it looks at the ends first, at no moment twice, and at all of a short one" {

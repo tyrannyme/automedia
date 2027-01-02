@@ -15,7 +15,7 @@ const SIZES: u32 = 130                   // and the two after it: larger, smalle
 const SEND: u32 = 100; const CANCEL: u32 = 101; const AGAIN: u32 = 102; const STOP: u32 = 103; const NAMED: u32 = 104; const NOT_NAMED: u32 = 105; const MARK_NAME: u32 = 106; const MARK_BIN: u32 = 107; const SHOW_NEWS: u32 = 108
 const WRITE_BACK: u32 = 110; const DONE: u32 = 111; const REOPEN: u32 = 112; const UNSAY: u32 = 113; const CLOSE_REMARK: u32 = 114; const MAKE: u32 = 115; const SHOW_LAST: u32 = 125; const WAYS: u32 = 126; const PLAY_FILE: u32 = 116; const SHOW_FILE: u32 = 117; const COPY_PATH: u32 = 118; const PLAY_LAST: u32 = 119; const HEAR: u32 = 109; const KEEP_NOW: u32 = 127; const GO: u32 = 139
 // What only this window's own parts send.
-const TAPE: u32 = 200; const STAGE: u32 = 201; const OPEN: u32 = 202; const HALL: u32 = 203; const LOOKED: u32 = 204; const WORDS: u32 = 206; const NAMING: u32 = 207; const READ: u32 = 208; const FORMAT: u32 = 209; const QUALITY: u32 = 210; const MADE: u32 = 211
+const TAPE: u32 = 200; const STAGE: u32 = 201; const OPEN: u32 = 202; const HALL: u32 = 203; const LOOKED: u32 = 204; const WORDS: u32 = 206; const NAMING: u32 = 207; const READ: u32 = 208; const FORMAT: u32 = 209; const QUALITY: u32 = 210; const MADE: u32 = 211; const BEHIND: u32 = 212
 const V_NAME: u32 = 220; const V_WIDE: u32 = 221; const V_HIGH: u32 = 222; const V_FPS: u32 = 223; const V_LONG: u32 = 224; const V_GROUND: u32 = 225; const V_CLEAR: u32 = 226
 const L_NAME: u32 = 230; const L_START: u32 = 231; const L_LONG: u32 = 232; const L_RATE: u32 = 233; const L_LOUD: u32 = 234
 const KNOB: u32 = 400                    // and one for each value the composition offers
@@ -149,6 +149,7 @@ struct Auto {
     jobs: Vec<Job> = []
     format: str = ""
     quality: f64 = 75.0
+    behind: str = "#000000"              // what an MP4 has where the composition is see-through
     made: Vec<Made> = []
     made_at: Option<u64> = .None
     begun: Option<(str,u64)> = .None     // an export the person just asked for, and when
@@ -228,7 +229,7 @@ fn Auto.take(mut t: Auto, mut k: auto.look.Look, move o: Open) {
         t.keeps_words(mut k); let old = t.tape.clone(); if !(o.still() && t.bar.is > 0.0) { t.gone = .None } else if t.gone is .None { t.gone = .Some(old.clone()) }; t.tape = auto.time.Time { loops: old.loops, all: old.all }
         if t.from_new is .Some(q) { if t.thumbs.get_cloned(q) is .Some(p) { let n = t.number_of(o.id); let _ = t.thumbs.remove(q); t.thumbs.insert(n,p); if t.wall { let from = t.hall.spot(t.hall_id(),q); t.flies_in(mut k,o.id,from) } } }
         else if t.wall { if t.numbers.get_cloned(o.id) is .Some(n) { let from = t.hall.spot(t.hall_id(),n); t.flies_in(mut k,o.id,from) } }
-        t.picked = ""; t.reading = ""; t.draft = .None; t.pull = .None; t.zoom = 1.0; t.cx = 0.5; t.cy = 0.5; t.made.clear(); t.made_at = .None; t.format = ""; t.begun = .None; t.job = ""; t.all_ways = false; t.wall = false; t.fresh = false; t.from_new = .None; t.half = false; t.late = false; t.slow = false; t.covers(o.id); k.settled()
+        t.picked = ""; t.reading = ""; t.draft = .None; t.pull = .None; t.zoom = 1.0; t.cx = 0.5; t.cy = 0.5; t.made.clear(); t.made_at = .None; t.format = ""; t.behind = "#000000"; t.begun = .None; t.job = ""; t.all_ways = false; t.wall = false; t.fresh = false; t.from_new = .None; t.half = false; t.late = false; t.slow = false; t.covers(o.id); k.settled()
         if t.panel == EXPORT { t.asks_made(o.id) }
     }
     if t.trouble is .Some(q) { if q.what != .Page { t.trouble = .None } }
@@ -275,6 +276,8 @@ fn Auto.stepped(mut t: Auto, mut k: auto.look.Look, way: Way, group: u64, s: Ste
     if way == .Back { t.redo.push(group,back) } else { if way == .New { t.redo.clear() }; t.undo.push(group,back) }
     let many: u64 = 0; for (g,_) in (if way == .Back { t.redo.all.clone() } else { t.undo.all.clone() }) { if g == group { many += 1 } }
     let said = if many > 1 && s is .Delete { .. } { "$many compositions are deleted." } else if many > 1 && s is .PutBack { .. } { "$many compositions are back." } else if many > 1 && s is .Hand { say, turns, .. } { if way == .Back { if is_kind(turns) { "$many compositions are what they were." } else { "$many files are out again." } } else if is_kind(turns) { "$many compositions: $say" } else { "$many files were added." } } else { s.says(way) }
+    // what the agent has read already can't be unsaid
+    if s is .Unsay { .. } { let r = part(value,"remark"); if way != .New && (list_in(r,"answers").len() > 0 || words_of(r,"takenBy") != "") { said = "The remark is deleted. What your agent already did for it stays." } }
     // an approval that is taken back opens the remarks it closed, unless something happened to them since
     let left = whole(value,"left"); if s is .Unapprove { .. } { if left > 0 { said = "No longer approved. ${if left == 1 { "One remark was" } else { "$left remarks were" }} changed since, and ${if left == 1 { "stays as it is" } else { "stay as they are" }}." } }
     // of many it is said once, when the last has come back
@@ -465,7 +468,7 @@ impl auto.look.Tool for Auto {
             .Write { id, text } => {
                 if id == LOOKED { t.looks_for(text) }
                 else if id == NAMING { if t.naming is .Some(n) { let q = n.clone(); q.text = text; t.naming = .Some(q) } }
-                else if id == V_GROUND || id >= KNOB { t.colors(mut k,id,text) }
+                else if id == V_GROUND || id == BEHIND || id >= KNOB { t.colors(mut k,id,text) }
                 else { t.draft = .Some(Draft { id, text }) }
             }
             // words typed while no field is open are meant for the agent. What their first letters did as keys is taken back
@@ -686,8 +689,18 @@ test "escape closes one thing after another, and then it is the wall again" {
 }
 test "enter makes the file only while the light button for it stands there" {
     let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.format = "webm"; assert t.bar(k).primary == 0
-    t.panel = EXPORT; assert t.bar(k).primary == MAKE; t.format = "mp4"; assert t.bar(k).primary == 0; t.format = "webm"    // it is see-through, and no MP4 can be
+    t.panel = EXPORT; assert t.bar(k).primary == MAKE; t.format = "mp4"; assert t.bar(k).primary == MAKE; t.format = "webm"
     t.begun = .Some(("webm",1)); assert t.bar(k).primary == 0; t.begun = .None; t.wall = true; assert t.bar(k).primary == 0
+}
+test "an MP4 of what is see-through is made, with black or the colour that was chosen behind it" {
+    let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.panel = EXPORT; t.format = "mp4"; t.calls.clear(); t.makes(k); assert t.calls[0].input.contains("\"background\":\"#000000\"")
+    t.begun = .None; t.calls.clear(); t.colors(mut k,BEHIND,"#ffffff"); t.makes(k); assert t.calls[0].input.contains("\"background\":\"#ffffff\"") && !t.begun("")
+    t.begun = .None; t.calls.clear(); t.format = "webm"; t.makes(k); assert !t.calls[0].input.contains("background")
+}
+test "a size that can't be is refused in words, and nothing changes" {
+    let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.calls.clear()
+    for (id,text) in [(V_WIDE,"600720"),(V_HIGH,"0"),(V_FPS,"241"),(V_LONG,"3601")] { t.enters(mut k,id,text); assert t.calls.len() == 0 }
+    t.enters(mut k,V_WIDE,"16384"); assert t.calls.len() == 1
 }
 test "the search on the wall finds what an open composition can do, and its letters stay for typing" {
     let t = tried(); t.wall = true; t.hangs(); let met = false

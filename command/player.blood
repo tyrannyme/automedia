@@ -35,7 +35,7 @@ pub fn open(pipe: automedia.devtools.Handle,film: Film) -> Browser needs { autom
     page.frame_seconds = PATIENCE
     page.still_fonts = true
     page.deaf = true
-    automedia.devtools.navigate(mut page,film.url,film.width,film.height,film.alpha)?
+    automedia.devtools.navigate(mut page,film.url,film.width,film.height,if film.alpha { "#00000000" } else { "" })?
     Browser { page }
 }
 

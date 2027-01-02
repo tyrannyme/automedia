@@ -30,7 +30,6 @@ fn run(args: Vec<str>,native:bool) -> u8 needs {std.os.Libc,auto.formats.Reader,
         return 0
     }
     if options.command.is_empty() || (options.help && options.command is "mcp" | "daemon" | "import" | "status" | "stop") {
-        std.sys.Stdio.write_out("Start with automedia guide. Run automedia NAME --input 'JSON' [--json] for any MCP operation.\nUse automedia guide operations for names, NAME --help for fields, --input - for stdin.\n\n")?
         std.sys.Stdio.write_out("$usage\n")?
         return 0
     }

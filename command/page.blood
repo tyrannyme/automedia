@@ -108,6 +108,10 @@ fn files(root: str,relative: str,mut result: Vec<str>,depth: u64) needs { std.sy
     }
 }
 
+pub fn is_color(c: str) -> bool { (c.len()==7 || c.len()==9) && c.starts_with("#") && (try std.enc.hex_decode_vec(c[1..c.len()].clone())).is_ok() }
+/// Something behind it can be seen where nothing is.
+pub fn see_through(background: str) -> bool { background=="transparent" || background.len()==9 && std.text.ascii_lower_str(background[7..9].clone())!="ff" }
+
 fn settings(mut doc: Composition,req: std.json.Cursor) fails { std.json.Bad,automedia.engine.Failed } {
     doc.name = req.str_or("name",doc.name)?
     says_kind(mut doc,req)?
@@ -116,10 +120,12 @@ fn settings(mut doc: Composition,req: std.json.Cursor) fails { std.json.Bad,auto
     doc.fps = req.u64_or("fps",doc.fps)?
     doc.durationSeconds = req.f64_or("durationSeconds",doc.durationSeconds)?
     doc.background = req.str_or("background",doc.background)?
-    let bg = doc.background.clone()
-    if doc.name.is_empty() || doc.width<1 || doc.width>16384 || doc.height<1 || doc.height>16384 ||
-        doc.fps<1 || doc.fps>240 || doc.durationSeconds<=0.0 || doc.durationSeconds>3600.0 ||
-        !(bg=="transparent" || (bg.len()==7 || bg.len()==9) && bg.starts_with("#") && (try std.enc.hex_decode_vec(bg[1..bg.len()].clone())).is_ok()) {
-        fail automedia.engine.Failed {code:"invalid_input",message:"invalid composition settings"}
-    }
+    let wrong = if doc.name.is_empty() { "name is empty" }
+        else if doc.width<1 || doc.width>16384 { "width is a whole number from 1 to 16384, not ${doc.width}" }
+        else if doc.height<1 || doc.height>16384 { "height is a whole number from 1 to 16384, not ${doc.height}" }
+        else if doc.fps<1 || doc.fps>240 { "fps is a whole number from 1 to 240, not ${doc.fps}" }
+        else if !(doc.durationSeconds>0.0 && doc.durationSeconds<=3600.0) { "durationSeconds is more than 0 and at most 3600, not ${doc.durationSeconds}" }
+        else if doc.background!="transparent" && !is_color(doc.background) { "background is transparent or a colour such as #1a2b3c, not ${std.json.encode(doc.background)}" }
+        else { "" }
+    if wrong!="" { fail automedia.engine.Failed {code:"invalid_input",message:wrong} }
 }

@@ -4,9 +4,10 @@ namespace automedia.library
 
 pub const KINDS: [str; 3] = ["image","film","sound"]
 
-/// What was found by looking. `seen` is when the composition was last changed then, `why` says what a person may doubt.
+/// What was found by looking. `seen` is when the composition was last changed then, `why` says what a person may doubt. `timed`:
+/// somebody gave it a length, so it's no image, however still it stands.
 @derive(std.Json)
-pub struct Guess { seen: str, kind: str, sure: bool = true, why: str = "" }
+pub struct Guess { seen: str, kind: str, sure: bool = true, why: str = "", timed: bool = false }
 
 fn guess_file(root: str, id: str) -> str { "$root/$id/.automedia/kind.json" }
 pub fn guess_of(root: str, id: str) -> Option<Guess> needs { std.sys.Fs } {
@@ -15,6 +16,17 @@ pub fn guess_of(root: str, id: str) -> Option<Guess> needs { std.sys.Fs } {
 }
 pub fn keep_guess(root: str, id: str, g: Guess) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("$root/$id/.automedia")?; std.sys.Fs.write_atomic(guess_file(root,id),std.json.encode(g))?
+}
+/// Keeps in mind that somebody gave it a length. What was an image until then is asked again only when it moves.
+fn times(root: str, doc: Composition, given: std.json.Value) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if doc.kind is .Some(_) { return }; let g = guess_of(root,doc.id) ?? Guess { seen: "", kind: "film" }
+    if (try given.get("kind")).is_ok() { g = Guess { seen: "", kind: "film" } } else if (given.get("durationSeconds") ?? .Null) is .Null || g.kind == "image" { return } else { g.timed = true }
+    keep_guess(root,doc.id,g)?
+}
+/// It stood still wherever somebody looked. An image then, unless it has a length of its own.
+pub fn stands(was: Option<Guess>, seconds: f64) -> (bool,str) {
+    let g = was ?? Guess { seen: "", kind: "film" }
+    if g.kind != "image" && (g.timed || seconds != 3.0) { (false,"Nothing moves in it yet, but somebody gave it a length") } else { (true,"") }
 }
 fn is_kind(s: str) -> bool { for k in KINDS { if k == s { return true } }; false }
 pub fn pictures(doc: Composition) -> u64 { (doc.durationSeconds*doc.fps.to_f64()).round().clamp(1.0,864000.0).to_u64() }
@@ -45,6 +57,11 @@ fn says_kind(mut doc: Composition, req: std.json.Cursor) fails { std.json.Bad, a
     }
 }
 
+test "what somebody gave a length stays a film while nothing moves in it" {
+    let g = Guess { seen: "x", kind: "film" }
+    assert stands(.None,3.0).0 && stands(.Some(g.clone()),3.0).0 && !stands(.None,12.0).0; g.timed = true; assert !stands(.Some(g),3.0).0
+    assert stands(.Some(Guess { seen: "x", kind: "image" }),12.0).0    // an image stays one
+}
 test "a composition says what it is" {
     let doc = Composition { id: "a", name: "A", createdAt: "x", updatedAt: "y" }
     assert !kept(doc).contains("kind") && std.json.decode<Composition>(kept(doc))?.kind is .None

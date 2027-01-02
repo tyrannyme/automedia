@@ -2,6 +2,21 @@
 
 Notable changes to Automedia. Releases also list every merged pull request.
 
+## 0.9.3 (2 Jan 2027)
+
+Somebody who had never seen Automedia made a film with it and wrote down where they got stuck. Those places are mended.
+
+- An MP4 always works. Where your film is see-through it gets black behind it, or a colour you choose right there.
+- What you begin as a film stays a film, also while nothing moves in it yet.
+- Ctrl+Left and the other editing keys work in every field. A click in a number picks all of it, and a number that's too large is refused in words.
+- After an update restarts Automedia, you can still undo what you did before it.
+
+### For agents
+
+- `validate` also finds a name that a renderer isn't given, a script that no page loads, and a page larger than the composition.
+- Errors name the field that is wrong and what it can be.
+- `automedia --help` lists `guide` and how to run any tool from the command line.
+
 ## 0.9.2 (2 Jan 2027)
 
 Small repairs. A remark near the right edge no longer hides the spot it is about, Escape on the wall does nothing, and the search says which version you have.

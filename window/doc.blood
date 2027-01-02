@@ -40,7 +40,7 @@ struct Open {
     heard: str = ""                      // and its sound
 }
 /// One thing that is changed: `kind` is track, marker, control or setting. Null is for what isn't there. Turned round it is the way back.
-struct Turn { kind: str, id: str, from: std.json.Value, to: std.json.Value }
+@derive(std.Json) struct Turn { kind: str, id: str, from: std.json.Value, to: std.json.Value }
 
 fn words_of(v: std.json.Value, key: str) -> str { automedia.library.string(v,key) }
 fn number(v: std.json.Value, key: str) -> f64 { automedia.library.num(v,key) }

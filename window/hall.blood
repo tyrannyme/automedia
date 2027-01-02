@@ -78,7 +78,7 @@ fn Auto.opens(mut t: Auto, n: u64) {
     t.found = auto.look.recalled(t.found,t.looked)
     if t.trash is .Some(l) { t.group += 1; for (id,name) in l { if t.numbers.get_cloned("trash $id") == .Some(n) { t.sends(.New,t.group,.PutBack { id: id.clone(), name: name.clone(), index: 0 }) } }; t.trash = .None; t.hangs(); return }
     if t.fresh {
-        if t.numbers.get_cloned("new ") == .Some(n) { t.from_new = .Some(n); t.call(.Made { say: "An empty one. Say what to make, and your agent begins." },"createComposition","{\"name\":\"New composition\"${t.where_to()}}"); return }
+        if t.numbers.get_cloned("new ") == .Some(n) { t.from_new = .Some(n); t.call(.Made { say: "An empty one. Say what to make, and your agent begins." },"createComposition","{\"name\":\"New composition\",\"kind\":\"film\"${t.where_to()}}"); return }
         for (id,name,_) in t.examples { if t.numbers.get_cloned("new $id") == .Some(n) { t.from_new = .Some(n); t.call(.Made { say: "“$name” is yours to change now." },"createComposition","{\"name\":${quoted(name)},\"example\":${quoted(id)}${t.where_to()}}") } }; return
     }
     for r in t.rows { if r.n == n { let id = r.id.clone(); t.to(id); return } }

@@ -19,12 +19,21 @@ fn Auto.unfinished(t: Auto) -> str {
 }
 
 /// Asks, fetches and waits as the person says. True when the window closes to come back as the new one: nothing is being made
-/// then, no hand is on anything, and the engine has answered everything. The new one is put in place once all is put away.
-fn renews(mut w: auto.look.Opened<Auto>, quiet: bool) -> bool needs { auto.update.Transfer } {
+/// then, no hand is on anything, and the engine has answered everything. Words, settings and what can be undone are on the disk
+/// before that: the new one may take this one's place at once. What can't be written keeps it from restarting.
+fn renews(mut w: auto.look.Opened<Auto>, quiet: bool, memory: str) -> bool needs { auto.update.Transfer, std.sys.Fs } {
     if w.app.tool.newer.updates.installed == "" { return false }
     let why = w.app.tool.unfinished(); if why == "" && (!quiet || w.app.look.held) { why = "this is done" }
-    if w.app.tool.newer.updates.waiting { if why == "" { return true }; w.app.look.again(200) }
+    if w.app.tool.newer.updates.waiting { if why == "" { if w.app.tool.writes_down(memory) { return true }; why = "your words can be written to the disk" }; w.app.look.again(200) }
     if w.app.tool.newer.tick_when(mut w.app.look,if why == "" { "this is done" } else { why },"") is .Draw { w.changed() }; false
+}
+fn beside(memory: str) -> str { "$memory.undo" }
+fn Auto.writes_down(t: Auto, memory: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.write_atomic(memory,t.state())?; if t.undo.len()+t.redo.len() > 0 { std.sys.Fs.write_atomic(beside(memory),t.trails())? }; true } catch { _ => false }
+}
+/// The first window after an update takes up what the one before could undo. Any other begins anew.
+fn Auto.takes_up(mut t: Auto, memory: str) needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(beside(memory)) ?? { return }; t.goes_on_from(text); let _ = try std.sys.Fs.remove(beside(memory))
 }
 /// Puts the new one in the place of this one, when it is here. This one's engine ends first if it has nothing to do: the
 /// new one starts its own. One that still makes a file for an agent goes on, and the new window waits for it.

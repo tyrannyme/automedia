@@ -91,6 +91,14 @@ function positive(raw: string | undefined, flag: string): number | undefined {
 export const usage = `Usage: automedia <command> [options]
 
 Commands:
+  guide [topic]
+           How to work with it, for you or your agent. Begin here.
+           'guide operations' names every tool.
+  <tool> --input '<json>' [--json]
+           Run any tool that MCP has, such as
+             automedia create_composition --input '{"name":"Dawn","kind":"film"}' --json
+           --input - reads the JSON from stdin. Without --json a long answer is
+           cut short. 'automedia <tool> --help' lists its fields.
   mcp      Speak MCP over stdio for one agent. Starts the shared engine if it
            is not running, and stays a small relay to it.
   import <file> [--id <compositionId>]

@@ -3,14 +3,14 @@
 namespace automedia.server
 
 @derive(std.Json)
-struct Saved { version: u64, id: str, owner: str, composition: str, format: str, quality: u64, time: f64, destination: str, there: str, extra: str, name: str, at: i64, tries: u64, drawn: u64 }
+struct Saved { version: u64, id: str, owner: str, composition: str, format: str, quality: u64, time: f64, destination: str, there: str, extra: str, name: str, at: i64, tries: u64, drawn: u64, behind: str = "" }
 
 const TRIES: u64 = 5                     // so often it begins without one new frame, then it gives up
 
 fn job_file(j: Job) -> str { "${j.work.home}/job" }
 fn save(j: Job) needs { std.sys.Fs } fails { std.sys.IoError } {
     let w = j.work.clone()
-    let s = Saved { version: 1, id: j.id.clone(), owner: j.owner.clone(), composition: w.id.clone(), format: w.format.clone(), quality: w.quality, time: w.time, destination: j.destination.clone(), there: j.there.clone(), extra: j.extra.clone(), name: j.name.clone(), at: j.at, tries: j.tries, drawn: j.drawn }
+    let s = Saved { version: 1, id: j.id.clone(), owner: j.owner.clone(), composition: w.id.clone(), format: w.format.clone(), quality: w.quality, time: w.time, destination: j.destination.clone(), there: j.there.clone(), extra: j.extra.clone(), name: j.name.clone(), at: j.at, tries: j.tries, drawn: j.drawn, behind: w.behind.clone() }
     std.sys.Fs.write_durable(job_file(j),std.json.encode(s),.Ordered)?
 }
 /// It isn't begun again. The rest of the folder goes when nobody works in it any more.
@@ -36,7 +36,7 @@ fn takes_up(mut q: Queue) needs { std.sys.Fs } {
         try {
             let s = std.json.decode<Saved>(std.sys.Fs.read_text("$home/job")?)?; let doc = automedia.library.get(root,s.composition)?
             if s.version != 1 || s.id != e.name { fail std.Malformed { at: 0 } }
-            let work = automedia.render.Work { library: q.library.clone(), here: q.here.clone(), url: "${q.base}/compositions/${s.composition}/content/index.html", id: s.composition.clone(), scratch: home.clone(), home: home.clone(), format: s.format.clone(), output: "", quality: s.quality, time: s.time, workers: if s.format == "mp4" || s.format == "webm" { q.width } else { 1 } }
+            let work = automedia.render.Work { library: q.library.clone(), here: q.here.clone(), url: "${q.base}/compositions/${s.composition}/content/index.html", id: s.composition.clone(), scratch: home.clone(), home: home.clone(), format: s.format.clone(), output: "", quality: s.quality, time: s.time, behind: s.behind.clone(), workers: if s.format == "mp4" || s.format == "webm" { q.width } else { 1 } }
             let j = Job { id: s.id.clone(), owner: s.owner, work, frames: frames_of(doc), extra: s.extra, destination: s.destination, there: s.there, at: s.at, tries: s.tries, drawn: s.drawn, again: true }
             // it was whole, and only its copy was missing
             let index = std.json.decode<Map<str,str>>(std.sys.Fs.read_text("$root/${s.composition}/exports/.exports.json") ?? "{}") ?? Map.new<str,str>()

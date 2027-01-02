@@ -1,0 +1,44 @@
+"""What somebody new met on their first day with the window: python3 window/tests/stranger.py [PICTURES]
+An MP4 of something see-through gets black behind it, or the colour chosen right there; a film stays a film, and its strip fills."""
+import sys, tempfile, time
+from pathlib import Path
+from job import api, started, until, window
+
+STILL = "window.automedia.registerRenderer(() => { document.body.textContent = 'not yet'; document.body.style.font = '60px sans-serif' });"
+
+
+def run(folder, pictures):
+    library, engine = started(folder)
+    shot = lambda n: f"shot {pictures / n}.png"
+    try:
+        # See-through: the picture is said about where MP4 is chosen, and the file is made.
+        id = api("createComposition", name="A title for the market, see-through", kind="film")["id"]
+        api("updateSettings", compositionId=id, width=640, height=360, fps=12, durationSeconds=1)
+        api("createBlock", compositionId=id, name="Words")
+        w = window(folder, library, "clear", ["wait 1500", "key Ctrl E", "wait 300", shot("1-webm-first"), "click 1100 120", "wait 300", shot("1-mp4"),
+            "key Enter", "wait 2500", shot("1-made")], opened=id)
+        assert w.wait(40) == 0, (folder / "clear.log").read_text()
+        made = api("listExports", compositionId=id)
+        assert [m["format"] for m in made] == ["mp4"], made
+        w = window(folder, library, "badge", ["wait 1500", *["key Right"] * 30, "key Ctrl E", "wait 300", "click 1100 120", "wait 300", shot("1-black"), "click 1116 143", "wait 600", shot("1-picker"), "click 1190 143", "key Ctrl A", "type ffd91a", "key Enter", "wait 300", shot("1-yellow")], opened="badge")
+        assert w.wait(40) == 0, (folder / "badge.log").read_text()
+        # Nothing moves in it yet, but it has a length.
+        for given in ({"kind": "film"}, {}):
+            id = api("createComposition", name="A draft", **given)["id"]
+            asset = api("createBlock", compositionId=id, name="Words")["asset"]
+            path = dict(compositionId=id, path=f"blocks/{asset}/script.js")
+            api("writeFile", **path, encoding="utf8", content=STILL, expectedEtag=api("readFile", **path)["etag"])
+            api("updateSettings", compositionId=id, durationSeconds=3 if given else 2)
+            w = window(folder, library, "draft", ["wait 5000", shot("4-draft-" + given.get("kind", "unsaid"))], opened=id)
+            assert w.wait(40) == 0, (folder / "draft.log").read_text()
+            assert api("getComposition", compositionId=id)["kind"] == "film", given
+    finally:
+        engine.terminate(); engine.wait(10)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="automedia-stranger-") as there:
+        pictures = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(there) / "pictures"
+        pictures.mkdir(parents=True, exist_ok=True)
+        run(Path(there), pictures)
+    print("a stranger's first day in the window: ok")
