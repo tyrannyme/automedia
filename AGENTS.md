@@ -1,26 +1,27 @@
-# Automedia Guidelines
+# Automedia guidelines
 
-Don't roll your own component if one already exist.
+Automedia is two native programs, written in [Blood](https://blood-lang.org):
 
-Prefer pulling in shadcn components instead of rolling your own unless you're making something real custom.
+- `window/` is the app's window. [`window/README.md`](window/README.md) says how to build and test it.
+- `command/` is the engine and the `automedia` command. [`command/README.md`](command/README.md) says the same for them.
+- `kit/` holds the parts the window shares with other tools. Nothing in it is ever changed here.
+- `src/engine` holds what runs in the pages, the examples and the texts of the MCP tools.
 
-If designing UI, follow our DESIGN.md strictly, unless told otherwise or inventing new UI with the user. And if doing so, always ask for permission from the user. Never silently drop DESIGN.md!
+[The reference](docs/reference.md) has the rest of the layout.
 
-## UI implementation gates
+## Working on the window
 
-These rules apply to renderer/UI work, not backend-only changes:
-
-- Before writing UI, inspect `src/renderer/components/ui`, `components.json`, and the installed shadcn CLI. If a shadcn primitive exists, use it or add it with the project CLI; do not hand-roll an equivalent or import a lower-level primitive directly.
-- Use installed tooling only: `pnpm exec shadcn add ...` (or the local binary) is allowed. Never use `npx`, `pnpx`, `pnpm dlx`, or another one-shot downloader.
-- Treat generated shadcn code as a starting point. Restyle every used primitive to `DESIGN.md`; its registry defaults are not the product design.
-- UI work is screenshot-led. Capture a baseline before changing the UI, then capture at least the app viewport (`800x600`) and the default/wide viewport (`1280x800`) after each meaningful pass. Use project/browser preview tooling when available.
-- Inspect those screenshots for overlap, clipping, density, hierarchy, scroll reachability, and open popovers/menus/dialogs. Iterate until the actual rendered surfaces are usable. Screenshots are part of implementation, not optional handoff evidence.
-- Exercise loading, empty, error, and populated states when the surface supports them. Typecheck, tests, and DOM snapshots alone cannot qualify UI as complete.
+- Buttons, panels, lists, fields, menus and dialogs come from the kit. Look in [`kit/pkg/look`](kit/pkg/look/README.md) first, and ask for what is missing.
+- Follow [DESIGN.md](DESIGN.md). To do something it doesn't have, ask the person first.
+- Look at pictures of every change, at 1280×800 and at 1000×640. The skill `run-automedia` makes them without a window on anybody's screen.
+- Check for overlaps, cut words and things out of reach, also with menus, panels and dialogs open. Try it empty, loading, failing and full.
+- Never open a window on the person's screen, never use their library, and make no sound.
 
 ## Tests
 
-- After a change, run `pnpm exec vitest run --since-last-run` to test only what it affects.
-- Before you finish, run `pnpm test` once for the whole suite.
+- After a change to `window/`: `kit/tools/test automedia.window`, and the programs in `window/tests` that the change could break.
+- After a change to `command/`: `kit/tools/test automedia`, and the programs in `command/tests` that the change could break.
+- After a change to `src/`: `pnpm exec vitest run --since-last-run`, and `pnpm check` and `pnpm test` once before you finish.
 
 ## NEVER work around the kit
 
@@ -33,4 +34,4 @@ Something is missing, wrong, awkward or slow? **Stop. Ask for it.** Say what the
 - **Asking is not a delay or a failure. Hiding a workaround is.** Found one, yours or anyone's? Report it and take it out.
 - **Only the app's own work belongs to the app:** what no other tool could ever want.
 
-`tools/whole` checks this. A copy that fails it isn't handed to anyone.
+`kit/tools/whole` checks this. A copy that fails it isn't handed to anyone.

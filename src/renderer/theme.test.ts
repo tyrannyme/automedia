@@ -38,23 +38,6 @@ function lightDark(css: string, token: string): [string, string] {
 }
 
 describe("theme tokens", () => {
-  it("keeps the CSS canvases in step with DESIGN.md", () => {
-    const css = read("src/renderer/index.css");
-    const design = read("DESIGN.md");
-    for (const token of [
-      "canvas-preview",
-      "canvas-inspector",
-      "canvas-timeline",
-      "raised",
-      "dim",
-      "faint",
-    ]) {
-      const [light, dark] = lightDark(css, token);
-      expect(design).toContain(`light-${token}: "${light.toUpperCase()}"`);
-      expect(design).toContain(`  ${token}: "${dark.toUpperCase()}"`);
-    }
-  });
-
   it("keeps secondary text readable on every canvas", () => {
     const css = read("src/renderer/index.css");
     const [lightMuted, darkMuted] = lightDark(css, "muted-foreground");

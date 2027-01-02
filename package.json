@@ -15,10 +15,6 @@
   ],
   "main": ".vite/build/main.js",
   "scripts": {
-    "dev": "electron-forge start",
-    "start": "electron-forge start",
-    "package": "electron-forge package",
-    "make": "electron-forge make",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "oxlint .",
     "fmt": "oxfmt .",
