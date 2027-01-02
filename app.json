@@ -3,7 +3,12 @@
   "run": ["window/walked", "{script}"],
   "make": [
     ["python3", "window/tests/library.py", "/mnt/library"],
-    ["window/walked", "window/tests/walked.txt"]
+    ["window/walked", "window/tests/walked.txt"],
+    [
+      "bash",
+      "-c",
+      "sed -i -E 's/\"20[0-9-]+T/\"2026-01-01T/g' /mnt/library/compositions/*/.remarks/*.json"
+    ]
   ],
   "home": [
     "key Esc",
