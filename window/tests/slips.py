@@ -25,7 +25,7 @@ def words(folder, library):
     """Escape, the wall and another composition keep the words that were begun, with their moment."""
     play(folder, library, "words", ["key S", "type Make it warmer", "key Escape", "see Your words are kept.", "gone Make it warmer", "see Go on writing",
         "key Backspace", "wait 300", "key Backspace", "wait 300", "see Go on writing",
-        "key Ctrl →", "wait 1500", "see Say what to change", "key S", "type A new sky", "key Ctrl ←", "wait 1500", "see Go on writing",
+        "key Ctrl →", "wait 1500", "see Say what to change", "key S", "type A new sky", "key Ctrl ←", "see A new sky", "key Escape", "key Ctrl ←", "wait 1500", "see Go on writing",
         "tap Go on writing", "see Make it warmer", "type , please", "key Enter", "see Sent.", "see Say what to change",
         "key Ctrl →", "wait 1500", "see Go on writing", "key S", "see A new sky", "key Ctrl A", "key Delete", "key Escape", "see Say what to change"])
     assert [r["text"] for r in remarks()["remarks"]] == ["Make it warmer, please"], remarks()
@@ -33,7 +33,7 @@ def words(folder, library):
 
 def crash(folder, library):
     """Words about two compositions are there again after the window was killed, and nothing was sent."""
-    w = job.window(folder, library, "crash", ["key S", "type Make it warmer", "key Ctrl →", "wait 1500", "key S", "type A new sky", "wait 9000"])
+    w = job.window(folder, library, "crash", ["key S", "type Make it warmer", "key Escape", "key Ctrl →", "wait 1500", "key S", "type A new sky", "wait 9000"])
     kept = library / "window.json"
 
     def both():
