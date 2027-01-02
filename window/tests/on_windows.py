@@ -16,7 +16,11 @@ def inside(asked):
     pictures.mkdir(parents=True, exist_ok=True)
     began, sys.argv = time.time(), [test + ".py", case or str(pictures)]
     try:
-        runpy.run_path(str(ROOT / "window/tests" / (test + ".py")), run_name="__main__")
+        try:
+            runpy.run_path(str(ROOT / "window/tests" / (test + ".py")), run_name="__main__")
+        except SystemExit as e:      # a test that ends with 0 is fine
+            if e.code:
+                raise
         print(f"{asked}: {time.time() - began:.0f} s")
     except BaseException:
         print(asked, "FAILED")
