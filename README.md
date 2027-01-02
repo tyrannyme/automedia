@@ -41,7 +41,9 @@ With the app installed, its menu has **Copy what your agent needs**: paste that 
 npm install -g github:tyrannyme/automedia#cli
 ```
 
-`pnpm add -g` works too, and doesn't need `sudo` where npm does. Then add it to your agent's MCP servers:
+If you have the app, skip this step. If the system owns npm’s folder, `npm install -g` fails with `EACCES`. You can use `pnpm add -g github:tyrannyme/automedia#cli` or run `npm install -g` with `sudo`. To give npm a folder of your own instead, run `npm config set prefix ~/.local`, put `~/.local/bin` in your `PATH` and try again.
+
+Then add `automedia` to your agent's MCP servers:
 
 ```json
 {
