@@ -14,6 +14,8 @@ kit/tools/whole kit/pin.json --archives FOLDER_WITH_THE_ARCHIVE   # the kit is a
 
 The programs in `tests` use the window as a person does, each on a hidden screen (KDE's KWin and an AMD graphics card) with a library of its own. `python3 window/tests/job.py` does a whole job, from opening a film to the exported file. The others each try one thing that goes wrong for people: a second start, a port that is taken, a full disk, a crash while they type, an export that is cut off, many heavy pictures. `projects.py` sorts, moves, renames, merges and takes apart, `answers.py` goes through what agents answered, `before.py` holds the last version against the new one, `flies.py` films a picture on its way from the wall and home, and `presses.py` holds and lets go where a menu comes up under the mouse. On Windows, `on_windows.py TEST…` runs the same programs on a desktop nobody sees. None of them touches your own library, nor the names of projects that all the tools share.
 
+`kit/tools/walk app.json` goes everywhere by itself. It opens every button, menu and command, leaves each one every way, and compares what is left with the place as it was. `--marks` checks that a remark stands where one clicked, and `--escape` that Escape always leads to the wall. A place by its name, such as `kit/tools/walk app.json film`, is walked alone. It needs bubblewrap, and shows no window.
+
 To measure how a film plays, give the window `--measure SECONDS`, and `--times FILE` for when each picture went up. `tools/heard` records what would be played without a sound, and `tools/sync` says how far sound and picture lie apart. Measure with sound on Windows too: a muted film goes by another clock.
 
 ## Make the packages

@@ -2,6 +2,17 @@
 
 Notable changes to Automedia. Releases also list every merged pull request.
 
+## 0.9.2 (2 Jan 2027)
+
+Only repairs.
+
+- The box of a remark near the right edge no longer covers its spot.
+- Escape closes something or goes one step out. On the wall it does nothing. It used to open the last composition again.
+- Type "update" in the search to see which version you have and when it last looked for a newer one. If it couldn't look, it says why.
+- The notes of a new version are easier to read in the window.
+- On Windows, Automedia opens when its setup is done.
+- The Mac app has a new icon.
+
 ## 0.9.1 (1 Jan 2027)
 
 Remarks made by clicking on a film could land beside the spot. Now they land where you click.

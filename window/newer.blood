@@ -4,6 +4,12 @@ namespace automedia.window
 
 const NEWER: u32 = 120                   // and the three after it are the shared part's
 
+/// Why there is nothing to update to: which version this is, and how the last look for a newer one ended.
+fn Auto.last_look(t: Auto) -> str {
+    let u = t.newer.updates; if u.installed == "" { return "This copy wasn’t installed, so it doesn’t look for updates." }; let when = ago_ms(t.ms,u.checked_at*1000)
+    match u.last_check { .Never => "This is ${u.installed}. It hasn’t looked yet.", .Failed { why } => "Couldn’t look $when. $why", .Current | .Offered => "${u.installed} is the newest. Looked $when." }
+}
+
 /// What a restart has to wait for. "" when nothing is being made, said or changed. An engine that is gone makes nothing.
 fn Auto.unfinished(t: Auto) -> str {
     let gone = if t.trouble is .Some(q) { q.what != .Page } else { false }; if !gone { if t.running() is .Some(j) { return "the ${called(j.format)} is done" } }

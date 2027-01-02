@@ -1,0 +1,14 @@
+size 1280 800
+wait 6000
+right 997 200
+tap Delete the composition
+wait 600
+tap Sea loop
+wait 600
+click 900 250
+wait 200
+type Make the moon larger
+key Enter
+wait 800
+key Esc
+wait 400

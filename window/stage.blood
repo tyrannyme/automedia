@@ -138,7 +138,7 @@ fn Auto.reads_out(t: Auto, k: auto.look.Look, mut v: ui.View<auto.look.Do>, s: S
     let under: Vec<str> = [t.stands_how(s,still)]; let acts: Vec<auto.look.Few> = if s.state == "done" { [few("Open again",REOPEN),few("Delete",UNSAY)] } else { [few(if t.begun(s.id) { "Go on writing" } else { "Answer" },WRITE_BACK),few("Close",DONE),few("Delete",UNSAY)] }
     let tall = auto.look.said_tall(mut v,n,text,under); let (px,py): (f32,f32) = if s.marks.len() > 0 { s.marks[0] } else { (0.5,0.5) }; let sx = x+a*px; let sy = y+b*py
     for (mx,my) in s.marks { auto.look.at(mut v,"m$mx $my",x+a*mx-9.0,y+b*my-9.0,{ mut v => auto.look.chip(mut v,"n",n) },18.0,18.0) }
-    let wide = auto.look.size.SAID; let left = if sx+16.0+wide > w-60.0 { sx-16.0-wide } else { sx+16.0 }
+    let wide = auto.look.size.NOTE; let left = if sx+16.0+wide > w-60.0 { sx-16.0-wide } else { sx+16.0 }
     auto.look.rises(mut v,"said at",std.num.clamp(left,8.0,std.num.max<f32>(8.0,w-wide-8.0)),std.num.clamp(sy-20.0,52.0,std.num.max<f32>(52.0,h-tall-12.0))) { mut v => auto.look.opened(mut v,k,"said",n,text,under,acts,CLOSE_REMARK) }
 }
 fn few(name: str, id: u32) -> auto.look.Few { auto.look.Few { name: name.clone(), does: auto.look.Does { what: .Run { id } } } }

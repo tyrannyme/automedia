@@ -495,13 +495,13 @@ impl auto.look.Tool for Auto {
         l
     }
 }
-/// Escape: one step back.
+/// Escape closes what is open, or goes one step out. On the wall, with nothing open, it does nothing.
 fn Auto.back(mut t: Auto, mut k: auto.look.Look) {
     let h = t.tape.back(); if !(h is .Nothing) { t.heard(mut k,h); return }
     if t.pull is .Some(_) { t.pull = .None; return }
     if t.saying is .Some(_) { t.keeps_words(mut k) } else if t.reading != "" { t.reading = "" }
     else if t.wall {
-        if t.trash is .Some(_) { t.trash = .None; t.hangs() } else if t.hall.chosen.len() > 0 { t.hall.choose_none() } else if t.looked != "" { t.looks_for("") } else if t.fresh { t.run(mut k,LIBRARY) } else if t.projects.at != .All { t.leaves_waits() } else if t.open is .Some(_) { t.goes_back() }
+        if t.trash is .Some(_) { t.trash = .None; t.hangs() } else if t.hall.chosen.len() > 0 { t.hall.choose_none() } else if t.looked != "" { t.looks_for("") } else if t.fresh { t.run(mut k,LIBRARY) } else if t.projects.at != .All { t.leaves_waits() }
     }
     else if t.tape.stretch is .Some(_) { t.tape.stretch = .None } else if t.picked != "" { t.picked = ""; t.tape.chosen = .None } else if t.zoom > 1.0 { t.run(mut k,PICTURE) }
     else if t.panel != 0 { t.panel = 0 } else if t.tools { t.tools = false } else if k.news() is .None { t.to_wall(mut k) }     // news goes first
@@ -681,7 +681,7 @@ test "several answers lead to all of them, and back to the search" {
 }
 test "escape closes one thing after another, and then it is the wall again" {
     let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.panel = VALUES; t.tools = true; k.tell("Copied.","",0)
-    t.back(mut k); assert t.panel == 0 && !t.wall; t.back(mut k); assert !t.tools && !t.wall; t.back(mut k); assert !t.wall; k.hush(); t.back(mut k); assert t.wall
+    t.back(mut k); assert t.panel == 0 && !t.wall; t.back(mut k); assert !t.tools && !t.wall; t.back(mut k); assert !t.wall; k.hush(); t.back(mut k); assert t.wall; t.back(mut k); t.back(mut k); assert t.wall && !(t.open is .None)
     t.hangs(); t.hall.choose_none(); assert t.opens_now() == .Some(t.number_of("a")); t.run(mut k,ENTER); assert !t.wall    // the one with the line around it
 }
 test "enter makes the file only while the light button for it stands there" {
@@ -714,6 +714,14 @@ test "files that come together stand one after the other, and go together" {
 test "undo while files still come leaves the rest out" {
     let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.brings_all(mut k,["/a.png","/b.png"]); assert t.calls.len() == 1; let c = t.calls[0].clone(); t.calls.clear()
     t.run(mut k,UNDO); assert t.coming is .None; t.answered(mut k,c.tag,std.json.Value.parse("{\"asset\":\"assets/a.png\"}") ?? .Null); assert t.calls.len() == 0
+}
+fn says_of(t: Auto) -> str { for c in t.commands() { if c.id == NEWER { return if c.off { c.first.clone() } else { "" } } }; "nothing" }
+test "the search says which version this is, and why a look for a newer one failed" {
+    let t = tried(); t.ms = 7200000
+    assert says_of(t).starts_with("This copy wasn’t installed"); t.newer.updates.installed = "0.9.2"; assert says_of(t) == "This is 0.9.2. It hasn’t looked yet."
+    t.newer.updates.checked_at = 6900; t.newer.updates.last_check = .Current; assert says_of(t) == "0.9.2 is the newest. Looked 5 minutes ago."
+    t.newer.updates.last_check = .Failed { why: "The server answered 404." }; assert says_of(t) == "Couldn’t look 5 minutes ago. The server answered 404."
+    t.newer.updates.status = .Available; assert says_of(t) == ""
 }
 test "a restart waits for what is being made, and for words" {
     let t = tried(); t.calls.clear(); t.wants.clear(); assert t.unfinished() == ""; 

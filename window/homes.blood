@@ -55,7 +55,7 @@ fn Auto.places(mut t: Auto) {
     t.fills_projects(); let finds = t.looked.trim() != ""; let at = t.projects.at; let inside = t.inside(); let words = t.looked.trim(); let order: Vec<u64> = []
     for i in 0..t.rows.len() {
         let r = t.rows[i]
-        if if finds { auto.look.says(t.found_by(r),words) } else { match at { .All => true, .Waits => t.calls_for(r), .Loose => t.folder_name(r.home) == "", .In { n: _ } => r.home == inside } } { order.push(i) }
+        if if finds { auto.look.says(t.found_by(r),words) } else { match at { .All => true, .Waits => t.calls_for(r), .Approved => r.approved, .Loose => t.folder_name(r.home) == "", .In { n: _ } => r.home == inside } } { order.push(i) }
     }
     if t.sort == NEWEST { order.sort_by { a, b => if t.rows[a].at > t.rows[b].at { .Less } else if t.rows[a].at < t.rows[b].at { .Greater } else { .Equal } } }
     if t.sort == BY_NAME { let names: Vec<str> = []; for r in t.rows { names.push(std.text.ascii_lower_str(r.name)) }; order.sort_by { a, b => if names[a] < names[b] { .Less } else if names[a] > names[b] { .Greater } else { .Equal } } }

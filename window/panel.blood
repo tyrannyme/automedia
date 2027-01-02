@@ -79,7 +79,6 @@ fn Auto.pulls(mut t: Auto, mut k: auto.look.Look, id: u32, q: auto.look.Touch) {
     let knob = id >= KNOB && (id-KNOB).to_u64() < o.knobs.len(); let color = id == V_GROUND || (knob && words_of(o.knobs[(id-KNOB).to_u64()],"type") == "color"); let slides = !color && (knob || id == L_LOUD)
     match q.hand {
         .Down => {
-            if q.right || q.middle { return }
             let from = if knob { part(o.knobs[(id-KNOB).to_u64()],"value") } else { t.value_now(id) }
             t.pull = .Some(Pull { id, x: q.x, from: from.clone(), to: from }); if slides { t.slid(id,q.share()) }
         }

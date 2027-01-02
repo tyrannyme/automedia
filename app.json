@@ -1,0 +1,60 @@
+{
+  "name": "Automedia",
+  "run": ["window/walked", "{script}"],
+  "make": [
+    ["python3", "window/tests/library.py", "/mnt/library"],
+    ["window/walked", "window/tests/walked.txt"]
+  ],
+  "home": [
+    "key Esc",
+    "key Esc",
+    "key Esc",
+    "key Esc",
+    "key Esc",
+    "key Esc",
+    "size 1280 800",
+    "move 600 3",
+    "wait 100"
+  ],
+  "places": {
+    "wall": [],
+    "film": ["tap The paper boat", "wait 300"],
+    "image": ["tap Harbour poster", "wait 300"],
+    "remark": ["tap Sea loop", "wait 300", "click 643 691", "wait 300"],
+    "deleted": ["key Ctrl K", "type What was deleted", "wait 100", "key Enter", "wait 400"]
+  },
+  "marks": {
+    "remark": {
+      "in": "film",
+      "at": [
+        [700, 300],
+        [300, 200],
+        [1100, 120],
+        [1000, 500]
+      ],
+      "then": ["type Here", "key Enter", "wait 800"],
+      "ways": {
+        "bars beside it": { "back": ["click 643 631"] },
+        "the remarks beside it": {
+          "steps": ["key D", "wait 300"],
+          "back": ["tap Here"],
+          "at": [
+            [700, 300],
+            [950, 120]
+          ]
+        },
+        "small": {
+          "steps": ["size 1000 640", "wait 300"],
+          "back": ["click 503 471"],
+          "at": [
+            [500, 250],
+            [800, 200]
+          ]
+        }
+      }
+    }
+  },
+  "skip": "^Delete the composition$",
+  "known": "^there is “The one before”, “Ctrl Tab”$",
+  "own": ["^library/cache/", "/\\.automedia/"]
+}

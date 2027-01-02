@@ -29,7 +29,7 @@ See what it can make at [automedia.tyranny.me](https://automedia.tyranny.me).
 
 Download the latest build from [Releases](https://github.com/tyrannyme/automedia/releases): an AppImage for Linux (x86-64, glibc 2.35 or newer), a setup for Windows, or a disk image for Macs with Apple silicon. They update themselves, and need nothing else installed.
 
-The setup and the Mac app aren't signed yet. On Windows, choose **More info**, then **Run anyway**. The setup shows no window: give it half a minute, then open Automedia from the Start menu. On a Mac, try to open it once, then go to System Settings, **Privacy & Security**, and choose **Open Anyway**.
+The setup and the Mac app aren't signed yet. On Windows, choose **More info**, then **Run anyway**. The setup shows no window: give it half a minute, and Automedia opens. On a Mac, try to open it once, then go to System Settings, **Privacy & Security**, and choose **Open Anyway**.
 
 Open the app. **Copy what your agent needs** gives you the line your agent takes, and **New** starts from an empty composition or one of the examples. Click the picture to say what to change.
 
