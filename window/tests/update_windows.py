@@ -1,8 +1,9 @@
 """window/tests/update.py for Windows, on a desktop nobody sees:
-  pythonw update_windows.py FOLDER public|closed|open|next
+  pythonw update_windows.py FOLDER public|hand|closed|open|next
 FOLDER holds update.py, hidden.py from kit/tools/windows, a `library`, and in `first` and `new`:
   public        a published setup in `first`. It updates itself to what GitHub offers now
-  closed, open  0.8.0's setup in `first`, and in `new` the one that a person opens by hand, with 0.8.0 closed or still open. 0.8.0 can't find updates
+  hand          only a setup in `new`, which a person opens where no Automedia is. It opens Automedia when it is done
+  closed, open  the same with 0.8.0's setup in `first`, and 0.8.0 closed or still open. 0.8.0 can't find updates
   next          the trials that window/package made
 With new/launcher.exe, which 7z takes out of the new setup, the installed launcher has to be that one afterwards.
 It needs a session with a screen: from ssh, start it as an interactive scheduled task. What it did is in FOLDER/said.txt. All but the
@@ -127,14 +128,13 @@ def inside(how):
         if how == "closed":
             space["u"].PostMessageW(window_of(space, "automedia.exe")[0], 0x10, 0, 0)
             app.wait(30)
+    if how in ("hand", "closed", "open"):
         setup = next((HERE / "new").glob("*Setup.exe"))
         version, t = setup.name.split("-")[1], time.time()
         subprocess.run([setup], check=True, timeout=90)      # as a person opens it: with no arguments
-        print(f"the setup took {time.time() - t:.0f} s, and 0.8.0 is", "still open" if app.poll() is None else "closed")
-        time.sleep(3)
-        if not health():
-            print("nothing opened by itself")
-            subprocess.Popen([PROGRAMS / "automedia-native/automedia.exe"], **QUIET)
+        print(f"the setup took {time.time() - t:.0f} s")
+        if how != "hand":
+            print("0.8.0 is", "still open" if app.poll() is None else "closed")
         t = time.time()
         root, command = PROGRAMS / "automedia-native", "automedia"
     else:
@@ -175,7 +175,7 @@ def inside(how):
         assert version != first
     until(lambda: (h := health()) and h["version"] == version and h["library"] == str(library), 60)
     w, its = until(lambda: window_of(space, "window.exe"))
-    print(f"{version} is open {time.time() - t:.1f} s after the restart:", its.replace(str(PROGRAMS), "").replace(str(HERE), ""))
+    print(f"{version} is open {time.time() - t:.1f} s after it was asked:", its.replace(str(PROGRAMS), "").replace(str(HERE), ""))
     time.sleep(3)
     space["shot"](w, str(HERE / f"4-{how}.bmp"))
     if installs:

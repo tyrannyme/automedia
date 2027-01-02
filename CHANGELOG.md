@@ -4,7 +4,7 @@ Notable changes to Automedia. Releases also list every merged pull request.
 
 ## 0.9.2 (2 Jan 2027)
 
-Only repairs.
+Small repairs. A remark near the right edge no longer hides the spot it is about, Escape on the wall does nothing, and the search says which version you have.
 
 - The box of a remark near the right edge no longer covers its spot.
 - Escape closes something or goes one step out. On the wall it does nothing. It used to open the last composition again.
