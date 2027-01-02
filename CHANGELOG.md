@@ -8,7 +8,7 @@ Somebody who had never seen Automedia made a film with it and wrote down where t
 
 - An MP4 always works. Where your film is see-through it gets black behind it, or a colour you choose right there.
 - What you begin as a film stays a film, also while nothing moves in it yet.
-- Ctrl+Left and the other editing keys work in every field. A click in a number picks all of it, and a number that's too large is refused in words.
+- Ctrl+Left, Ctrl+A and the other editing keys work in every field. To choose everything a search found, press Down and then Ctrl+A. A click in a number picks all of it, and a number that's too large is refused in words.
 - After an update restarts Automedia, you can still undo what you did before it.
 
 ### For agents

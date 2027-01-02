@@ -47,7 +47,7 @@ def main(pictures):
             does([*into, "see “Yard” is part of “Lamp Oil” now.", *back, "see Undone: “Yard” is part of"], now)
             does([*into, *back, *again, "see Done again: “Yard” is part of", *back], now)
             does(["click 70 240", "wait 300", "click 1238 103", "wait 200", "tap Take apart", "wait 200", "see Take “Yard” apart?", "see Its 3 compositions go to No project.", "tap Take apart", "wait 400", "see “Yard” is taken apart.", *back, "see Undone:"], now)
-            pick = ["click 190 66", "type quiet", "wait 200", "key Ctrl A", "wait 100", "tap Move to project", "wait 200", "type Attic", "wait 100", "key Enter", "wait 500", "see Made “Attic”."]
+            pick = ["click 190 66", "type quiet", "wait 200", "key Down", "key Ctrl A", "wait 100", "tap Move to project", "wait 200", "type Attic", "wait 100", "key Enter", "wait 500", "see Made “Attic”."]
             does([*pick, "key Escape", "wait 200", *back, "see Undone: Made “Attic”"], now)
             does(pick, now := now | of(Attic=quiet))
             # what is made in a project belongs to it

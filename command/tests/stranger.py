@@ -1,8 +1,7 @@
 """What somebody new met on their first day with it, through the command line: python3 command/tests/stranger.py PROGRAM
 An MP4 is never refused, a mistake that fails nowhere is found, a wrong value is named, and no scrollbar gets into a picture."""
-import io, json, os, socket, subprocess, sys, tempfile, time
+import json, os, socket, subprocess, sys, tempfile, time
 from pathlib import Path
-from PIL import Image
 
 program = Path(sys.argv[1]).resolve()
 FFMPEG = os.environ.get("DECODE_FFMPEG", str(program.with_name("ffmpeg")))
@@ -34,7 +33,10 @@ with tempfile.TemporaryDirectory() as folder:
         return first, job
 
     def picture(path):
-        return Image.open(io.BytesIO(subprocess.check_output([FFMPEG, "-v", "error", "-i", path, "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"]))).convert("RGB")
+        """What colour a spot of its first picture has. It is as large as the composition, or this fails."""
+        pixels = subprocess.check_output([FFMPEG, "-v", "error", "-i", path, "-frames:v", "1", "-pix_fmt", "rgba", "-c:v", "rawvideo", "-f", "rawvideo", "-"])
+        assert len(pixels) == 1280 * 720 * 4, len(pixels)
+        return lambda x, y: tuple(pixels[(y * 1280 + x) * 4:][:3])
 
     def near(a, b):
         return all(abs(x - y) < 12 for x, y in zip(a, b))
@@ -65,15 +67,16 @@ with tempfile.TemporaryDirectory() as folder:
             # as on the page: an MP4 of what nobody gave a background
             first, job = made(id, "mp4")
             assert "black" in first["note"] and first["background"] == "#000000" and job["background"] == "#000000", (first, job)
-            shot = picture(job["outputPath"]); assert near(shot.getpixel((20, 20)), (0, 0, 0)) and near(shot.getpixel((450, 350)), (255, 0, 0)), shot.getpixel((20, 20))
+            at = picture(job["outputPath"]); assert near(at(20, 20), (0, 0, 0)) and near(at(450, 350), (255, 0, 0)), at(20, 20)
             first, job = made(id, "mp4", background="#3366cc")
             assert "black" not in first.get("note", "") and job["background"] == "#3366cc", first
-            shot = picture(job["outputPath"]); assert near(shot.getpixel((20, 20)), (0x33, 0x66, 0xcc)), shot.getpixel((20, 20))
+            at = picture(job["outputPath"]); assert near(at(20, 20), (0x33, 0x66, 0xcc)), at(20, 20)
             assert run("get_composition", own)["background"] == "transparent"
             assert "#ffffff" in run("start_export", {**own, "format": "mp4", "background": "blue"}, 1)
             assert "MP4" in run("start_export", {**own, "format": "webm", "background": "#ffffff"}, 1)
             assert "folder" in run("start_export", {**own, "format": "mp4", "path": folder}, 1)
-            assert "/proc/nowhere" in run("start_export", {**own, "format": "mp4", "path": "/proc/nowhere/film.mp4"}, 1)
+            nowhere = Path(job["outputPath"], "inside")       # no folder can be made in a file
+            assert "inside" in run("start_export", {**own, "format": "mp4", "path": str(nowhere / "film.mp4")}, 1)
             # a name that isn't there, a control that isn't there
             write("script.js", RED % ("time, controls", "(time + controls.speed)"))
             f = found(); assert list(f) == ["unknown_name"] and "controls.speed" in f["unknown_name"], f
@@ -83,8 +86,8 @@ with tempfile.TemporaryDirectory() as folder:
             write("index.html", PAGE % (CUT, "")); f = found(); assert list(f) == ["script_not_loaded"] and "script.js" in f["script_not_loaded"], f
             write("script.js", RED % ("frame", "frame")); write("index.html", PAGE % ("body { background: #00ff00 }", RUN.replace('"720"', '"900"')))
             f = found(); assert list(f) == ["page_too_large"] and "1280 × 900 and the composition 1280 × 720" in f["page_too_large"], f
-            _, job = made(id, "png"); shot = Image.open(job["outputPath"]).convert("RGB")
-            assert shot.size == (1280, 720) and {shot.getpixel((1279 - i, 360)) for i in range(20)} == {(0, 255, 0)} and {shot.getpixel((640, 719 - i)) for i in range(7)} == {(0, 255, 0)}, "a scrollbar"
+            _, job = made(id, "png"); at = picture(job["outputPath"])
+            assert {at(1279 - i, 360) for i in range(20)} == {(0, 255, 0)} and {at(640, 719 - i) for i in range(7)} == {(0, 255, 0)}, "a scrollbar"
             # what is wrong is called by its name, with what it may be and what came
             for tool, given, words in (
                 ("update_settings", {"fps": "30"}, ("fps", "240", '"30"')), ("update_settings", {"width": 20000}, ("width", "16384", "20000")),
