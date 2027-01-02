@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://automedia.tyranny.me/sitemap.xml
