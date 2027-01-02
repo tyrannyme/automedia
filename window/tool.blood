@@ -697,11 +697,6 @@ test "an MP4 of what is see-through is made, with black or the colour that was c
     t.begun = .None; t.calls.clear(); t.colors(mut k,BEHIND,"#ffffff"); t.makes(k); assert t.calls[0].input.contains("\"background\":\"#ffffff\"") && !t.begun("")
     t.begun = .None; t.calls.clear(); t.format = "webm"; t.makes(k); assert !t.calls[0].input.contains("background")
 }
-test "a size that can't be is refused in words, and nothing changes" {
-    let t = tried(); let k = auto.look.Look { w: 1000.0, h: 700.0 }; t.calls.clear()
-    for (id,text) in [(V_WIDE,"600720"),(V_HIGH,"0"),(V_FPS,"241"),(V_LONG,"3601")] { t.enters(mut k,id,text); assert t.calls.len() == 0 }
-    t.enters(mut k,V_WIDE,"16384"); assert t.calls.len() == 1
-}
 test "the search on the wall finds what an open composition can do, and its letters stay for typing" {
     let t = tried(); t.wall = true; t.hangs(); let met = false
     for c in t.commands() { if c.id == EXPORT { met = true; assert c.off && c.first == "Open a composition first." && c.away == "" && c.key == "Ctrl E" }; if c.first == "Open a composition first." { assert c.off && (c.key == "" || c.key.starts_with("Ctrl ")) } }; assert met

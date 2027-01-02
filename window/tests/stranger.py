@@ -1,5 +1,6 @@
 """What somebody new met on their first day with the window: python3 window/tests/stranger.py [PICTURES]
-An MP4 of something see-through gets black behind it, or the colour chosen right there; a film stays a film, and its strip fills."""
+An MP4 of something see-through gets black behind it, or the colour chosen right there; a film stays a film, and its strip fills.
+The keys that edit words stay with the words, a click picks a whole number, and what is out of reach is refused in words."""
 import sys, tempfile, time
 from pathlib import Path
 from job import api, started, until, window
@@ -22,6 +23,19 @@ def run(folder, pictures):
         assert [m["format"] for m in made] == ["mp4"], made
         w = window(folder, library, "badge", ["wait 1500", *["key Right"] * 30, "key Ctrl E", "wait 300", "click 1100 120", "wait 300", shot("1-black"), "click 1116 143", "wait 600", shot("1-picker"), "click 1190 143", "key Ctrl A", "type ffd91a", "key Enter", "wait 300", shot("1-yellow")], opened="badge")
         assert w.wait(40) == 0, (folder / "badge.log").read_text()
+        # The words of a remark, edited as people do it: nothing else hears the keys.
+        about = lambda: {k: v for k, v in api("getComposition", compositionId="loop").items() if k in ("width", "height", "fps", "background")}
+        w = window(folder, library, "words", ["wait 800", "click 560 300", "type one two three", "key Ctrl Left", "key Ctrl Left", "type X", "key Ctrl Shift Left", "type Y", "key End",
+            "key Ctrl Backspace", "type four", "key Home", "type a", "key Ctrl End", "type !", "key Enter", "wait 800"])
+        assert w.wait(30) == 0, (folder / "words.log").read_text()
+        assert [r["text"] for r in api("windowOpen", compositionId="loop")["remarks"]] == ["aone Ytwo four!"]
+        # A click picks the whole number, and what is out of reach changes nothing. A typed colour is one step to take back.
+        w = window(folder, library, "size", ["wait 800", "key V", "wait 400", "click 1150 145", "type 640", "key Enter", "wait 400", "click 1150 145", "type 600720", "key Enter", "wait 400", shot("3-too-large")])
+        assert w.wait(30) == 0 and about() == {"width": 640, "height": 720, "fps": 30, "background": "#101014"}, about()
+        w = window(folder, library, "color", ["wait 800", "key V", "wait 400", "click 1190 223", "key Ctrl A", "type 226622", "key Enter", "wait 500", shot("5-color")])
+        assert w.wait(30) == 0 and about()["background"] == "#226622", about()
+        steps = [a for a in api("getActivity", compositionId="loop") if a["operation"] == "change_by_hand"]
+        assert len(steps) == 2, steps
         # Nothing moves in it yet, but it has a length.
         for given in ({"kind": "film"}, {}):
             id = api("createComposition", name="A draft", **given)["id"]

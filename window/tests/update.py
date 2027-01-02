@@ -3,6 +3,7 @@
   update.py old OLD.AppImage [- [LIBRARY [PICTURES]]]        the same for 0.8.0, which had another window
   update.py next FIRST NEXT [LIBRARY [PICTURES]]             the AppImage in the folder FIRST updates itself to the one in NEXT
   update.py busy FIRST NEXT ["" [PICTURES]]                  the same while a film is made: it waits for that, and goes on by itself
+  update.py words FIRST NEXT ["" [PICTURES]]                 the same in the middle of writing a remark: it waits, and nothing of it is lost
 FIRST and NEXT are trials, made by window/package with --test-feed http://127.0.0.1:39750/feed. Nothing here tells a program where to look
 for updates: once this did, and hid that 0.8.0 had no address on Windows. LIBRARY is copied first, and has to be the same after."""
 import base64, functools, hashlib, http.server, json, os, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, urllib.request
@@ -124,7 +125,10 @@ def from_old(folder, library):
 
 
 def ask(op, **input):
-    r = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/api/{op}", json.dumps(input).encode(), {"content-type": "application/json"}), timeout=5))
+    try:
+        r = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/api/{op}", json.dumps(input).encode(), {"content-type": "application/json"}), timeout=5))
+    except urllib.error.HTTPError as e:
+        raise AssertionError((op, input, e.read().decode()[:600])) from None
     assert r["ok"], r
     return r["data"]
 
@@ -138,11 +142,14 @@ def from_first(folder, library, how):
     log = (folder / "app.log").open("w")
     image = next(folder.glob("*.AppImage"))
     before = image.stat().st_ino
-    app = start([image, "--library", library, "--port", str(PORT)], stdout=log, stderr=log)
+    app = start([image, "--library", library, "--port", str(PORT), *(["--open", "loop"] if how == "words" else [])], stdout=log, stderr=log)
     first = until(health)["version"]
     time.sleep(4)
     shot(folder, "1-offered")
     k = lambda *codes: sum((["k" + str(c), "w60"] for c in codes), [])
+    if how == "words":
+        act(*k(31), "w300", *k(50, 24, 24, 49), "k28", "w900", *k(31), "w300", *k(31, 20, 30, 19), "w300")       # "moon" is sent, and "star" is being written
+        assert [r["text"] for r in ask("windowOpen", compositionId="loop")["remarks"]] == ["moon"]
     act(DOWN, "k37", UP, "w500", *k(22, 25, 32, 30, 20, 18), "w300", "k28", "w700")
     shot(folder, "2-asks")
     act("k28", "w9000" if how == "public" else "w1500")      # a published one comes over the network
@@ -151,6 +158,11 @@ def from_first(folder, library, how):
         act("w600")
     shot(folder, "3-here")
     act("k28", "w200")
+    if how == "words":
+        time.sleep(2.5)
+        shot(folder, "3-waits")
+        assert app.poll() is None and image.stat().st_ino == before, "it did not wait for the words"
+        act("k1", "w300", "k1", "w300")      # the question goes, and the remark is left for later
     if how == "busy":
         seen, last = 0, {}
         while True:
@@ -179,6 +191,13 @@ def inside(how, folder, library):
     try:
         app, version = from_old(folder, library) if how == "old" else from_first(folder, library, how)
         h = seen(folder, library, app, "4-new", version)
+        if how == "words":
+            kept = json.loads((library / "window.json").read_text())
+            assert [w["text"] for w in kept["words"]] == ["star"], kept
+            act(DOWN, "k44", UP, "w900")      # what was sent before the update can be taken back after it
+            shot(folder, "5-undone")
+            assert ask("windowOpen", compositionId="loop")["remarks"] == [], "the undo steps are gone"
+            print("the words and the undo steps came along")
         print("now", version, "with its engine", h["bundle"])
         # the window goes, and the engine stays with all its files
         app.terminate()
@@ -186,7 +205,7 @@ def inside(how, folder, library):
         time.sleep(1)
         r = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/api/getRuntimeCatalog", b"{}", {"content-type": "application/json"}), timeout=5))
         assert r["ok"] and Path(h["bundle"]).with_name("ffmpeg").exists(), "the engine lost its files"
-        cli = Path(os.environ["XDG_DATA_HOME"]) / ("trialmedia" if how in ("next", "busy") else "automedia") / "cli"
+        cli = Path(os.environ["XDG_DATA_HOME"]) / ("trialmedia" if how in ("next", "busy", "words") else "automedia") / "cli"
         t = time.time()
         said = subprocess.run([cli, "status", "--port", str(PORT)], capture_output=True, text=True, timeout=10)
         assert json.loads(said.stdout)["version"] == version, said
@@ -206,7 +225,7 @@ def inside(how, folder, library):
 
 def main():
     how, first = sys.argv[1], Path(sys.argv[2]).resolve()
-    new = Path(sys.argv[3]).resolve() if how in ("next", "busy") else None
+    new = Path(sys.argv[3]).resolve() if how in ("next", "busy", "words") else None
     given = Path(sys.argv[4]).resolve() if len(sys.argv) > 4 and sys.argv[4] else None
     pictures = Path(sys.argv[5]).resolve() if len(sys.argv) > 5 else None
     base = ROOT / "out"
@@ -252,7 +271,7 @@ def main():
             print((folder / "screen.log").read_text()[-2500:])
         assert r.returncode == 0
         has = kept(library)
-        other = [k for k in had.keys() | has.keys() if had.get(k) != has.get(k)]
+        other = [k for k in had.keys() | has.keys() if had.get(k) != has.get(k) and not (how == "words" and "/.remarks/" in k)]
         assert not other, other[:20]
         print(f"the library is as it was: {len(had)} files")
 
